@@ -765,6 +765,12 @@ select is(public.close_attendance_period(pg_temp.w(12),pg_temp.w(22),'2026-09-01
 select ok(public.read_attendance_work(pg_temp.w(12),'2026-09-01','2026-09-03',false,pg_temp.w(22)::text)
  #>'{staff,0,period,history,0}' @> '{"current":true,"workedSeconds":0,"nightSeconds":0,"dailySeconds":null}'::jsonb,
  'the sealed B history is also local');
+select throws_ok($$select public.read_attendance_own_closes(pg_temp.w(12))$$,'42501','attendance_denied',
+ 'the unlinked manager cannot use the personal route');
+select pg_temp.login(1);
+select is(public.read_attendance_own_closes(pg_temp.w(12))#>>'{entries,0,workedSeconds}','0',
+ 'own closure only shows the local hours, never the 10 hours at A');
+select pg_temp.login(4);
 reset role;
 select ok(private.attendance_period_basis(pg_temp.w(12),pg_temp.w(22),'2026-09-01','2026-09-03')
  @> '{"workedSeconds":36000,"nightSeconds":21600,"dailySeconds":7200}'::jsonb,
@@ -992,5 +998,51 @@ select is(pg_temp.event('2026-12-07',jsonb_build_object('verb','cancel','reason'
  'eventId',pg_temp.day('2026-12-07')#>>'{history,0,id}'))->>'state','cancelled','reverse the new approval only');
 select is(pg_temp.day('2026-12-08')#>>'{lots,0,remaining}','480','the signed opening is still immutable after cancellation');
 reset role;
+
+-- No prior close, supplement, claim or internal review. Ordinary sources
+-- alone must keep the actual provider reachable through the roster.
+insert into public.staffs(id,organization_id,name) values
+ (pg_temp.w(25),pg_temp.w(11),'Internal source only'),(pg_temp.w(26),pg_temp.w(11),'Visit source only'),
+ (pg_temp.w(27),pg_temp.w(11),'Duplicate');
+insert into public.retention_policies(organization_id,resource_type,retention_years,legal_basis)
+ values(pg_temp.w(11),'staff',8,'Synthetic retention');
+set local role authenticated;
+select pg_temp.login(1);
+select ok(pg_temp.submit_internal('2026-10-02 09:00+09','2026-10-02 10:00+09',1,25) is not null,
+ 'ordinary pending internal work saved for another staff member');
+select set_config('work.roster_visit',pg_temp.visit('2026-10-02',26)->>'recordId',true);
+select public.transition_reports_authorized(pg_temp.w(11),array[current_setting('work.roster_visit')::uuid],'approve');
+reset role;
+select throws_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.w(25)$$,
+ 'P0285','staff_history_requires_archive','a pending internal record keeps the employee reachable');
+select throws_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.w(26)$$,
+ 'P0285','staff_history_requires_archive','the actual provider of an unsealed visit cannot be removed');
+set local role authenticated;
+select is(pg_temp.day('2026-10-02',25)->>'reason','pending','the internal record can still be reviewed');
+select is(pg_temp.day('2026-10-02',26)->>'workedSeconds','5400','the actual provider still has the original 90 minutes');
+select pg_temp.login(3);
+select throws_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(27),'test')$$,
+ '42501','staff_denied','a member without staff permissions cannot remove a roster entry');
+select pg_temp.login(4);
+select throws_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(27),'test')$$,
+ '42501','attendance_denied','the manager of another office cannot remove a roster entry');
+select pg_temp.login(1);
+select throws_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(25),'test')$$,
+ 'P0285','staff_history_requires_archive','the authorized writer cannot strand pending internal work');
+select throws_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(26),'test')$$,
+ 'P0285','staff_history_requires_archive','the authorized writer cannot strand an unsealed visit');
+select throws_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(27),' ')$$,
+ '22023','invalid_request','a blank removal reason is rejected');
+select lives_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(27),'Duplicate entry')$$,
+ 'an authorized roster manager can withdraw an unused entry');
+select is((select count(*) from public.staffs where id=pg_temp.w(27)),0::bigint,'RLS continues to hide the withdrawn entry');
+select throws_ok($$select public.soft_delete_staff_authorized(pg_temp.w(11),pg_temp.w(27),'Duplicate again')$$,
+ '42501','staff_denied','a retry never extends or replaces the first removal');
+reset role;
+select ok((select deleted_by=pg_temp.w(1) and deletion_reason='Duplicate entry' and retention_until>=deleted_at+interval '8 years'
+ from public.staffs where id=pg_temp.w(27)),'the row, actor, reason and longer retention remain intact');
+select is((select count(*) from public.audit_events where organization_id=pg_temp.w(11)
+ and action_type='staff.retention_started' and resource_id=pg_temp.w(27)::text and actor_id=pg_temp.w(1)),1::bigint,
+ 'the retention transition has a single atomic audit event');
 select * from finish();
 rollback;

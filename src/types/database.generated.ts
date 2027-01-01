@@ -5573,6 +5573,10 @@ export type Database = {
         Returns: undefined
       }
       soft_delete_organization: { Args: { p_org_id: string }; Returns: string }
+      soft_delete_staff_authorized: {
+        Args: { p_organization_id: string; p_reason: string; p_staff_id: string }
+        Returns: undefined
+      }
       soft_delete_reports_authorized: {
         Args: {
           p_organization_id: string
