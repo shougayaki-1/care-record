@@ -16,6 +16,8 @@ import type { SettingCommand, WorkSettings } from '@/features/attendance/work/co
 import { duration, dateShift, timestamp, weekLabels } from '@/features/attendance/work/format';
 import { WorkNotice, useWorkOperations } from '@/features/attendance/work/WorkOperations';
 
+import { LimitSettings } from './LimitSettings';
+
 type Save = (command: SettingCommand) => Promise<boolean>;
 const days = weekLabels.map((d,i) => ({value:String(i),label:d+'曜日'}));
 const holidayOptions = [...days, {value:'-1',label:'日付ごとに設定'}];
@@ -155,6 +157,7 @@ function Settings({org}:{org:string}) {
     <Rules {...props}/>
     <Holidays {...props}/>
     <LeaveSettings {...props}/>
+    <LimitSettings {...props}/>
   </Stack>;
 }
 

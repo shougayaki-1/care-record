@@ -6,12 +6,13 @@ import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField, Switc
 import type { EventCommand, WorkDay, WorkEvent, WorkStaff } from '@/features/attendance/work/contract';
 import { clock, clockSeconds, dateShift, dayLabel, duration, monthOf, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
 import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
+import { ExternalEvidence, ExternalForm } from './ExternalWork';
 import { ClaimReview } from './ClaimReview';
 import { buildRecordPath } from '@/utils/recordNavigation';
 
 type Submit = (command: EventCommand) => Promise<boolean>;
 const row = {xs:'column',sm:'row'} as const;
-const kinds = {work:'勤務補完',break:'休憩',subtract:'勤務の短縮',leave:'休暇',nonwork:'非勤務','clock-in':'出勤打刻','clock-out':'退勤打刻'};
+const kinds = {external:'他社勤務',work:'勤務補完',break:'休憩',subtract:'勤務の短縮',leave:'休暇',nonwork:'非勤務','clock-in':'出勤打刻','clock-out':'退勤打刻'};
 const states = {pending:'承認待ち',confirmed:'確認済み',remanded:'差戻し',cancelled:'取消済み'};
 const sourceStates = {pending:'承認待ち',approved:'承認済み',remanded:'差戻し',conflict:'要訂正'};
 const manualOptions = [
@@ -104,6 +105,7 @@ function LeaveForm({day,save,disabled,previous}:{day:WorkDay;save:Submit;disable
 function ManualForm({day,save,disabled,employee,approval,previous}:{
   day:WorkDay;save:Submit;disabled:boolean;employee:boolean;approval:boolean;previous?:WorkEvent;
 }) {
+  const [continues,setContinues] = useState(Boolean(previous?.continuityId));
   const [kind,setKind] = useState<string>(previous?.kind ?? 'work');
   const [start,setStart] = useState(previous ? clock(previous.start) : '');
   const [end,setEnd] = useState(previous ? clock(previous.end) : '');
@@ -114,7 +116,7 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
   const punches = day.history.filter(e => e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out'));
   const submit = () => save({
     verb:previous?'resubmit':'submit',eventId:previous?.id,kind:kind==='break'||kind==='subtract'?kind:'work',
-    start:lo,end:hi,reason,
+    start:lo,end:hi,reason, ...(continues && kind==='work' && lo===0 && day.previousDuty ? {continuityId:day.previousDuty}:{}),
   });
   return <Stack spacing={1.5}>
     <Typography variant="subtitle1" fontWeight="bold">{previous?'申請の訂正':'勤務の補完・訂正'}</Typography>
@@ -128,6 +130,8 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
       }}>{clock(p.start)}の{kinds[p.kind]}を使う</AppButton>)}
     </Stack>}
     <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>
+    {kind==='work' && lo===0 && day.previousDuty &&
+      <SwitchField label="前日24時までの勤務から継続" checked={continues} onChange={e=>setContinues(e.target.checked)}/>}
     {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
     <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
     <AppButton disabled={disabled || !reason.trim() || !(lo<hi)} onClick={()=>void submit()}>
@@ -142,8 +146,10 @@ function EventCard({day,item,employee,approval,save,disabled}:{
   const [action,setAction] = useState<'remand'|'cancel'|'resubmit'|null>(null);
   const [reason,setReason] = useState('');
   const pending = item.active && item.state==='pending';
-  const resubmit = item.active && item.state==='remanded' && (item.mine || !employee);
-  const cancel = item.active && item.state!=='cancelled' && (!employee || item.mine && item.state!=='confirmed');
+  const resubmit = item.active && (item.kind==='external'
+    ? employee && item.mine && (item.state==='confirmed' || item.state==='remanded')
+    : item.state==='remanded' && (item.mine || !employee));
+  const cancel = item.active && item.kind!=='external' && item.state!=='cancelled' && (!employee || item.mine && item.state!=='confirmed');
   return <Stack spacing={1} sx={{overflowWrap:'anywhere'}}>
     <Typography variant="body2" fontWeight="bold">{kinds[item.kind]}　{states[item.state]}{!item.active && '（旧版）'}</Typography>
     {item.start!==null && <Typography variant="body2">
@@ -151,6 +157,8 @@ function EventCard({day,item,employee,approval,save,disabled}:{
       {item.kind==='work' && <>　対象区間 {duration(item.seconds)}</>}
       {item.minutes!==null && <>　休暇 {duration(item.minutes*60)}</>}
     </Typography>}
+    {item.continuityId && <Typography variant="body2">前日の勤務から継続</Typography>}
+    {item.external && <ExternalEvidence items={item.external}/>}
     <Typography variant="body2">{item.reason}</Typography>
     <Typography variant="caption" color="text.secondary">{timestamp(item.at)}　{item.actor}</Typography>
     {!action && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
@@ -161,7 +169,8 @@ function EventCard({day,item,employee,approval,save,disabled}:{
       {resubmit && <AppButton disabled={disabled} onClick={()=>setAction('resubmit')}>申請を直す</AppButton>}
       {cancel && <AppButton disabled={disabled} variant="text" intent="danger" onClick={()=>setAction('cancel')}>{kinds[item.kind]}を取り消す</AppButton>}
     </Stack>}
-    {action==='resubmit' && (item.kind==='leave' ? <LeaveForm day={day} previous={item} save={save} disabled={disabled}/> :
+    {action==='resubmit' && (item.kind==='external' ? <ExternalForm save={save} disabled={disabled} previous={item}/> :
+      item.kind==='leave' ? <LeaveForm day={day} previous={item} save={save} disabled={disabled}/> :
       <ManualForm day={day} previous={item} save={save} disabled={disabled} employee={employee} approval={approval}/>)}
     {(action==='remand'||action==='cancel') && <>
       <AppTextField required label={action==='remand'?'差戻しの理由':'取消理由'} value={reason} onChange={e=>setReason(e.target.value)}/>
@@ -220,6 +229,8 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
       {enabled && day.pin && day.workDate<=today && !day.nonwork &&
         <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled}/>}
       {day.pin && <LeaveForm day={day} save={save} disabled={disabled}/>}
+      {employee && day.pin && day.workDate<today && enabled && !day.history.some(h=>h.kind==='external' && h.active) &&
+        <details><summary>他社勤務の申告</summary><ExternalForm disabled={disabled} save={save}/></details>}
       {staff.manage && <AppButton variant="text" href={'/app/attendance-v2/recalculation?staff='+staff.id+'&day='+day.workDate}>
         この日の再計算状況
       </AppButton>}

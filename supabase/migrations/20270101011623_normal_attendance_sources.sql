@@ -85,6 +85,31 @@ create table private.attendance_work_holidays (
 create index attendance_work_holiday_current on private.attendance_work_holidays
  (organization_id,work_date,recorded_at desc);
 
+-- #300. These are explicit planning thresholds. A warning never invents
+-- or discounts a worked interval and is independent of payroll approval.
+create table private.attendance_work_limits (
+ limit_id uuid primary key default gen_random_uuid(),
+ organization_id uuid not null references public.organizations,
+ staff_id uuid not null references public.staffs,
+ period_from date not null,
+ period_until date not null check (isfinite(period_from) and isfinite(period_until)
+   and period_until-period_from between 1 and 31),
+ target_seconds integer check(target_seconds between 1 and 2678400),
+ overtime_cap integer check(overtime_cap between 0 and 2678400),
+ minimum_rest integer check(minimum_rest between 0 and 2678400),
+ maximum_run integer check(maximum_run between 1 and 31),
+ minimum_off integer check(minimum_off between 0 and 31),
+ general_limits boolean not null,
+ actor_id uuid not null,
+ request_id uuid not null,
+ request_pin text not null,
+ recorded_at timestamptz not null default clock_timestamp(),
+ check(num_nonnulls(target_seconds,overtime_cap,minimum_rest,maximum_run,minimum_off)>0 or general_limits),
+ unique(organization_id,actor_id,request_id)
+);
+create index attendance_work_limits_subject on private.attendance_work_limits
+ (organization_id,staff_id,period_from,period_until,recorded_at desc);
+
 -- An authorized grant is input, not a presumed entitlement. Time accounting
 -- uses the original leave units; interim requests reserve no payroll seconds.
 create table private.attendance_work_leave_grants (
@@ -121,8 +146,10 @@ create table private.attendance_work_events (
  request_id uuid not null,
  request_pin text not null,
  prior_id uuid unique references private.attendance_work_events,
- kind text not null check(kind in ('work','break','subtract','nonwork','clock-in','clock-out','leave')),
+ kind text not null check(kind in ('work','break','subtract','nonwork','clock-in','clock-out','leave','external')),
  state text not null check(state in ('pending','confirmed','remanded','cancelled')),
+ continuity_id uuid references private.attendance_work_events,
+ external_work jsonb check(external_work is null or jsonb_typeof(external_work)='array'),
  start_second integer check(start_second between 0 and 86399),
  end_second integer check(end_second between 1 and 86400 and end_second > start_second),
  -- Only the part supported independently of a primary record can survive
@@ -137,6 +164,8 @@ create table private.attendance_work_events (
  recorded_at timestamptz not null default clock_timestamp(),
  unique(organization_id,actor_id,request_id),
  check((kind='leave')=(leave_id is not null and leave_unit is not null and charged_minutes is not null and leave_seconds is not null)),
+ check((kind='external')=(external_work is not null)),
+ check(continuity_id is null or (kind='work' and start_second=0)),
  check(kind not in ('work','break','subtract') or (start_second is not null and end_second is not null))
 );
 create index attendance_work_day_events on private.attendance_work_events
@@ -175,7 +204,7 @@ do $$
 declare rel text;
 begin
  foreach rel in array array['attendance_internal_reviews','attendance_work_claims','attendance_work_rules','attendance_work_holidays',
-   'attendance_work_leave_grants','attendance_work_events','attendance_period_closes'] loop
+   'attendance_work_limits','attendance_work_leave_grants','attendance_work_events','attendance_period_closes'] loop
    execute format('alter table private.%I enable row level security',rel);
    execute format('alter table private.%I force row level security',rel);
    execute format('revoke all on table private.%I from public,anon,authenticated,service_role,mcp_import',rel);
@@ -377,6 +406,28 @@ returns setof private.attendance_work_events language sql stable security invoke
    and not exists(select from private.attendance_work_events n where n.prior_id=e.event_id)
 $$;
 
+-- External declarations are facts about a second employer. Do not look up
+-- that employer, infer an ordering, or add those intervals to local pay.
+create function private.attendance_external_at(p_org uuid,p_staff uuid,p_day date,p_scope jsonb)
+returns jsonb language plpgsql stable security invoker set search_path='' as $$
+declare current_row private.attendance_work_events; legacy record;
+begin
+ select * into current_row from private.attendance_live_events(p_org,p_staff,p_day)
+    where kind='external' and state<>'cancelled' order by revision desc limit 1;
+ if found then
+   return jsonb_build_object('id',current_row.event_id,'state',current_row.state,'intervals',current_row.external_work);
+ end if;
+ if p_scope->>'employerId' is null then return null; end if;
+ select d.declaration_id,d.intervals,v.outcome into legacy from private.attendance_v2_external_work_declarations d
+ left join private.attendance_v2_external_work_reviews v on v.declaration_id=d.declaration_id
+ where (d.organization_id,d.employer_id,d.worker_id,d.work_date)=
+    (p_org,(p_scope->>'employerId')::uuid,(p_scope->>'workerId')::uuid,p_day)
+    and not exists(select from private.attendance_v2_external_work_declarations n where n.previous_id=d.declaration_id)
+ order by d.revision desc limit 1;
+ if not found then return null; end if;
+ return jsonb_build_object('id',legacy.declaration_id,'state',coalesce(legacy.outcome,'pending'),'intervals',legacy.intervals);
+end $$;
+
 create function private.attendance_day(p_org uuid,p_staff uuid,p_day date)
 returns jsonb language plpgsql volatile security invoker set search_path='' set timezone='UTC' as $$
 declare
@@ -389,6 +440,7 @@ declare
  waiting boolean; disputed boolean; claim_problem boolean; nonwork boolean; off_day boolean; leave_conflict boolean;
  prior_leave jsonb; leave_seconds integer; elapsed integer; count_visits integer; result jsonb;
  carried int4multirange; next_duty int4multirange; schedule_pin text;
+ external_day jsonb; manual_carry int4multirange; continuity_conflict boolean;
 begin
  if scope->'eligible' is distinct from 'true'::jsonb then
    return jsonb_build_object('workDate',p_day,'status','excluded','reason','outside','workedSeconds',null,
@@ -415,6 +467,10 @@ begin
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind='work'),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind in ('subtract','break')),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind='leave'),'{}'::int4multirange),
+   coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.continuity_id is not null),'{}'::int4multirange),
+   bool_or(e.state='confirmed' and e.continuity_id is not null and not exists(
+     select from private.attendance_live_events(p_org,p_staff,p_day-1) pr
+     where pr.event_id=e.continuity_id and pr.state='confirmed' and pr.kind='work' and pr.credited @> 86399)),
    bool_or(e.state='pending') or coalesce(waiting,false),
    bool_or(e.state='confirmed' and e.kind='nonwork'),
    bool_or(e.state='confirmed' and e.kind='leave' and e.leave_unit='day'),
@@ -422,8 +478,10 @@ begin
    coalesce(sum(e.leave_seconds) filter(where e.state='confirmed'),0)::int,
    private.attendance_v2_month_close_hash(jsonb_build_array(source_pin,
      jsonb_agg(e.event_id order by e.revision) filter(where e.state='confirmed' and e.kind='work')))
- into versions,additions,deductions,absence,waiting,nonwork,off_day,leave_conflict,leave_seconds,adjustment_pin
+ into versions,additions,deductions,absence,manual_carry,continuity_conflict,waiting,nonwork,off_day,leave_conflict,leave_seconds,adjustment_pin
  from live e;
+ carried:=carried+manual_carry;
+ external_day:=private.attendance_external_at(p_org,p_staff,p_day,scope);
  worked:=visits+office_work+additions;
  -- A deduction is bound to the work it corrected. A later arrival or
  -- withdrawal requires re-checking the deduction, not shortening new work.
@@ -448,6 +506,9 @@ begin
    when disputed then 'source_conflict'
    when claim_problem then 'claim_conflict'
    when waiting then 'pending'
+   when continuity_conflict then 'continuation'
+   when external_day is not null and (external_day->>'state'<>'confirmed' or external_day->'intervals'<>'[]'::jsonb)
+     then 'external'
    when leave_conflict or absence && worked or (elapsed>0 and off_day) then 'leave_conflict'
    when nonwork and elapsed>0 then 'nonwork_conflict'
    when elapsed=0 and not coalesce(nonwork,false) and not coalesce(off_day,false) then
@@ -467,7 +528,7 @@ begin
    'planned',plans::text,'absence',absence::text,'scheduledPin',schedule_pin,
    'visits',(visits*worked)::text,'office',(office_work*worked)::text,'primary',(visits+office_work)::text,'additions',additions::text,'deductions',deductions::text,
    'sourcePin',source_pin,'adjustmentPin',adjustment_pin,'sources',origins,'events',versions,
-   'rule',rules,'scope',scope-'groupName','priorLeave',prior_leave);
+   'rule',rules,'scope',scope-'groupName','priorLeave',prior_leave,'external',external_day);
  return result||jsonb_build_object('pin',private.attendance_v2_month_close_hash(result));
 end $$;
 
@@ -861,6 +922,7 @@ declare
  stamp timestamp; today date; permitted text:=case when p_as_employee then 'own' else 'attendance' end;
  lot uuid:=(p_command->>'leaveId')::uuid; unit text:=p_command->>'unit'; leave_proof jsonb;
  charge int; paid int;
+ continuity uuid; payload jsonb; outside_rows jsonb;
 begin
  perform private.attendance_actor(p_org);
  if p_staff is null or p_as_employee is null or private.attendance_can(p_org,p_staff,permitted) is not true
@@ -885,22 +947,24 @@ begin
  if op<>'submit' then
    select * into prev from private.attendance_live_events(p_org,p_staff,p_day) where event_id=target;
    if not found or prev.state='cancelled' then return '{"status":"stale"}'::jsonb; end if;
-   if p_as_employee and (prev.originator<>who or op in ('approve','remand') or prev.state='confirmed') then
+   if p_as_employee and (prev.originator<>who or op in ('approve','remand') or (prev.state='confirmed' and not (op='resubmit' and prev.kind='external'))) then
       raise exception 'work_denied' using errcode='42501'; end if;
-   if (op in ('approve','remand') and prev.state<>'pending') or (op='resubmit' and prev.state<>'remanded') then
+   if (op in ('approve','remand') and prev.state<>'pending') or (op='resubmit' and prev.state<>'remanded' and not (prev.kind='external' and prev.state='confirmed')) then
       return '{"status":"held","reason":"state"}'::jsonb; end if;
    k:=prev.kind; who:=prev.originator;
    if op<>'resubmit' then
      lo:=prev.start_second; hi:=prev.end_second; lot:=prev.leave_id; unit:=prev.leave_unit;
+     continuity:=prev.continuity_id; outside_rows:=prev.external_work;
      eligible:=prev.credited; basis:=prev.basis_pin; charge:=prev.charged_minutes; paid:=prev.leave_seconds;
    end if;
  end if;
- if k is null or k not in ('work','break','subtract','nonwork','clock-in','clock-out','leave') then
+ if k is null or k not in ('work','break','subtract','nonwork','clock-in','clock-out','leave','external') then
    raise exception 'invalid_kind' using errcode='22023'; end if;
  if (k='nonwork' and p_as_employee) or (k in ('clock-in','clock-out') and not p_as_employee and op<>'cancel') then
     raise exception 'work_denied' using errcode='42501'; end if;
  if (op in ('cancel','remand','resubmit') or (op='submit' and k in ('work','break','subtract')))
     and note is null then return '{"status":"held","reason":"reason"}'::jsonb; end if;
+ if op='cancel' and k='external' then return '{"status":"held","reason":"state"}'::jsonb; end if;
  if op in ('cancel','remand') then
     event_state:=case when op='cancel' then 'cancelled' else 'remanded' end;
  else
@@ -909,7 +973,22 @@ begin
      else 'confirmed' end;
    if k<>'leave' then lot:=null; unit:=null; end if;
    basis:=d->>'sourcePin';
-   if k in ('clock-in','clock-out') then
+   if k='external' then
+     if op in ('submit','resubmit') and not p_as_employee then
+       raise exception 'work_denied' using errcode='42501'; end if;
+     if p_day>=today then return '{"status":"held","reason":"future"}'::jsonb; end if;
+     if op='submit' and exists(select from private.attendance_live_events(p_org,p_staff,p_day)
+        where kind='external' and state<>'cancelled') then return '{"status":"held","reason":"state"}'::jsonb; end if;
+     if op<>'approve' then outside_rows:=p_command->'intervals'; end if;
+     payload:=private.attendance_v2_external_work_payload(
+        case when outside_rows='[]'::jsonb then 'no-external-work' else 'intervals' end,outside_rows);
+     if payload is null or (op='approve' and (payload->'complete'<>'true'::jsonb or exists(
+       select from jsonb_array_elements(payload->'intervals') x
+       where int4range((x->>'startSecond')::int,(x->>'endSecond')::int,'[)') && (d->>'worked')::int4multirange)))
+       then return '{"status":"held","reason":"external_conflict"}'::jsonb; end if;
+     outside_rows:=payload->'intervals'; lo:=null; hi:=null;
+     if p_as_employee then event_state:='pending'; end if;
+   elsif k in ('clock-in','clock-out') then
      if p_day<>today then return '{"status":"stale"}'::jsonb; end if;
      select e.kind into punch from private.attendance_work_events e
        where (e.organization_id,e.staff_id)=(p_org,p_staff) and e.kind in ('clock-in','clock-out')
@@ -942,6 +1021,12 @@ begin
           return '{"status":"held","reason":"nonwork_conflict"}'::jsonb; end if;
        eligible:=requested-((d->>'primary')::int4multirange+(d->>'additions')::int4multirange);
        if op='approve' then eligible:=eligible*prev.credited; end if;
+       if op<>'approve' then continuity:=(p_command->>'continuityId')::uuid; end if;
+       if continuity is not null and (lo<>0 or not exists(
+          select from private.attendance_live_events(p_org,p_staff,p_day-1) pr where pr.event_id=continuity
+          and pr.state='confirmed' and pr.kind='work' and pr.credited @> 86399)
+          or not ((private.attendance_day(p_org,p_staff,p_day-1)->>'worked')::int4multirange @> 86399)) then
+          return '{"status":"held","reason":"continuation"}'::jsonb; end if;
        if isempty(eligible) then return '{"status":"held","reason":"duplicate"}'::jsonb; end if;
      else
        basis:=d->>'adjustmentPin';
@@ -952,9 +1037,10 @@ begin
    end if;
  end if;
  insert into private.attendance_work_events(organization_id,staff_id,work_date,actor_id,originator,request_id,request_pin,
-    prior_id,kind,state,start_second,end_second,credited,basis_pin,reason,leave_id,leave_unit,charged_minutes,leave_seconds)
+    prior_id,kind,state,start_second,end_second,credited,basis_pin,reason,leave_id,leave_unit,charged_minutes,leave_seconds,
+    continuity_id,external_work)
  values(p_org,p_staff,p_day,auth.uid(),who,p_request,request_hash,target,k,event_state,
-    lo,hi,eligible,basis,note,lot,unit,charge,paid)
+    lo,hi,eligible,basis,note,lot,unit,charge,paid,continuity,outside_rows)
  returning event_id into output_id;
  perform private.attendance_work_audit(p_org,'attendance.'||k||'.'||op,'attendance_work_event',output_id,p_request);
  return jsonb_build_object('status','applied','id',output_id,'state',event_state,
@@ -1011,6 +1097,7 @@ returns text language sql stable security invoker set search_path='' as $$
  select private.attendance_v2_month_close_hash(jsonb_build_array(p_org,
    (select jsonb_agg(rule_id order by rule_id) from private.attendance_work_rules where organization_id=p_org),
    (select jsonb_agg(holiday_id order by holiday_id) from private.attendance_work_holidays where organization_id=p_org),
+   (select jsonb_agg(limit_id order by limit_id) from private.attendance_work_limits where organization_id=p_org),
    (select jsonb_agg(grant_id order by grant_id) from private.attendance_work_leave_grants where organization_id=p_org)))
 $$;
 
@@ -1031,6 +1118,13 @@ begin
        where organization_id=p_org),'[]'),
     'staff',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) order by s.sort_order,s.name,s.id)
        from public.staffs s where s.organization_id=p_org and s.deleted_at is null and s.archived_at is null),'[]'),
+    'limits',coalesce((select jsonb_agg(jsonb_build_object('name',s.name,'startsOn',l.period_from,
+       'until',l.period_until,'target',l.target_seconds,'cap',l.overtime_cap,
+       'rest',l.minimum_rest,'run',l.maximum_run,'off',l.minimum_off,'general',l.general_limits,
+       'staffId',s.id,'at',l.recorded_at)
+       order by l.recorded_at desc) from private.attendance_work_limits l
+       join public.staffs s on (s.organization_id,s.id)=(l.organization_id,l.staff_id)
+       where l.organization_id=p_org),'[]'),
     'grants',coalesce((select jsonb_agg(jsonb_build_object('name',s.name,'label',g.label,'paid',g.paid,
        'startsOn',g.valid_from,'until',g.expires,'minutes',g.available_minutes,'at',g.recorded_at)
        order by g.recorded_at desc) from private.attendance_work_leave_grants g
@@ -1051,13 +1145,15 @@ begin
  perform private.attendance_actor(p_org);
  if private.attendance_can(p_org,null,'work_settings') is not true then
    raise exception 'work_denied' using errcode='42501'; end if;
- if not coalesce(k in ('rule','holiday','grant') and isfinite(d) and p_request is not null,false) then
+ if not coalesce(k in ('rule','holiday','grant','limit') and isfinite(d) and p_request is not null,false) then
    raise exception 'invalid_settings' using errcode='22023'; end if;
  perform pg_advisory_xact_lock(hashtextextended('attendance-rules:'||p_org::text,0));
  select * into replay from (
     select rule_id id,request_pin from private.attendance_work_rules
       where (organization_id,actor_id,request_id)=(p_org,auth.uid(),p_request)
     union all select holiday_id,request_pin from private.attendance_work_holidays
+      where (organization_id,actor_id,request_id)=(p_org,auth.uid(),p_request)
+    union all select limit_id,request_pin from private.attendance_work_limits
       where (organization_id,actor_id,request_id)=(p_org,auth.uid(),p_request)
     union all select grant_id,request_pin from private.attendance_work_leave_grants
       where (organization_id,actor_id,request_id)=(p_org,auth.uid(),p_request)
@@ -1078,6 +1174,20 @@ begin
    insert into private.attendance_work_holidays(organization_id,work_date,statutory,reason,actor_id,request_id,request_pin)
    values(p_org,d,(p_command->>'statutory')::boolean,reason,auth.uid(),p_request,request_hash)
    returning holiday_id into result_id;
+ elsif k='limit' then
+   if staff is null or private.attendance_can(p_org,staff,'attendance') is not true then
+     raise exception 'work_denied' using errcode='42501'; end if;
+   if (private.attendance_staff_scope(p_org,staff,d))->>'eligible' is distinct from 'true'
+      or (private.attendance_staff_scope(p_org,staff,expiry-1))->>'eligible' is distinct from 'true' then
+     return '{"status":"held","reason":"outside"}'::jsonb; end if;
+   if exists(select from private.attendance_work_limits r where (r.organization_id,r.staff_id)=(p_org,staff)
+     and (r.period_from,r.period_until)<>(d,expiry) and r.period_from<expiry and d<r.period_until) then
+     return '{"status":"held","reason":"limit_overlap"}'::jsonb; end if;
+   insert into private.attendance_work_limits(organization_id,staff_id,period_from,period_until,target_seconds,
+      overtime_cap,minimum_rest,maximum_run,minimum_off,general_limits,actor_id,request_id,request_pin)
+   values(p_org,staff,d,expiry,(p_command->>'target')::int,(p_command->>'cap')::int,
+      (p_command->>'rest')::int,(p_command->>'run')::int,(p_command->>'off')::int,
+      (p_command->>'general')::boolean,auth.uid(),p_request,request_hash) returning limit_id into result_id;
  else
    if staff is null or private.attendance_can(p_org,staff,'attendance') is not true then
       raise exception 'work_denied' using errcode='42501'; end if;
@@ -1138,14 +1248,18 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('id',e.event_id,'previous',e.prior_id,'kind',e.kind,'state',e.state,
     'actor',p.name,'at',e.recorded_at,'reason',e.reason,'start',e.start_second,'end',e.end_second,
     'seconds',private.attendance_duration(e.credited),'mine',e.originator=auth.uid(),
-    'unit',e.leave_unit,'leaveId',e.leave_id,'minutes',e.charged_minutes,
+    'external',e.external_work,'continuityId',e.continuity_id,'unit',e.leave_unit,'leaveId',e.leave_id,'minutes',e.charged_minutes,
     'active',not exists(select from private.attendance_work_events n where n.prior_id=e.event_id))
     order by e.revision desc),'[]') into history
  from private.attendance_work_events e left join public.profiles p on p.id=e.actor_id and p.deleted_at is null
  where (e.organization_id,e.staff_id,e.work_date)=(p_org,p_staff,p_day);
  select coalesce(jsonb_agg(to_jsonb(g) order by expires,id),'[]') into lots
     from private.attendance_leave_lots(p_org,p_staff,p_day) g;
- return card||jsonb_build_object('sources',evidence,'history',history,'lots',lots,
+ return card||jsonb_build_object('previousDuty',case
+   when not p_employee or private.attendance_payee(p_org,p_staff,p_day-1,p_day)=auth.uid() then
+   (select pr.event_id from private.attendance_live_events(p_org,p_staff,p_day-1) pr
+    where pr.kind='work' and pr.state='confirmed' and pr.credited @> 86399 order by pr.revision desc limit 1) end,
+   'sources',evidence,'history',history,'lots',lots,
     'visitSeconds',fact->'visitSeconds','internalSeconds',fact->'internalSeconds','supplementSeconds',fact->'supplementSeconds',
     'intervals',coalesce((select jsonb_agg(jsonb_build_array(lower(r),upper(r)) order by lower(r))
       from unnest((fact->>'worked')::int4multirange) r),'[]'),
@@ -1174,6 +1288,88 @@ begin
  left join public.profiles p on p.id=c.actor_id and p.deleted_at is null
  where (c.organization_id,c.staff_id,c.period_start,c.period_end)=(p_org,p_staff,p_start,p_end);
  return (current_result-'days')||jsonb_build_object('history',history);
+end $$;
+
+-- Warn from real confirmed days and the matching settings version. Keep
+-- shifts separate and mark missing evidence; a projected shift cannot close
+-- a day or supply hours to salary. Old #300 agreements retain their checks.
+create function private.attendance_limit_view(p_org uuid,p_staff uuid,p_start date,p_end date,p_employee boolean)
+returns jsonb language plpgsql volatile security invoker set search_path='' as $$
+declare
+ today date:=(statement_timestamp() at time zone 'Asia/Tokyo')::date;
+ policy jsonb; r private.attendance_v2_work_agreements; d date; fact jsonb; preview jsonb;
+ result jsonb:='[]'::jsonb; checks jsonb; alerts text[]; last_day date;
+ actual int; planned int; missing int; missing_plan int; off_count int; run_count int; longest int;
+ gap int; prior_end int; first_start int; last_end int; incomplete boolean; over boolean;
+begin
+ for policy in
+   with current_limits as (
+      select distinct on (period_from,period_until) a.* from private.attendance_work_limits a
+       where (a.organization_id,a.staff_id)=(p_org,p_staff) and a.period_from<p_end and p_start<a.period_until
+       order by period_from,period_until,recorded_at desc,limit_id desc
+   )
+   select to_jsonb(l) from current_limits l
+   union all
+   select to_jsonb(h) from private.attendance_v2_work_agreements h
+    cross join lateral (select private.attendance_staff_scope(p_org,p_staff,h.period_from) sc) x
+    where h.organization_id=p_org and h.period_from<p_end and p_start<h.period_until and h.active
+     and (h.employer_id,h.worker_id)=((x.sc->>'employerId')::uuid,(x.sc->>'workerId')::uuid)
+     and h.approved_at<=statement_timestamp()
+     and not exists(select from private.attendance_v2_work_agreements n where n.agreement_id=h.agreement_id and n.version>h.version)
+     and not exists(select from current_limits n where n.period_from<h.period_until and h.period_from<n.period_until)
+ loop
+   r:=jsonb_populate_record(null::private.attendance_v2_work_agreements,policy);
+   if p_employee and private.attendance_payee(p_org,p_staff,r.period_from,r.period_until) is distinct from auth.uid()
+     then continue; end if;
+   actual:=0; planned:=0; missing:=0; missing_plan:=0; off_count:=0; run_count:=0; longest:=0;
+   gap:=null; prior_end:=null; alerts:='{}'::text[]; checks:='{}'::jsonb; incomplete:=false;
+   last_day:=least(r.period_until,today);
+   for i in 0..(r.period_until-r.period_from-1) loop
+     d:=r.period_from+i;
+     fact:=private.attendance_day(p_org,p_staff,d);
+     if d>=today then
+       if coalesce((fact->>'plannedSeconds')::int,0)>0 then planned:=planned+(fact->>'plannedSeconds')::int;
+       elsif coalesce(fact->>'nonwork','false')<>'true' then missing_plan:=missing_plan+1; end if;
+       continue;
+     end if;
+     if fact->>'status'<>'ready' then
+       missing:=missing+1; prior_end:=null; run_count:=0; continue;
+     end if;
+     if (fact->>'workedSeconds')::int=0 then
+       off_count:=off_count+1; run_count:=0; continue;
+     end if;
+     actual:=actual+(fact->>'workedSeconds')::int;
+     run_count:=run_count+1; longest:=greatest(longest,run_count);
+     select min(lower(s)),max(upper(s)) into first_start,last_end from unnest((fact->>'worked')::int4multirange) s;
+     if prior_end is not null and (fact->>'carried')='{}' then
+       gap:=least(gap,i*86400+first_start-prior_end);
+     end if;
+     prior_end:=i*86400+last_end;
+   end loop;
+   if r.period_from<last_day and (r.overtime_cap is not null or r.general_limits or r.annual_cap is not null) then
+      preview:=private.attendance_period_preview(p_org,p_staff,r.period_from,last_day);
+      -- An unknown 60-hour premium split does not invalidate a proven
+      -- minimum of overtime. Never suppress a known breach for that reason.
+      if preview->>'status'='ready' or (preview->>'reason'='prior_month' and missing=0) then
+        incomplete:=preview->>'status'='held';
+        checks:=private.attendance_v2_agreement_checks(r,(preview->>'dailySeconds')::int+
+           (preview->>'additionalWeeklySeconds')::int,(preview->>'holidaySeconds')::int,false);
+      else incomplete:=true; end if;
+   end if;
+   if actual>r.target_seconds then alerts:=array_append(alerts,'actual'); end if;
+   if actual+planned>r.target_seconds and planned>0 then alerts:=array_append(alerts,'forecast'); end if;
+   if gap<r.minimum_rest then alerts:=array_append(alerts,'rest'); end if;
+   if longest>r.maximum_run then alerts:=array_append(alerts,'run'); end if;
+   if last_day=r.period_until and missing=0 and off_count<r.minimum_off then alerts:=array_append(alerts,'off'); end if;
+   select coalesce(bool_or(value='true'::jsonb),false),incomplete or coalesce(bool_or(value='null'::jsonb),false)
+   into over,incomplete from jsonb_each(checks);
+   if over then alerts:=array_append(alerts,'cap'); end if;
+   result:=result||jsonb_build_array(jsonb_build_object('start',r.period_from,'end',r.period_until,
+     'target',r.target_seconds,'cap',r.overtime_cap,'actual',actual,'planned',planned,'off',off_count,'run',longest,
+     'rest',gap,'missing',missing,'missingPlan',missing_plan,'alerts',alerts,
+     'incomplete',incomplete or missing>0 or missing_plan>0));
+ end loop;
+ return result;
 end $$;
 
 create function public.read_attendance_work(p_org uuid,p_start date,p_end date,p_as_employee boolean,
@@ -1225,6 +1421,8 @@ begin
        'days',case when s.can_work then (select jsonb_agg(
           private.attendance_present_day(p_org,s.id,p_start+i,detail,p_as_employee) order by i)
           from generate_series(0,p_end-p_start-1) i) else '[]'::jsonb end,
+       'limits',case when s.can_work and detail then private.attendance_limit_view(p_org,s.id,p_start,p_end,p_as_employee)
+          else '[]'::jsonb end,
        'period',case when s.can_work and detail and not p_as_employee then
           private.attendance_close_view(p_org,s.id,p_start,p_end) end,
        'punch',case when p_as_employee then (select e.kind from private.attendance_work_events e
@@ -1248,6 +1446,7 @@ revoke all on function
  private.attendance_can_claim(uuid,uuid,uuid),
  private.attendance_source_rows(uuid,uuid,date),
  private.attendance_live_events(uuid,uuid,date),
+ private.attendance_external_at(uuid,uuid,date,jsonb),
  private.attendance_day(uuid,uuid,date),
  private.attendance_employer_day(uuid,uuid,date),
  private.attendance_period_preview(uuid,uuid,date,date),
@@ -1257,6 +1456,7 @@ revoke all on function
  private.attendance_leave_charge(uuid,uuid,date,jsonb,uuid,text,integer,integer),
  private.attendance_settings_revision(uuid),
  private.attendance_present_day(uuid,uuid,date,boolean,boolean),
+ private.attendance_limit_view(uuid,uuid,date,date,boolean),
  private.attendance_close_view(uuid,uuid,date,date)
  from public,anon,authenticated,service_role,mcp_import;
 
@@ -1305,6 +1505,8 @@ begin
    union all select request_id,rule_id from private.attendance_work_rules where (organization_id,actor_id)=(p_org,auth.uid())
       and request_id=any(p_requests) and private.attendance_can(p_org,null,'work_settings')
    union all select request_id,holiday_id from private.attendance_work_holidays where (organization_id,actor_id)=(p_org,auth.uid())
+      and request_id=any(p_requests) and private.attendance_can(p_org,null,'work_settings')
+   union all select request_id,limit_id from private.attendance_work_limits where (organization_id,actor_id)=(p_org,auth.uid())
       and request_id=any(p_requests) and private.attendance_can(p_org,null,'work_settings')
    union all select request_id,grant_id from private.attendance_work_leave_grants where (organization_id,actor_id)=(p_org,auth.uid())
       and request_id=any(p_requests) and private.attendance_can(p_org,null,'work_settings')

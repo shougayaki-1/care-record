@@ -22,22 +22,31 @@ export const workQuery = z.strictObject({
 }).refine(limited);
 export type WorkQuery = z.infer<typeof workQuery>;
 
-const eventKind = z.enum(['work', 'break', 'subtract', 'nonwork', 'clock-in', 'clock-out', 'leave']);
+const eventKind = z.enum(['work', 'break', 'subtract', 'nonwork', 'clock-in', 'clock-out', 'leave', 'external']);
 const unit = z.enum(['day', 'am', 'pm', 'hour']);
 const decision = z.strictObject({
   verb: z.enum(['approve', 'remand', 'cancel']), eventId: id, reason: optionalReason,
 }).refine((v) => v.verb === 'approve' || Boolean(v.reason));
 const manual = z.strictObject({
   verb: z.enum(['submit', 'resubmit']), eventId: id.optional(),
-  kind: z.enum(['work', 'break', 'subtract']), ...interval, reason,
+  kind: z.enum(['work', 'break', 'subtract']), ...interval, reason, continuityId:id.optional(),
 }).refine(v => v.start < v.end && (v.verb === 'resubmit') === Boolean(v.eventId));
 const leave = z.strictObject({
   verb: z.enum(['submit','resubmit']), eventId: id.optional(), kind: z.literal('leave'),
   leaveId: id, unit, start: interval.start.optional(), end: interval.end.optional(), reason: optionalReason,
 }).refine(v => (v.verb === 'resubmit') === Boolean(v.eventId)
   && (v.unit !== 'hour' || (v.start !== undefined && v.end !== undefined && v.start < v.end && (v.end-v.start)%3600 === 0)));
+const externalInterval = z.strictObject({
+  startSecond: interval.start, endSecond:interval.end, contractOrder:z.enum(['earlier','later','unknown']),
+  scheduledStatus:z.enum(['scheduled','unscheduled','unknown']),
+}).refine(x=>x.startSecond<x.endSecond);
+export type ExternalInterval = z.infer<typeof externalInterval>;
+const external = z.strictObject({
+  verb:z.enum(['submit','resubmit']),eventId:id.optional(),kind:z.literal('external'),
+  intervals:z.array(externalInterval).max(32),reason:optionalReason,
+}).refine(x=>x.verb==='submit' ? !x.eventId : Boolean(x.eventId && x.reason));
 const eventCommand = z.union([
-  decision, manual, leave,
+  decision, manual, leave, external,
   z.strictObject({verb: z.literal('submit'), kind: z.enum(['nonwork','clock-in','clock-out']), reason: optionalReason}),
 ]);
 
@@ -54,6 +63,13 @@ const settingsCommand = z.discriminatedUnion('kind', [
     premiumStart: count.positive().max(28), holiday: z.int().min(-1).max(6),
   }),
   z.strictObject({ kind: z.literal('holiday'), effectiveFrom: day, statutory: z.boolean(), reason }),
+  z.strictObject({
+    kind:z.literal('limit'),staffId:id,effectiveFrom:day,until:day,
+    target:count.positive().max(2678400).optional(),cap:count.max(2678400).optional(),
+    rest:count.max(2678400).optional(),run:count.positive().max(31).optional(),off:count.max(31).optional(),
+    general:z.boolean(),
+  }).refine(x=>x.effectiveFrom<x.until && Date.parse(x.until)-Date.parse(x.effectiveFrom)<=31*86_400_000
+    && (x.general || [x.target,x.cap,x.rest,x.off,x.run].some(n=>n!==undefined))),
   z.strictObject({
     kind: z.literal('grant'), staffId: id, effectiveFrom: day, until: day,
     type: z.enum(['statutory','custom']), label: z.string().trim().min(1).max(48),
@@ -104,6 +120,7 @@ const source = z.object({
 const event = z.object({
   id, previous: id.nullable(), kind: eventKind, state: z.enum(['pending','confirmed','remanded','cancelled']),
   actor: z.string().nullable(), at: instant, reason: z.string().nullable(), start: count.nullable(), end: count.nullable(),
+  external:z.array(externalInterval).nullable().optional(),continuityId:id.nullable().optional(),
   seconds: count, mine: z.boolean(), active: z.boolean(), unit: unit.nullable(), leaveId: id.nullable(), minutes: count.nullable(),
 });
 const lot = z.object({
@@ -116,7 +133,7 @@ const workDay = z.object({
   workDate: day, status: z.enum(['ready','held','excluded']), reason: z.string().nullable(),
   workedSeconds: count.nullable(), plannedSeconds: count.optional(), nonwork: z.boolean().optional(),
   holiday: z.boolean().nullable().optional(), paidLeaveSeconds: count.optional(), fullLeave: z.boolean().optional(),
-  pin: pin.optional(), pending: z.array(id).default([]), sources: z.array(source).default([]),
+  previousDuty:id.nullable().optional(), pin: pin.optional(), pending: z.array(id).default([]), sources: z.array(source).default([]),
   history: z.array(event).default([]), lots: z.array(lot).default([]),
   visitSeconds: count.optional(), internalSeconds: count.optional(), supplementSeconds: count.optional(),
   intervals: z.array(pair).default([]), plans: z.array(pair).default([]),
@@ -133,7 +150,13 @@ const period = z.object({
   ...totals, status: z.enum(['ready','held']), reason: z.string().nullable(), checkDate: day.nullable(), pin,
   workedSeconds: count.nullable(), dailySeconds: count, additionalWeeklySeconds: count, history: z.array(closedPeriod),
 });
+const limit = z.object({
+  start:day,end:day,target:count.nullable(),cap:count.nullable(),actual:count,planned:count,off:count,
+  run:count,rest:count.nullable(),missing:count,missingPlan:count,
+  alerts:z.array(z.enum(['actual','forecast','rest','run','off','cap'])),incomplete:z.boolean(),
+});
 const member = z.object({
+  limits:z.array(limit).default([]),
   id, name: z.string(), mine: z.boolean(), group: z.string().nullable(), manage: z.boolean(), review: z.boolean(),
   from: day.nullable(), until: day.nullable(), days: z.array(workDay), period: period.nullable(),
   punch: z.enum(['clock-in','clock-out']).nullable(),
@@ -154,6 +177,10 @@ export const workSettings = z.object({
     holiday: z.int(), at: instant})),
   holidays: z.array(z.object({workDate:day, statutory:z.boolean(), reason:z.string(), at:instant})),
   staff: z.array(z.object({id,name:z.string()})),
+  limits:z.array(z.object({
+    staffId:id,name:z.string(),startsOn:day,until:day,target:count.nullable(),cap:count.nullable(),
+    rest:count.nullable(),run:count.nullable(),off:count.nullable(),general:z.boolean(),at:instant,
+  })).default([]),
   grants: z.array(z.object({name:z.string(), label:z.string(), paid:z.boolean(), startsOn:day, until:day,
     minutes:count, at:instant})),
 });

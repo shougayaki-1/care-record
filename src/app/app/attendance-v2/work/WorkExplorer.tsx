@@ -20,6 +20,7 @@ import { InternalReviewForm } from '@/features/attendance/work/InternalReviewFor
 import { WorkNotice, useWorkOperations, type WorkOperations } from '@/features/attendance/work/WorkOperations';
 import { BulkConfirmation, PeriodOverview, summaryOf } from './PeriodOverview';
 import { DayDetails } from './DayDetails';
+import { WorkLimits } from './WorkLimits';
 
 const row = {xs:'column',sm:'row'} as const;
 const noOp = () => {};
@@ -72,7 +73,7 @@ function WorkTable({data,query,focus,onFilter}:{data:WorkPage;query:WorkQuery;fo
   const open = (s:WorkStaff,d='') => navigate({staff:s.id,day:d});
   const nameOf = (s:WorkStaff) => <Stack alignItems="flex-start">
     <AppButton variant="text" onClick={()=>open(s)} sx={{overflowWrap:'anywhere'}}>{s.name}</AppButton>
-    <Typography variant="caption">{s.mine?'本人　':''}{s.group}　職員番号 {s.id.slice(0,8)}</Typography>
+    <Typography variant="caption">{s.mine?'本人　':''}{s.group}　識別番号 {s.id.slice(0,8)}</Typography>
     <Typography variant="caption">{s.manage ? summaryOf(s.days) : '内勤承認のみ'}</Typography>
   </Stack>;
   const cell = (s:WorkStaff,index:number) => {
@@ -218,6 +219,7 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
             <Typography variant="h6" component="h1">{staff.name}　{staff.group}</Typography>
             {staff.days.length>0 && <>
               <Typography>{summaryOf(staff.days)}</Typography>
+              <WorkLimits limits={staff.limits}/>
               {((staff.from && start<staff.from) || (staff.until && end>staff.until)) &&
                 <AppButton variant="outlined" onClick={()=>navigate({
                   start:staff.from && start<staff.from ? staff.from : start,

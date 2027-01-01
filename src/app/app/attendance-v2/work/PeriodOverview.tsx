@@ -22,7 +22,9 @@ function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
         request:crypto.randomUUID(),command:{verb:'submit',kind:'nonwork',reason}}),
     });
     for (const e of d.history) {
-      if (!e.active || e.state!=='pending') continue;
+      // Contract order and the individual outside intervals require the
+      // detailed day view. Do not approve an unseen outside declaration.
+      if (!e.active || e.state!=='pending' || e.kind==='external') continue;
       const kind = e.kind==='work' ? '補完' : e.kind==='break' ? '休憩' : e.kind==='leave' ? '休暇' : '短縮';
       pending.push({id:e.id,label:shortDate(d.workDate)+' '+kind+' '+clock(e.start)+'〜'+clock(e.end)+' '+(e.reason || ''),
         build: reason => ({operation:'event',staff:staff.id,employee:false,date:d.workDate,pin,request:crypto.randomUUID(),
