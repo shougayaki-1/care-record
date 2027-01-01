@@ -469,7 +469,9 @@ begin
         select jsonb_agg(jsonb_build_object(
           'employmentId',a.employment_id,'version',coalesce(a.version,0),'groupId',a.group_id,
           'startsOn',a.starts_on,'endsBefore',a.ends_before,'excluded',coalesce(a.excluded,false),
-          'payrollExcluded',coalesce(a.payroll_excluded,false),'needsConfirmation',s.user_id is not null
+          'payrollExcluded',coalesce(a.payroll_excluded,false),
+          'formerBinding',coalesce(a.ends_before<=j.today and a.recipient_id is distinct from s.user_id,false),
+          'needsConfirmation',s.user_id is not null
             and b.version is not null and not b.initial_assignment
             and (a.binding_revision is distinct from b.version or a.recipient_id is distinct from s.user_id))
           order by (daterange(a.starts_on,a.ends_before,'[)') @> j.today) desc,
@@ -585,6 +587,7 @@ declare
   next_version bigint;
   binding bigint;
   saved_binding bigint;
+  keep_recipient boolean;
   recipient uuid;
   today date:=(clock_timestamp() at time zone 'Asia/Tokyo')::date;
 begin
@@ -611,7 +614,17 @@ begin
   if exists(select from private.attendance_employments(p_org,p_staff) e where e.employment_id<>employment
     and daterange(e.starts_on,e.ends_before,'[)') && daterange(p_starts_on,p_ends_before,'[)')) then
     raise exception 'invalid_employment' using errcode='22023'; end if;
-  if s.user_id is not null and binding>0
+  -- An account confirmation belongs to the active or new employment.
+  -- Amending a completed spell cannot attach it to a later account, even
+  -- if the caller submits a confirmation together with the amendment.
+  keep_recipient:=not p_rehire and prior.version is not null
+    and (coalesce(prior.ends_before<=today,false) or coalesce(p_ends_before<=today,false))
+    and (prior.recipient_id is distinct from s.user_id or s.user_id is null);
+  if keep_recipient and prior.ends_before<=today and (p_ends_before is null or p_ends_before>today)
+    and prior.recipient_id is not null and s.user_id is not null then
+    raise exception 'invalid_employment' using errcode='22023';
+  end if;
+  if not keep_recipient and s.user_id is not null and binding>0
      and not exists(select from private.attendance_account_bindings b where b.version=binding and b.initial_assignment)
      and (prior.binding_revision is distinct from binding or
      prior.recipient_id is distinct from s.user_id) and not p_confirm_binding then
@@ -623,7 +636,7 @@ begin
     recipient:=null;
   end if;
   saved_binding:=binding;
-  if not p_rehire and prior.ends_before<=today and p_ends_before<=today and s.user_id is null then
+  if keep_recipient then
     -- Editing the group or exclusion does not reinterpret a past recipient.
     -- Payee checks still require an authorized binding before the unlink.
     recipient:=prior.recipient_id;
@@ -645,7 +658,7 @@ begin
   end if;
   insert into public.audit_events(organization_id,actor_id,session_id,action_type,resource_type,resource_id,outcome,details)
     values(p_org,auth.uid(),auth.jwt()->>'session_id','attendance.staff.changed','staff',p_staff::text,
-      'success',jsonb_build_object('previous',p_version,'version',next_version,'relinked',p_confirm_binding,'rehire',p_rehire));
+      'success',jsonb_build_object('previous',p_version,'version',next_version,'relinked',p_confirm_binding and not keep_recipient,'rehire',p_rehire));
   return next_version;
 end $$;
 

@@ -18,7 +18,7 @@ const employment = z.object({
 });
 
 const period = employment.omit({ id: true, bindingVersion: true }).extend({
-  employmentId: identifier.nullable(), needsConfirmation: z.boolean(),
+  employmentId: identifier.nullable(), needsConfirmation: z.boolean(), formerBinding: z.boolean(),
 });
 
 export const attendanceSettings = z.object({

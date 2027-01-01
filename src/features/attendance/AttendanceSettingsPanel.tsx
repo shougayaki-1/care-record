@@ -99,7 +99,7 @@ function MemberPanel(props: Editor) {
   </SectionCard>;
 }
 
-function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff }) {
+function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & Staff['periods'][number] }) {
   const [groupId, setGroupId] = useState(staff.groupId ?? '');
   const [startsOn, setStartsOn] = useState(staff.startsOn ?? '');
   const [lastDay, setLastDay] = useState(offsetDate(staff.endsBefore, -1));
@@ -108,6 +108,8 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff }) {
   const [confirmBinding, setConfirmBinding] = useState(false);
   const [rehire, setRehire] = useState(false);
   const member = data.members.find(item => item.id === staff.memberId);
+  const retainRecipient = staff.formerBinding && !rehire;
+  const requireConfirmation = staff.needsConfirmation && !retainRecipient;
   const invalid = Boolean(
     (lastDay && startsOn && lastDay < startsOn) ||
     (rehire && (!startsOn || !staff.endsBefore || startsOn < staff.endsBefore)),
@@ -117,7 +119,10 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff }) {
       {member ? '本人のアカウント　' + distinctLabel(member, data.members) :
         '本人のアカウントが未連携です。管理者は勤務の確認や給与計算を行えます。'}
     </Typography>
-    {staff.needsConfirmation && <SwitchField
+    {retainRecipient && <Alert severity="info">
+      この期間の給与の受取人は変更されません。再雇用の場合は在籍期間を追加してください。
+    </Alert>}
+    {requireConfirmation && <SwitchField
       label="名簿に紐付け直したアカウントが本人であることを確認しました"
       helperText="確認するまで本人の閲覧を保留します。別のアカウント宛ての明細は引き継がれません。"
       checked={confirmBinding} disabled={saving || !member} onChange={e => setConfirmBinding(e.target.checked)} />}
@@ -143,11 +148,11 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff }) {
       onChange={e => setExcluded(!e.target.checked)} />
     <SwitchField label="給与計算の対象に含める" checked={!payrollExcluded} disabled={saving}
       onChange={e => setPayrollExcluded(!e.target.checked)} />
-    <AppButton loading={saving} disabled={invalid || (staff.needsConfirmation && !confirmBinding)}
+    <AppButton loading={saving} disabled={invalid || (requireConfirmation && !confirmBinding)}
       onClick={() => void save({
         kind: 'staff', id: staff.id, version: staff.version, bindingVersion: staff.bindingVersion,
         startsOn: startsOn || null, endsBefore: offsetDate(lastDay, 1) || null, groupId: groupId || null,
-        excluded, payrollExcluded, confirmBinding, rehire,
+        excluded, payrollExcluded, confirmBinding: requireConfirmation && confirmBinding, rehire,
       })}>職員の設定を保存</AppButton>
   </Stack>;
 }
