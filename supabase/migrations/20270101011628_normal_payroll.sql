@@ -327,11 +327,20 @@ begin
     select * into current_term from private.attendance_v2_statement_terms x
     where (x.organization_id,x.staff_id,x.employer_id,x.worker_id,x.contract_id)=(p_org,p_staff,employer,worker,p_contract)
       and not exists(select from private.attendance_v2_statement_terms z where z.supersedes=x.mandate_id)
-    order by (x.effective_from=p_from) desc,x.effective_from desc limit 1;
+    -- Exact-date correction, a verified missing interval before the first
+    -- rate, or an append after the latest rate. Never insert into the middle
+    -- by silently splitting a different rate.
+    order by (x.effective_from=p_from) desc,
+      case when p_from<min(x.effective_from) over () then x.effective_from end,
+      x.effective_from desc limit 1;
     if not found or p_previous is distinct from current_term.mandate_id then return '{"status":"held","reason":"stale"}'::jsonb;end if;
     if (p_from,p_until,p_policy) is not distinct from (current_term.effective_from,current_term.effective_until,current_term.policy)
     then return jsonb_build_object('status','unchanged','id',current_term.mandate_id);end if;
-    if p_from<current_term.effective_from then return '{"status":"held","reason":"gap"}'::jsonb;end if;
+    if p_from<current_term.effective_from and (
+      p_until is distinct from current_term.effective_from or exists(
+        select from private.payroll_schedule(p_org,p_staff) s
+        where s.contract_id=p_contract and s.starts<current_term.effective_from))
+    then return '{"status":"held","reason":"gap"}'::jsonb;end if;
     if (p_policy->'closingDay',p_policy->'shortMonth',p_policy->'source')
         is distinct from (current_term.policy->'closingDay',current_term.policy->'shortMonth',current_term.policy->'source')
       and exists(select from private.attendance_v2_statements d where d.contract_id=p_contract
@@ -404,7 +413,8 @@ declare
   key text;
 begin
   select sum((d->>'workedSeconds')::int) as worked,
-    count(*) filter(where (d->>'workedSeconds')::int>0) as work_days,
+    count(*) filter(where (d->>'workedSeconds')::int>0 and d->'dutyStartDay'='true'::jsonb) as work_days,
+    bool_and((d->>'workedSeconds')::int=0 or (jsonb_typeof(d->'dutyStartDay')='boolean') is true) as starts_known,
     sum((d->>'overtimeSeconds')::int) as regular,
     sum((d->>'over60Seconds')::int) as over60,
     sum((d->>'holidaySeconds')::int) as holiday,
@@ -416,6 +426,12 @@ begin
     sum((d->>'supplementSeconds')::int) as supplement_time
   into times from jsonb_array_elements(p_days) d;
   if times.worked is null then return '{"reason":"attendance"}'::jsonb;end if;
+  -- #293. Calendar seconds and their premiums remain on the actual day.
+  -- Daily wages and daily allowances count a continuing overnight duty
+  -- only on its start day, even at a rate change or payroll cut-off.
+  if not times.starts_known and (unit='day' or exists(
+    select from jsonb_array_elements(p->'items') i where i->>'unit'='day'))
+  then return '{"reason":"attendance"}'::jsonb;end if;
   if p_partial and (p->>'partial'='hold' or (p->>'partial'='actual' and
     (unit='month' or exists(select from jsonb_array_elements(p->'items') i where i->>'unit'='fixed'))))
   then return '{"reason":"partial"}'::jsonb;end if;
@@ -613,6 +629,7 @@ declare
   row_policy record;
   scope jsonb;
   day_key text;
+  retired boolean:=false;
   versions text[]:='{}'::text[];
   employer uuid;
   worker uuid;
@@ -657,10 +674,37 @@ begin
         ends:=d+1;
         clip_start:=coalesce(clip_start,d);
         clip_end:=ends;
-        day_key:=scope->>'version';
-        if day_key is null then return '{"reason":"employer"}'::jsonb;end if;
+        -- Eligibility is checked for this exact day above. A group edit,
+        -- including a first local roster setting, is an authorization change,
+        -- not a correction of every historical wage. A verified assignment
+        -- revision still belongs to the evidence for its effective days.
+        day_key:=coalesce(scope->>'assignmentVersion','local');
         versions:=array_append(versions,day_key);
-      elsif scope->>'employerId' is null then return '{"reason":"employer"}'::jsonb;
+      elsif scope->>'employerId' is null then
+        -- An empty day alone proves nothing. Only the last assigned day's
+        -- approved employment can establish a terminal boundary. Rehires,
+        -- incidents, a revoked link or an earlier assignment gap stay held.
+        if not retired then
+          if ends is distinct from d or day_key is null or day_key='local'
+          then return '{"reason":"employer"}'::jsonb;end if;
+          with live as materialized (
+            select * from private.attendance_v2_identity_live_revisions(employer,worker,statement_timestamp())
+          )
+          select exists(select from live a1 join live e1 on e1.entity_id=a1.employment_contract_id
+            where a1.kind='assignment' and a1.version=day_key::bigint
+              and (a1.organization_id,a1.legacy_staff_id)=(p_org,p_staff)
+              and e1.kind='employment' and e1.effective_until=d)
+            and not exists(select from live e2 where e2.kind='employment' and e2.effective_from<p_end
+              and coalesce(e2.effective_until,'infinity')>d)
+            and not exists(select from private.attendance_v2_identity_revisions r
+              where (r.kind,r.organization_id,r.legacy_staff_id)=('assignment',p_org,p_staff)
+                and r.version<>day_key::bigint and r.effective_from<p_end and coalesce(r.effective_until,'infinity')>d
+                and r.approved_at<=statement_timestamp() and not exists(select from private.attendance_v2_identity_revisions n
+                  where n.replaces_version=r.version and n.approved_at<=statement_timestamp()))
+            and not (select blocked from private.attendance_v2_identity_incident_state(employer,worker,d,p_end,statement_timestamp()))
+          into retired;
+          if retired is not true then return '{"reason":"employer"}'::jsonb;end if;
+        end if;
       elsif (scope->>'from' is null or (scope->>'from')::date<=d)
         and (scope->>'until' is null or (scope->>'until')::date>d)
       then return '{"reason":"excluded"}'::jsonb;
@@ -719,6 +763,7 @@ declare
   evaluated jsonb;
   snapshot jsonb;
   detail jsonb;
+  payee uuid;
   a date;
   b date;
 begin
@@ -753,7 +798,15 @@ begin
   result:=result||(evaluated-'detail');
   if evaluated ? 'reason' then return result;end if;
   detail:=evaluated->'detail';
+  -- Unlinked workers can be calculated and finalized. A subsequent verified
+  -- link must produce a new reviewable version, never transfer an immutable
+  -- statement to a different recipient. It does not change expense evidence.
+  payee:=private.attendance_payee(p_org,p_staff,a,b);
   snapshot:=plan||jsonb_build_object(
+    'recipientPin',private.attendance_v2_month_close_hash(jsonb_build_array(payee,(
+      select max(link.version) from private.attendance_account_bindings link
+      where (link.organization_id,link.staff_id)=(p_org,p_staff)
+        and link.user_id is not distinct from payee))),
     'detail',detail,'basisPin',basis_pin,'closeId',seal.close_id,'inputId',facts.input_id,
     'frame',jsonb_build_object('sealVersion',seal.result_version),
     'value',jsonb_build_object('closeResultVersion',seal.result_version),
@@ -1275,7 +1328,9 @@ begin
       if not enabled then reason:='paused';
       elsif not span.settled then reason:=case when last_doc.statement_id is null then 'period' else 'archive' end;
       elsif private.payroll_due(span.period_end,statement_timestamp()) is not true then reason:='future';
-      elsif may_edit then
+      else
+        -- The roster is already scoped to payroll_read. Show the same
+        -- calculation state in the register and the individual reader.
         queue:=private.recalc_status(p_org,s.id,span.period_start,span.period_end,'payroll');
         if queue->>'state'='current' or (queue->>'state'='held' and queue->'contractPins' ? span.contract_id::text) then
           select * into candidate from private.payroll_candidates c
@@ -1299,7 +1354,7 @@ begin
         'state',state,'reason',reason,'queue',queue->>'state','checkedAt',queue->'checkedAt',
         'statementId',last_doc.statement_id,'revision',last_doc.revision,
         'confirmed',last_doc.snapshot#>'{detail,gross}','calculated',candidate.snapshot#>'{detail,gross}',
-        'pin',candidate.evidence_pin));
+        'pin',case when may_edit then candidate.evidence_pin end));
     end loop;
     if not added and (
       (s.archived_at is null and not exists(select from private.attendance_employments(p_org,s.id)))
@@ -1391,6 +1446,44 @@ begin
 end $$;
 
 
+-- For historical statements an enabled row once used for publication is
+-- insufficient. The same grant, active visibility epoch and payee must still
+-- match. The office lock serializes a read with a concurrent stop/resume.
+-- A later release deliberately made without employee publication is a
+-- disclosure barrier. A merely finalized successor is not.
+create function private.payroll_legacy_publication(
+  d private.attendance_v2_statements,t private.attendance_v2_statement_terms,
+  r private.attendance_v2_statement_events,p_staff uuid)
+returns boolean language plpgsql volatile security invoker set search_path='' as $$
+declare
+  src private.attendance_v2_payroll_source_offers;
+begin
+  if d.staff_id is not null or r.publication is null or t.disclosure_actor is distinct from auth.uid()
+    or (r.statement_id,r.stage,r.actor_id,t.organization_id,t.mandate_id)
+       is distinct from (d.statement_id,'release'::text,t.actors[3],d.organization_id,d.mandate_id)
+  then return false;end if;
+  perform 1 from private.attendance_v2_office_controls where organization_id=d.organization_id for share;
+  if not found then return false;end if;
+  select * into src from private.attendance_v2_payroll_source_offers s
+    where (s.offer_id,s.organization_id,s.employer_id,s.staff_id,s.contract_id)
+      =(t.source_id,d.organization_id,d.employer_id,d.worker_id,d.contract_id);
+  if not found then return false;end if;
+  if private.attendance_v2_statement_visibility(t,src,d.period_start) is distinct from r.publication
+    or not exists(select from private.attendance_v2_self_read_grants g where
+      (g.organization_id,g.actor_id,g.grant_version,g.staff_id)=(d.organization_id,auth.uid(),t.disclosure_grant,p_staff)
+      and g.revoked_at is null)
+  then return false;end if;
+  return not exists(
+    with recursive later as (
+      select n.statement_id from private.attendance_v2_statements n where n.prior_id=d.statement_id
+      union all
+      select n.statement_id from later l join private.attendance_v2_statements n on n.prior_id=l.statement_id
+    )
+    select from later l join private.attendance_v2_statement_events e using(statement_id)
+    where e.stage='release' and e.publication is distinct from r.publication
+  );
+end $$;
+
 -- Only the signed/published portion of each chain is visible to its payee.
 -- In particular lag() must not use the amount of an unpublished correction.
 -- A former employee never receives membership or manager privileges here.
@@ -1431,7 +1524,9 @@ begin
       order by end_date desc,published desc) into entries
     from (
       select o.name as office_name,d.statement_id id,r.recorded_at published,d.period_end as end_date,
-        row_number() over w as edition,d.snapshot->'detail' as detail,
+        -- A later release keeps its actual revision even when intervening
+        -- editions were private. Only released gross amounts enter lag().
+        coalesce(d.revision,row_number() over w) as edition,d.snapshot->'detail' as detail,
         exists(select from private.attendance_v2_statements n join private.attendance_v2_statement_events f
           on n.statement_id=f.statement_id and f.stage='finalize' where n.prior_id=d.statement_id) as previous,
         lag((d.snapshot#>>'{detail,gross}')::bigint) over w previous_gross
@@ -1441,10 +1536,8 @@ begin
       join private.attendance_v2_statement_events r on r.statement_id=d.statement_id and r.stage='release'
       where d.organization_id=office.org and private.payroll_statement_staff(d)=office.staff
         and (p_month is null or (d.period_end>p_month and d.period_end<=(p_month+interval '1 month')::date))
-        and ((d.recipient_id=payee and r.candidate_id=d.candidate_id) or
-          (d.staff_id is null and t.disclosure_actor=payee and exists(
-            select from private.attendance_v2_own_payroll_visibility v
-            where (v.organization_id,v.basis_id,v.enabled)=(office.org,r.publication,true))))
+        and case when d.staff_id is null then private.payroll_legacy_publication(d,t,r,office.staff)
+          else d.recipient_id=payee and r.candidate_id=d.candidate_id end
         and private.attendance_payee(office.org,office.staff,
           coalesce((d.snapshot->>'actualStart')::date,d.period_start),
           coalesce((d.snapshot->>'actualEnd')::date,d.period_end))=payee
@@ -1472,6 +1565,8 @@ revoke all on function
   private.payroll_store_candidate(uuid,uuid,uuid,date,date,jsonb),private.payroll_refresh(uuid,uuid,date,date,date),
   private.payroll_statement_staff(private.attendance_v2_statements),
   private.payroll_statement_intact(private.attendance_v2_statements),
+  private.payroll_legacy_publication(private.attendance_v2_statements,private.attendance_v2_statement_terms,
+    private.attendance_v2_statement_events,uuid),
   private.payroll_lock(uuid,uuid,uuid),private.payroll_periods(uuid,uuid,date)
 from public,anon,authenticated,service_role,mcp_import;
 revoke all on function
@@ -1562,6 +1657,7 @@ language sql volatile security invoker set search_path='' as $$
   with dt as (select (p_now at time zone 'Asia/Tokyo')::date as today)
   select g.* from private.attendance_v2_former_desks d
   join private.attendance_v2_identity_former_grants g on g.version=d.grant_version
+  join private.attendance_v2_office_controls c on c.organization_id=g.organization_id and c.mode in ('formal','normal-stop')
   join public.organizations o on o.id=g.organization_id and o.deleted_at is null
   cross join dt
   where d.desk_id=p_desk and g.actor_id=auth.uid() and d.approved_by<>g.actor_id
@@ -1660,6 +1756,7 @@ declare
   org_name text;
   can_file boolean;
   stopped boolean;
+  legacy_mode text;
   legacy_days jsonb:='[]'::jsonb;
   token uuid;
   correction bigint;
@@ -1701,6 +1798,11 @@ begin
     and revoked_at is null for share;
   if not found then return null;end if;
   stopped:=private.attendance_enabled(org) is not true;
+  if legacy.version is not null then
+    select mode into legacy_mode from private.attendance_v2_office_controls where organization_id=org for share;
+    if not found or legacy_mode not in ('formal','normal-stop') then return null;end if;
+    stopped:=stopped or legacy_mode<>'formal';
+  end if;
   if stopped and p_action<>'view' then return null;end if;
   if worker.version is not null then
     perform 1 from public.staffs where (organization_id,id)=(org,worker.staff_id) and deleted_at is null for share;
@@ -1780,6 +1882,7 @@ begin
   perform private.payroll_audit(org,'former.'||p_action,coalesce(token,p_desk),coalesce(p_request,gen_random_uuid()));
   if current_time_jst<>(clock_timestamp() at time zone 'Asia/Tokyo')::date
     or private.is_session_active_at_write() is not true
+    or (p_action<>'view' and private.attendance_enabled(org) is not true)
     or (worker.version is not null and
       (private.payroll_former_employment(p_desk,actor,current_time_jst)).version is distinct from worker.version)
     or (legacy.version is not null and ((private.payroll_legacy_desk(p_desk,clock_timestamp())).version is distinct from legacy.version

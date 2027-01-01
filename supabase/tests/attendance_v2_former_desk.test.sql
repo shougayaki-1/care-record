@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(13);
+select plan(19);
 create function pg_temp.i509(i integer) returns uuid language sql immutable
 as $$ select ('15100000-0000-4000-8000-' || pg_catalog.lpad(i::text,12,'0'))::uuid $$;
 -- Named periods and artifact are reused by both browser and pgTAP.
@@ -209,5 +209,14 @@ insert into private.attendance_v2_identity_incidents (
 values (pg_temp.i509(122),pg_temp.i509(31),pg_temp.i509(51),pg_temp.from306(),pg_temp.until306(),'blocked',
   now()-interval '8 hours',now()-interval '8 hours',pg_temp.i509(23),pg_temp.i509(160));
 select is(pg_temp.act306(316)->'statements','[]'::jsonb,'incident stops access without exposing counts');
+update private.attendance_v2_office_controls set mode='normal-stop' where organization_id=pg_temp.i509(1);
+select is(pg_temp.act306(316)->>'readOnly','true','stopped legacy desk stays read-only');
+select is(pg_temp.act306(316)->>'correctionOpen','false','correction action is unavailable during a stop');
+select ok(pg_temp.act306(316,'disclosure') is null and pg_temp.act306(316,'inquiry') is null,
+  'legacy stop protects both kinds of new requests');
+select ok(pg_temp.act306(316,'correction',pg_temp.today509()-12) is null,'stop blocks a new correction inside the allowed dates');
+select is((select count(*) from private.attendance_v2_former_contacts),3::bigint,'no contacts added while stopped');
+update private.attendance_v2_office_controls set mode='emergency-stop' where organization_id=pg_temp.i509(1);
+select ok(pg_temp.act306(316) is null and pg_temp.act306(null,'list')='[]'::jsonb,'emergency stop also hides the desk');
 select * from finish();
 rollback;

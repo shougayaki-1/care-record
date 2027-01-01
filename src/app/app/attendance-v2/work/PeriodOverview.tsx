@@ -25,7 +25,8 @@ function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
       // Contract order and the individual outside intervals require the
       // detailed day view. Do not approve an unseen outside declaration.
       if (!e.active || e.state!=='pending' || e.kind==='external') continue;
-      const kind = e.kind==='work' ? '補完' : e.kind==='break' ? '休憩' : e.kind==='leave' ? '休暇' : '短縮';
+      const kind = e.nonworkCorrection && d.nonwork ? '非勤務を取り消して勤務に訂正' :
+        e.kind==='work' ? '補完' : e.kind==='break' ? '休憩' : e.kind==='leave' ? '休暇' : '短縮';
       pending.push({id:e.id,label:shortDate(d.workDate)+' '+kind+' '+clock(e.start)+'〜'+clock(e.end)+' '+(e.reason || ''),
         build: reason => ({operation:'event',staff:staff.id,employee:false,date:d.workDate,pin,request:crypto.randomUUID(),
           command:{verb:reason ? 'remand':'approve',eventId:e.id,reason}})});
@@ -130,8 +131,9 @@ export function BulkRosterActions({roster,reviews,today,operations,start,end}:{
   </details>;
 }
 
-function Overview({period}:{period:Pick<WorkPeriod,'overtimeSeconds'|'over60Seconds'|'nightSeconds'|'holidaySeconds'|'paidLeaveSeconds'>}) {
-  return <Typography variant="body2">時間外 {duration(period.overtimeSeconds)}　月60時間超 {duration(period.over60Seconds)}　
+function Overview({period}:{period:Pick<WorkPeriod,'officeOnly'|'overtimeSeconds'|'over60Seconds'|'nightSeconds'|'holidaySeconds'|'paidLeaveSeconds'>}) {
+  return <Typography variant="body2">{period.officeOnly ? 'この事業所の時間を表示しています。' :
+    <>時間外 {duration(period.overtimeSeconds)}　月60時間超 {duration(period.over60Seconds)}　</>}
     深夜 {duration(period.nightSeconds)}　法定休日 {duration(period.holidaySeconds)}　有給休暇 {duration(period.paidLeaveSeconds)}</Typography>;
 }
 
@@ -162,7 +164,7 @@ export function PeriodOverview({staff,period,start,end,operations,enabled,canCon
       {ready ? <>
         <Typography data-testid="work-total" variant="h6">対象期間の実働　{duration(period.workedSeconds)}</Typography>
         <Overview period={period}/>
-        <Typography variant="body2">日超 {duration(period.dailySeconds)}　追加の週超 {duration(period.additionalWeeklySeconds)}</Typography>
+        {!period.officeOnly && <Typography variant="body2">日超 {duration(period.dailySeconds)}　追加の週超 {duration(period.additionalWeeklySeconds)}</Typography>}
       </> : <Alert severity="warning">
         {checkDate && <AppButton variant="text" onClick={()=>onDay(checkDate)}>{checkDate}</AppButton>}
         {workReason(period.reason)}

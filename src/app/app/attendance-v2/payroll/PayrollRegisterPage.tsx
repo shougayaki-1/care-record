@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   AppButton, CheckboxGroupField, DataTable, MonthField, PageBody, PageHeader, PageLayout, SectionCard,
   SelectField, StatusChip,
@@ -12,30 +13,29 @@ import { applyPayrollOperation, getPayrollRegister, getPayrollTarget } from '@/a
 import { readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import {
-  contractRange, currentMonth, dateRange, heldMessage, periodOf, personLabel, resultNotice, rowKey, stateLabel, unknownNotice, validMonth,
+  contractRange, heldMessage, periodOf, personLabel, resultNotice, rowKey, stateLabel, unknownNotice, validMonth,
   yen, type Notice,
 } from '@/features/attendance/payroll/presentation';
+import {
+  payrollHref, payrollLocation, payrollReturnQuery, periodKey, periodLabel, type PayrollLocation,
+} from '@/features/attendance/payroll/location';
 import type { Adoption, PayrollRegister, Row } from '@/features/attendance/payroll/schema';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
 import { PayrollTarget } from './PayrollTarget';
 
-type Initial = { month?: string; staff?: string };
 type Choice = { adoption: Adoption; gross: number };
 const pageSize = 12;
-const periodKey = (row: Row) => row.periodStart && row.periodEnd ? dateRange(row.periodStart, row.periodEnd) : '期間未設定';
 const noStaff = 'all';
 
-export function PayrollRegisterPage(props: Initial) {
+export function PayrollRegisterPage() {
   const workspace = usePayrollWorkspace();
   if (!workspace) return null;
-  return <Register key={workspace.key + JSON.stringify(props)} org={workspace.org} initial={props} />;
+  return <Register key={workspace.key} org={workspace.org} />;
 }
 
-function Register({ org, initial }: { org: string; initial: Initial }) {
-  const [month, setMonth] = useState(() => validMonth(initial.month) ? initial.month! : currentMonth());
-  const [staff, setStaff] = useState(initial.staff ?? noStaff);
-  const [filter, setFilter] = useState('all');
-  const [page, setPage] = useState(0);
+function Register({ org }: { org: string }) {
+  const scope = payrollLocation(useSearchParams());
+  const { month, staff, filter } = scope;
   const [open, setOpen] = useState('');
   const [selected, setSelected] = useState<Record<string, Choice>>({});
   const [results, setResults] = useState<Record<string, Notice>>({});
@@ -49,16 +49,19 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
   const rows = query.data?.rows ?? [];
   const people = Array.from(new Map(rows.map(row => [row.staffId, row])).values());
   const periods = Array.from(new Set(rows.map(periodKey)));
+  if (filter !== 'all' && !periods.includes(filter)) periods.push(filter);
   const filtered = rows.filter(row => (staff === noStaff || row.staffId === staff)
     && (filter === 'all' || periodKey(row) === filter));
+  const page = Math.min(scope.page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
+  const back = payrollReturnQuery({ ...scope, page });
   const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
   const active = visible.find(row => rowKey(row) === open);
   const chosen = visible.filter(row => row.canManage && selected[rowKey(row)]);
   const canEdit = rows.some(row => row.canManage);
   const locked = busy || query.loading;
 
-  function changeScope(pageNumber = 0) {
-    setPage(pageNumber);
+  function changeScope(changes: Partial<PayrollLocation>) {
+    window.history.replaceState(null, '', payrollHref({ ...scope, page: 0, ...changes }));
     setOpen('');
     setSelected({});
     setResults({});
@@ -111,7 +114,7 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
       const proceed = await confirm({
         title: targets.length + '件を' + verb + 'しますか',
         confirmText: verb + 'する',
-        message: targets.map(row => [personLabel(row, rows), periodKey(row), contractRange(row),
+        message: targets.map(row => [personLabel(row, rows), periodLabel(periodKey(row)), contractRange(row),
           yen(selected[rowKey(row)].gross)].filter(Boolean).join('　')).join('\n'),
       });
       if (!proceed || lifetime.aborted) return;
@@ -140,7 +143,7 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
   function dates(row: Row) {
     const activePeriod = contractRange(row);
     return <Stack>
-      <Typography variant="body2">{periodKey(row)}</Typography>
+      <Typography variant="body2">{periodLabel(periodKey(row))}</Typography>
       {activePeriod && <Typography variant="body2" color="text.secondary">{activePeriod}</Typography>}
     </Stack>;
   }
@@ -170,7 +173,7 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
         {row.contractId ? <AppButton variant="outlined" disabled={locked} sx={{ minHeight: 44 }}
           onClick={() => setOpen(key)}>計算・履歴</AppButton> :
           row.canManage && <AppButton variant="outlined"
-            href={'/app/attendance-v2/settings/payroll?staff=' + row.staffId + '&month=' + month}>給与条件を設定</AppButton>}
+            href={'/app/attendance-v2/settings/payroll?staff=' + row.staffId + '&month=' + month + '&' + back}>給与条件を設定</AppButton>}
       </Stack>
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
     </Stack>;
@@ -189,11 +192,11 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
     <Stack spacing={2}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
         <MonthField label="締め月" value={month} disabled={busy} fullWidth onChange={e => {
-          if (validMonth(e.target.value)) { setMonth(e.target.value); setFilter('all'); changeScope(); }
+          if (validMonth(e.target.value)) changeScope({ month: e.target.value, filter: 'all' });
         }} />
-        <SelectField label="給与期間" value={filter} disabled={busy} onChange={v => { setFilter(v); changeScope(); }}
-          options={[{ value: 'all', label: 'すべての期間' }, ...periods.map(p => ({ value: p, label: p }))]} />
-        <SelectField label="職員" value={staff} disabled={busy} onChange={v => { setStaff(v); changeScope(); }}
+        <SelectField label="給与期間" value={filter} disabled={busy} onChange={v => changeScope({ filter: v })}
+          options={[{ value: 'all', label: 'すべての期間' }, ...periods.map(p => ({ value: p, label: periodLabel(p) }))]} />
+        <SelectField label="職員" value={staff} disabled={busy} onChange={v => changeScope({ staff: v })}
           options={[{ value: noStaff, label: '担当する全職員' },
             ...people.map(p => ({ value: p.staffId, label: personLabel(p, people) })),
             ...(staff !== noStaff && !people.some(p => p.staffId === staff) ? [{ value: staff, label: '指定した職員' }] : [])]} />
@@ -220,14 +223,14 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
             {name(row)}{dates(row)}{status(row)}{amounts(row)}{controls(row)}
           </Stack>} />
         {filtered.length > pageSize && <Stack direction="row" spacing={1} justifyContent="center" mt={2} alignItems="center">
-          <AppButton disabled={locked || page === 0} variant="text" onClick={() => changeScope(page - 1)}>前へ</AppButton>
+          <AppButton disabled={locked || page === 0} variant="text" onClick={() => changeScope({ page: page - 1 })}>前へ</AppButton>
           <Typography>{page + 1} / {Math.ceil(filtered.length / pageSize)}</Typography>
           <AppButton disabled={locked || (page + 1) * pageSize >= filtered.length} variant="text"
-            onClick={() => changeScope(page + 1)}>次へ</AppButton>
+            onClick={() => changeScope({ page: page + 1 })}>次へ</AppButton>
         </Stack>}
       </SectionCard>}
     </Stack>
-    {active && <PayrollTarget org={org} key={open} row={active} label={personLabel(active, rows)} month={month}
+    {active && <PayrollTarget org={org} key={open} row={active} label={personLabel(active, rows)} month={month} back={back}
       close={() => setOpen('')} onChanged={async () => {
         setSelected({});
         setResults({});

@@ -105,22 +105,30 @@ function LeaveForm({day,save,disabled,previous}:{day:WorkDay;save:Submit;disable
 function ManualForm({day,save,disabled,employee,approval,previous}:{
   day:WorkDay;save:Submit;disabled:boolean;employee:boolean;approval:boolean;previous?:WorkEvent;
 }) {
-  const [continues,setContinues] = useState(Boolean(previous?.continuityId));
+  const [duty,setDuty] = useState<string>(previous?.continued?'continue':'');
   const [kind,setKind] = useState<string>(previous?.kind ?? 'work');
   const [start,setStart] = useState(previous ? clock(previous.start) : '');
   const [end,setEnd] = useState(previous ? clock(previous.end) : '');
   const [reason,setReason] = useState('');
   const lo = clockSeconds(start);
   const hi = clockSeconds(end);
-  const submitting = employee && (approval || kind!=='work');
+  const correctNonwork = employee && day.nonwork && kind==='work';
+  const submitting = employee && (correctNonwork || approval || kind!=='work');
+  const chooseDuty = kind==='work' && ((lo===0 && day.allowMidnight)
+    || (day.previousDutyPin && lo<=(day.continuationUntil ?? 0)));
   const punches = day.history.filter(e => e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out'));
   const submit = () => save({
     verb:previous?'resubmit':'submit',eventId:previous?.id,kind:kind==='break'||kind==='subtract'?kind:'work',
-    start:lo,end:hi,reason, ...(continues && kind==='work' && lo===0 && day.previousDuty ? {continuityId:day.previousDuty}:{}),
+    start:lo,end:hi,reason,
+    ...(chooseDuty && duty==='continue'
+      ? day.previousDutyPin ? {continuityPin:day.previousDutyPin} : {continueAtMidnight:true as const}
+      : {}),
+    ...(chooseDuty && duty==='separate' ? {separateDuty:true as const}:{}),
   });
   return <Stack spacing={1.5}>
-    <Typography variant="subtitle1" fontWeight="bold">{previous?'申請の訂正':'勤務の補完・訂正'}</Typography>
-    {!previous && <SelectField label="補完・訂正内容" value={kind} options={manualOptions} onChange={setKind}/>}
+    <Typography variant="subtitle1" fontWeight="bold">{correctNonwork?'非勤務日の訂正申請':previous?'申請の訂正':'勤務の補完・訂正'}</Typography>
+    {correctNonwork && <Alert severity="info">実際に勤務した時間を入力してください。承認されると非勤務の確定が取り消され、勤務に反映されます。</Alert>}
+    {!previous && !correctNonwork && <SelectField label="補完・訂正内容" value={kind} options={manualOptions} onChange={setKind}/>}
     <Typography variant="body2" color="text.secondary">{kind==='work'
       ? '原本にない実働だけを追加します。打刻の間や訪問の空き時間は自動で計上されません。'
       : '対象の実働時間から指定した区間を除きます。提供記録と内勤の原本は変更されません。'}</Typography>
@@ -130,12 +138,14 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
       }}>{clock(p.start)}の{kinds[p.kind]}を使う</AppButton>)}
     </Stack>}
     <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>
-    {kind==='work' && lo===0 && day.previousDuty &&
-      <SwitchField label="前日24時までの勤務から継続" checked={continues} onChange={e=>setContinues(e.target.checked)}/>}
+    {chooseDuty && <SelectField label="前日の勤務との関係" value={duty} onChange={setDuty} options={[
+      {value:'continue',label:'前日から続く勤務'},
+      {value:'separate',label:'別の勤務を開始'},
+    ]}/>}
     {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
     <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
-    <AppButton disabled={disabled || !reason.trim() || !(lo<hi)} onClick={()=>void submit()}>
-      {previous ? '訂正して再申請' : submitting?'勤務を申請':kind==='work'?'勤務を追加':'訂正を反映'}
+    <AppButton disabled={disabled || !reason.trim() || !(lo<hi) || Boolean(chooseDuty && !duty)} onClick={()=>void submit()}>
+      {previous ? '訂正して再申請' : correctNonwork?'非勤務の訂正を申請':submitting?'勤務を申請':kind==='work'?'勤務を追加':'訂正を反映'}
     </AppButton>
   </Stack>;
 }
@@ -148,16 +158,19 @@ function EventCard({day,item,employee,approval,save,disabled}:{
   const pending = item.active && item.state==='pending';
   const resubmit = item.active && (item.kind==='external'
     ? employee && item.mine && (item.state==='confirmed' || item.state==='remanded')
-    : item.state==='remanded' && (item.mine || !employee));
+    : item.state==='remanded' && (employee ? item.mine : !(day.nonwork && item.kind==='work')));
   const cancel = item.active && item.kind!=='external' && item.state!=='cancelled' && (!employee || item.mine && item.state!=='confirmed');
-  return <Stack spacing={1} sx={{overflowWrap:'anywhere'}}>
-    <Typography variant="body2" fontWeight="bold">{kinds[item.kind]}　{states[item.state]}{!item.active && '（旧版）'}</Typography>
+  const title = (item.nonworkCorrection?'非勤務の訂正':kinds[item.kind])+' '+states[item.state]+(item.active?'':'（旧版）');
+  return <Stack role="group" aria-label={title} spacing={1} sx={{overflowWrap:'anywhere'}}>
+    <Typography variant="body2" fontWeight="bold">{title}</Typography>
+    {pending && item.nonworkCorrection && day.nonwork && !employee &&
+      <Alert severity="info">承認すると非勤務の確定を取り消し、申請された勤務を反映します。</Alert>}
     {item.start!==null && <Typography variant="body2">
       {clock(item.start)}{item.end!==null && <>〜{clock(item.end)}</>}
       {item.kind==='work' && <>　対象区間 {duration(item.seconds)}</>}
       {item.minutes!==null && <>　休暇 {duration(item.minutes*60)}</>}
     </Typography>}
-    {item.continuityId && <Typography variant="body2">前日の勤務から継続</Typography>}
+    {item.continued && <Typography variant="body2">前日の勤務から継続</Typography>}
     {item.external && <ExternalEvidence items={item.external}/>}
     <Typography variant="body2">{item.reason}</Typography>
     <Typography variant="caption" color="text.secondary">{timestamp(item.at)}　{item.actor}</Typography>
@@ -228,7 +241,7 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
           この日を非勤務にする
         </AppButton>
       </Stack>}
-      {enabled && day.pin && day.workDate<=today && !day.nonwork &&
+      {enabled && day.pin && day.workDate<=today && (!day.nonwork || employee) &&
         <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled}/>}
       {day.pin && <LeaveForm day={day} save={save} disabled={disabled}/>}
       {employee && day.pin && day.workDate<today && enabled && !day.history.some(h=>h.kind==='external' && h.active) &&

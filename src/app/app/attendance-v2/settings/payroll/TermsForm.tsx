@@ -13,7 +13,7 @@ const premiumLabels = ['時間外', '月60時間超', '法定休日', '深夜'];
 const floors = [2500, 5000, 3500, 2500];
 const units = [
   { value: 'fixed', label: '期間ごと' }, { value: 'hour', label: '実働時間' },
-  { value: 'day', label: '勤務日数' }, { value: 'visit', label: '訪問件数' },
+  { value: 'day', label: '勤務日数（始業日）' }, { value: 'visit', label: '訪問件数' },
   { value: 'shift', label: '確認した回数' }, { value: 'km', label: '距離（km）' },
 ] as const;
 type Item = Policy['items'][number];
@@ -44,9 +44,13 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
   const [leave, setLeave] = useState<Policy['leave']>(old?.leave ?? 'hold');
   const [items, setItems] = useState<Item[]>(old?.items ?? []);
   const [error, setError] = useState('');
+  const [firstDay, setFirstDay] = useState(term?.from ?? known?.from ?? person.from ?? '');
+  const [lastDay, setLastDay] = useState(end ? shiftDay(end, -1) : '');
   const split = unit === 'split';
   const fixedPay = unit === 'month' || items.some(item => item.unit === 'fixed');
   const laterTerm = term && person.terms.some(t => t.active && t.contractId === term.contractId && t.from > term.from);
+  const firstTerm = term && !person.terms.some(t => t.active && t.contractId === term.contractId && t.from < term.from);
+  const before = firstTerm && firstDay && firstDay < term.from ? shiftDay(term.from, -1) : null;
 
   function updateItem(index: number, update: Partial<Item>) {
     setItems(items.map((item, i) => i === index ? { ...item, ...update } : item));
@@ -108,12 +112,14 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
           {known && <Alert severity="info">この期間の承認済み契約から、適用期間と算定元などを反映しました。
             金額や規程が未設定の項目は、契約書に沿って入力してください。</Alert>}
           {term && <Alert severity="info">同じ開始日で保存すると訂正になります。
+            {firstTerm && '以前の期間が未設定の場合は、開始日を早めると登録済みの条件の前日までを同じ契約に追加します。'}
             {!laterTerm && '新しい単価は適用を始める日を指定してください。'}確定済みの明細は変更されません。</Alert>}
           <Box sx={pair}>
-            <DateTimeField kind="date" label="適用開始日" name="from" defaultValue={term?.from ?? known?.from ?? person.from ?? ''} required
-              slotProps={{ htmlInput: { min: term?.from, readOnly: !!laterTerm } }} />
-            <DateTimeField kind="date" label="最終適用日" name="last" helperText="期限がなければ空欄"
-              defaultValue={end ? shiftDay(end, -1) : ''} />
+            <DateTimeField kind="date" label="適用開始日" name="from" value={firstDay} onChange={e => setFirstDay(e.target.value)} required
+              slotProps={{ htmlInput: { min: firstTerm ? undefined : term?.from, max: laterTerm ? term?.from : undefined,
+                readOnly: !!laterTerm && !firstTerm } }} />
+            <DateTimeField kind="date" label="最終適用日" name="last" helperText={before ? '登録済みの条件の前日まで' : '期限がなければ空欄'}
+              value={before ?? lastDay} onChange={e => setLastDay(e.target.value)} slotProps={{ htmlInput: { readOnly: !!before } }} />
             <SelectField label="算定元" value={source} onChange={setSource} required disabled={disabled} options={[
               { value: 'internal', label: 'CareRecordで算定' }, { value: 'external-confirmed', label: '外部の確定結果と照合' },
             ]} />
@@ -144,6 +150,9 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
               { value: 'confirmed-final-yen-ceiling', label: '規程に従い円未満を切り上げ' },
             ]} />
           </Box>
+          {(unit === 'day' || items.some(item => item.unit === 'day')) && <Typography variant="body2">
+            日給と勤務日数に応じた手当は、勤務を開始した日で数えます。日付をまたいで継続する勤務は始業日の1日分です。
+          </Typography>}
           {source === 'external-confirmed' && <Alert severity="info">
             給与管理で外部の控除前総額・実働秒と照合します。一致するまで確定できません。
           </Alert>}

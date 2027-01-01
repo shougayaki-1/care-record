@@ -34,6 +34,18 @@ describe('JST dates, partial work and original precision',()=>{
     expect(accepts({...cmd,eventId:staff})).toBe(false);
     expect(accepts({...cmd,approved:true})).toBe(false);
     expect(accepts({...cmd,start:0,end:1,continuityId:staff})).toBe(true);
+    expect(accepts({...cmd,start:3600,end:21600,continuityPin:event.pin})).toBe(true);
+    expect(accepts({...cmd,start:3600,end:21600,separateDuty:true})).toBe(true);
+    expect(accepts({...cmd,kind:'break',continuityPin:event.pin})).toBe(false);
+    expect(accepts({...cmd,continuityPin:event.pin,separateDuty:true})).toBe(false);
+    expect(accepts({...cmd,continuityPin:staff})).toBe(false);
+    const continued={...cmd,start:0,end:21600,continueAtMidnight:true};
+    expect(accepts(continued)).toBe(true);
+    expect(accepts({...continued,start:1})).toBe(false);
+    expect(accepts({...continued,separateDuty:true})).toBe(false);
+    expect(accepts({...continued,continuityId:staff})).toBe(false);
+    expect(accepts({...continued,continuityPin:event.pin})).toBe(false);
+    expect(accepts({...continued,previousStaff:staff})).toBe(false);
     expect(accepts({verb:'remand',eventId:staff,reason:''})).toBe(false);
   });
   it('keeps an explicit none declaration distinct from missing external information',()=>{
