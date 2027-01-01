@@ -49,6 +49,8 @@ select ok(not has_table_privilege('service_role','private.payroll_candidates','I
 select ok(not has_table_privilege('authenticated','private.attendance_v2_statements','SELECT'),'statements private');
 select is((select period_start from private.payroll_cycle('2027-01-01',15,'last')),'2026-12-16','15th cutoff crosses year');
 select is((select period_end from private.payroll_cycle('2027-01-01',15,'last')),'2027-01-16','cutoff + 1 is exclusive');
+select is(private.payroll_due('2027-01-16','2027-01-15T14:59:59.999999+00'),false,'not before Tokyo midnight after cutoff');
+select is(private.payroll_due('2027-01-16','2027-01-15T15:00:00+00'),true,'first instant on January 16 in Tokyo');
 select is((select period_end from private.payroll_cycle('2028-02-01',0,'last')),'2028-03-01','leap-year end');
 select is((select settled from private.payroll_cycle('2027-02-01',30,'hold')),false,'short February is not assumed');
 select is((select period_start from private.payroll_cycle('2027-03-01',30,'last')),'2027-03-01','explicit short-month rule');
@@ -94,6 +96,38 @@ select is(pg_temp.sample(pg_temp.policy()||'{"unit":"split","baseYen":null,"visi
  'rate','missing only a used component holds');
 select is(pg_temp.sample(pg_temp.policy()||'{"unit":"split","baseYen":null,"visitYen":"1800","internalYen":"1500","supplementYen":"1200","premiumBasisYen":"1600"}')#>>'{detail,gross}',
  '33700','multiple source rates with separately confirmed premium basis');
+
+-- Two active hourly rates in a single statutory payroll period. One fixed
+-- allowance covers the whole period, even if the rate changes in the middle.
+create function pg_temp.mixed_rates(change_fixed boolean) returns jsonb language sql as $$
+  with days as (
+    select d,d::date as day from (values ('2026-01-01'),('2026-01-02')) v(d)
+  )
+  select private.payroll_calculation('2026-01-01','2026-01-03',1,
+    jsonb_agg(jsonb_build_object('from',day,'until',day+1,
+      'policy',pg_temp.policy()||jsonb_build_object('baseYen',case when d='2026-01-01' then '1200' else '1800' end,
+       'items',jsonb_build_array(jsonb_build_object('kind','allowance','unit','fixed','label','固定手当',
+        'rateYen',case when change_fixed and d='2026-01-02' then '1000' else '500' end)))) order by day),
+    jsonb_build_object('status','ready','dailySeconds',0,'additionalWeeklySeconds',0,'over60Seconds',0,
+      'workedSeconds',7200,'paidLeaveSeconds',0,'days',
+      jsonb_agg(jsonb_build_object('workDate',day,'dailySeconds',0,'additionalWeeklySeconds',0,'over60Seconds',0,
+        'overtimeSeconds',0,'holidaySeconds',0,'nightSeconds',0,'paidLeaveSeconds',0,'visitCount',1,
+        'visitSeconds',3600,'internalSeconds',0,'supplementSeconds',0,'workedSeconds',3600) order by day)),null)
+    from days
+$$;
+select is(pg_temp.mixed_rates(false)#>>'{detail,gross}','3500','two hourly rates and a single fixed amount');
+select is(pg_temp.mixed_rates(false)#>>'{detail,lines,0,until}','2026-01-02','first rate through day one');
+select is(pg_temp.mixed_rates(false)#>>'{detail,lines,1,until}','2026-01-03','fixed amount covers both days');
+select is(pg_temp.mixed_rates(false)#>>'{detail,lines,2,day}','2026-01-02','second rate effective from day two');
+select is(pg_temp.mixed_rates(true)->>'reason','partial','never infer proration or pay a second fixed amount');
+select is(private.payroll_calculation('2026-01-01','2026-01-02',1,
+  jsonb_build_array(jsonb_build_object('from','2026-01-01','until','2026-01-02','policy',
+    pg_temp.policy()||'{"leave":"hour","leaveYen":"1200"}'::jsonb)),
+  '{"status":"ready","dailySeconds":3600,"additionalWeeklySeconds":3600,"over60Seconds":3600,"workedSeconds":10800,
+   "paidLeaveSeconds":1800,"days":[{"workDate":"2026-01-01","dailySeconds":3600,"additionalWeeklySeconds":3600,
+   "over60Seconds":3600,"overtimeSeconds":3600,"holidaySeconds":3600,"nightSeconds":3600,"paidLeaveSeconds":1800,
+   "visitCount":1,"visitSeconds":3600,"internalSeconds":3600,"supplementSeconds":3600,"workedSeconds":10800}]}',
+  null)#>>'{detail,gross}','7560','three base hours plus separate daily, over-60h, holiday, night and paid leave increments');
 
 -- Exercise real, permission-checked W1 entry points with explicit nonwork.
 create function pg_temp.close_days(who integer,a date,b date,worked date,split boolean)
@@ -171,6 +205,7 @@ select is(pg_temp.close_days(1,'2025-12-16','2026-01-16','2026-01-05',true),'app
 select is(pg_temp.detail()#>>'{detail,worked}','36000','09-14 and 15-20 hours');
 select is(pg_temp.detail()#>>'{detail,daily}','7200','two overtime hours');
 select is(pg_temp.detail()#>>'{detail,gross}','16800','1600 hourly plus 25 percent overtime');
+select is(pg_temp.detail()#>>'{detail,lines,0,until}','2026-01-16','the base line applies through the cut-off, not just the first day');
 select is(pg_temp.act('finalize'),'review','confirmation cannot be skipped');
 select is(pg_temp.act('review','36e00000-0000-4000-8000-000000000102'),'recorded','owner may review own wages');
 select is(pg_temp.act('review','36e00000-0000-4000-8000-000000000102'),'unchanged','review replay');
@@ -275,6 +310,10 @@ select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(7),pg_temp.cont
  'gap','a rate ending before last day of employment is not a retirement');
 select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(7),null,null,'2026-12-31',null,
  pg_temp.policy()||'{"closingDay":0,"baseYen":"1200"}',null,gen_random_uuid())->>'status','recorded','transition contract B');
+select is((select string_agg((s->>'contractStart')||'/'||(s->>'contractEnd'),',' order by s->>'contractStart')
+ from jsonb_array_elements(public.read_payroll_register(pg_temp.org(),'2026-12-01')->'rows') s
+ where (s->>'staffId')::uuid=pg_temp.staff(7)),'2026-12-30/2026-12-31,2026-12-31/2027-01-01',
+ 'both contracts under one nominal payroll month display their own effective dates before calculation');
 select is(pg_temp.close_days(7,'2026-12-30','2026-12-31','2026-12-30',false),'applied','sealed first contract only');
 reset role;
 select ok((select r->>'status'='held' and r->'contractPins' ? current_setting('test.contract7')

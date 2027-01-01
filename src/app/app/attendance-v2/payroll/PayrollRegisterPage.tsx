@@ -12,7 +12,7 @@ import { applyPayrollOperation, getPayrollRegister, getPayrollTarget } from '@/a
 import { readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import {
-  currentMonth, dateRange, heldMessage, periodOf, personLabel, resultNotice, rowKey, stateLabel, unknownNotice, validMonth,
+  contractRange, currentMonth, dateRange, heldMessage, periodOf, personLabel, resultNotice, rowKey, stateLabel, unknownNotice, validMonth,
   yen, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import type { Adoption, PayrollRegister, Row } from '@/features/attendance/payroll/schema';
@@ -111,8 +111,8 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
       const proceed = await confirm({
         title: targets.length + '件を' + verb + 'しますか',
         confirmText: verb + 'する',
-        message: targets.map(row => personLabel(row, rows) + '　' + periodKey(row)
-          + '　' + yen(selected[rowKey(row)].gross)).join('\n'),
+        message: targets.map(row => [personLabel(row, rows), periodKey(row), contractRange(row),
+          yen(selected[rowKey(row)].gross)].filter(Boolean).join('　')).join('\n'),
       });
       if (!proceed || lifetime.aborted) return;
       const next = { ...results };
@@ -137,6 +137,13 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
     }
   }
 
+  function dates(row: Row) {
+    const activePeriod = contractRange(row);
+    return <Stack>
+      <Typography variant="body2">{periodKey(row)}</Typography>
+      {activePeriod && <Typography variant="body2" color="text.secondary">{activePeriod}</Typography>}
+    </Stack>;
+  }
   function status(row: Row) {
     const label = row.queue === 'queued' ? '再計算待ち' : row.queue === 'retry' ? '再試行中'
       : row.state === 'pending' && row.confirmed != null ? '確定履歴あり' : stateLabel[row.state];
@@ -204,13 +211,13 @@ function Register({ org, initial }: { org: string; initial: Initial }) {
           emptyDescription="締め月や職員の絞り込み、担当範囲を確認してください。"
           columns={[
             { key: 'person', header: '職員', render: name },
-            { key: 'dates', header: '給与期間', render: periodKey },
+            { key: 'dates', header: '給与期間', render: dates },
             { key: 'state', header: '状態', render: status },
             { key: 'gross', header: '控除前総額', render: amounts },
             { key: 'actions', header: '操作', render: controls },
           ]}
           mobileCardRender={row => <Stack spacing={1}>
-            {name(row)}<Typography variant="body2">{periodKey(row)}</Typography>{status(row)}{amounts(row)}{controls(row)}
+            {name(row)}{dates(row)}{status(row)}{amounts(row)}{controls(row)}
           </Stack>} />
         {filtered.length > pageSize && <Stack direction="row" spacing={1} justifyContent="center" mt={2} alignItems="center">
           <AppButton disabled={locked || page === 0} variant="text" onClick={() => changeScope(page - 1)}>前へ</AppButton>

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candidate/statement';
 import { decodePayrollFile } from './verifiedCsv';
-import { approvedForMonth, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
+import { approvedForMonth, contractRange, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
 import { register, settings, target } from './schema';
 
 vi.mock('server-only', () => ({}));
@@ -29,6 +29,9 @@ describe('normal payroll readback', () => {
   it('checks the original integer units and keeps expense out of gross pay', () => {
     expect(statementDetail.parse(detail)).toEqual(detail);
     expect(statementDetail.safeParse({ ...detail, gross: 16830 }).success).toBe(false);
+    const segment = { ...detail.lines[0], until: '2026-12-31' };
+    expect(statementDetail.safeParse({ ...detail, lines: [segment, ...detail.lines.slice(1)] }).success).toBe(true);
+    expect(statementDetail.safeParse({ ...detail, lines: [{ ...segment, until: '2027-01-17' }, ...detail.lines.slice(1)] }).success).toBe(false);
     const tampered = structuredClone(detail);
     tampered.lines[2].units = '108000000000000000000001';
     expect(statementDetail.safeParse(tampered).success).toBe(false);
@@ -53,6 +56,9 @@ describe('normal payroll readback', () => {
     const second = { ...first, ...period, staffId: randomUUID(), state: 'finalized', reason: null, confirmed: 0 };
     const { rows } = register.parse({ enabled: true, rows: [first, second] });
     expect(periodOf(rows[0])).toBeNull();
+    expect(contractRange(rows[0])).toBe('');
+    expect(contractRange({ ...rows[1], contractStart: '2026-12-28', contractEnd: '2027-01-16' }))
+      .toBe('契約の適用　2026-12-28 ～ 2027-01-15');
     expect(rows[0].confirmed).toBeUndefined();
     expect(rows[1].confirmed).toBe(0);
     expect(yen(rows[1].confirmed!)).toBe('0円');

@@ -155,6 +155,13 @@ language sql immutable strict security invoker set search_path='' as $$
   from bounds where p_cutoff between 0 and 30 and p_short in ('last','hold') and isfinite(p_month)
 $$;
 
+-- The first instant of the exclusive end day in Tokyo opens payroll.
+-- Web and worker callers provide the server statement time, never form data.
+create function private.payroll_due(p_end date,p_at timestamptz)
+returns boolean language sql immutable strict security invoker set search_path='' as $$
+  select isfinite(p_end) and isfinite(p_at) and p_end <= (p_at at time zone 'Asia/Tokyo')::date
+$$;
+
 -- One active revision per effective date, and no fallback to a superseded rate.
 -- A future rate change cannot make an unrelated prior period stale.
 create function private.payroll_schedule(p_org uuid,p_staff uuid)
@@ -170,14 +177,20 @@ language sql stable security invoker set search_path='' as $$
 $$;
 
 create function private.payroll_month(p_org uuid,p_staff uuid,p_month date)
-returns table(contract_id uuid,period_start date,period_end date,settled boolean)
+returns table(contract_id uuid,period_start date,period_end date,settled boolean,contract_start date,contract_end date)
 language sql stable security invoker set search_path='' as $$
-  select s.contract_id,min(b.period_start),max(b.period_end),
-    bool_and(b.settled) and count(distinct (b.period_start,b.period_end))=1
-  from private.payroll_schedule(p_org,p_staff) s
-  cross join lateral private.payroll_cycle(p_month,(s.policy->>'closingDay')::int,s.policy->>'shortMonth') b
-  where s.starts<b.period_end and coalesce(s.ends,'infinity')>b.period_start
-  group by s.contract_id
+  with spans as (
+    select s.contract_id,b.period_start,b.period_end,b.settled,
+      greatest(s.starts,b.period_start) lo,least(s.ends,b.period_end) hi
+    from private.payroll_schedule(p_org,p_staff) s
+    cross join lateral private.payroll_cycle(p_month,(s.policy->>'closingDay')::int,s.policy->>'shortMonth') b
+    where s.starts<b.period_end and coalesce(s.ends,'infinity')>b.period_start
+  )
+  select x.contract_id,min(x.period_start),max(x.period_end),
+    bool_and(x.settled) and count(distinct (x.period_start,x.period_end))=1,
+    case when sum(x.hi-x.lo)=max(x.hi)-min(x.lo) then min(x.lo) end,
+    case when sum(x.hi-x.lo)=max(x.hi)-min(x.lo) then max(x.hi) end
+  from spans x group by x.contract_id
 $$;
 
 create function private.payroll_bounds(p_org uuid,p_staff uuid,p_day date)
@@ -541,7 +554,14 @@ begin
       where (d->>'workDate')::date>=from_day and (d->>'workDate')::date<until_day;
     result:=private.payroll_segment(p,days,from_day,initial,partial,p_facts->'quantities');
     if result ? 'reason' then return result;end if;
-    lines:=lines||(result->'lines');
+    -- A line for a segment covers its entire half-open interval. The
+    -- recurring fixed amount is paid once across all rate segments.
+    lines:=lines||coalesce((
+      select jsonb_agg(x.line||jsonb_build_object('until',
+        case when x.line->>'unit' in ('fixed','month') and x.line->'supplied'='false'::jsonb
+          then (p_segments->-1->>'until')::date else until_day end) order by x.i)
+      from jsonb_array_elements(result->'lines') with ordinality x(line,i)
+    ),'[]'::jsonb);
     requests:=requests||(result->'requests');
     from_day:=until_day;
     initial:=false;
@@ -710,7 +730,7 @@ begin
   result:=result||jsonb_build_object('actualStart',a,'actualEnd',b);
   -- D4. Neither a subsequent nominal month nor unrelated future days can
   -- be a dependency for this cut-off.
-  if p_end>(statement_timestamp() at time zone 'Asia/Tokyo')::date
+  if private.payroll_due(p_end,statement_timestamp()) is not true
   then return result||'{"reason":"future"}';end if;
   select * into seal from private.attendance_period_closes s
     where (s.organization_id,s.staff_id,s.period_start,s.period_end)=(p_org,p_staff,a,b)
@@ -1183,7 +1203,7 @@ begin
 end $$;
 
 create function private.payroll_periods(p_org uuid,p_staff uuid,p_month date)
-returns table(contract_id uuid,period_start date,period_end date,settled boolean)
+returns table(contract_id uuid,period_start date,period_end date,settled boolean,contract_start date,contract_end date)
 language sql stable security invoker set search_path='' as $$
   with periods as (select * from private.payroll_month(p_org,p_staff,p_month)),
     history as (select distinct d.contract_id,d.period_start,d.period_end
@@ -1193,7 +1213,7 @@ language sql stable security invoker set search_path='' as $$
         and d.period_end>p_month and d.period_end<=(p_month+interval '1 month')::date
         and private.payroll_statement_staff(d)=p_staff)
   select * from periods
-  union all select h.*,false from history h where not exists(select from periods p
+  union all select h.*,false,null::date,null::date from history h where not exists(select from periods p
     where (h.contract_id,h.period_start,h.period_end)=(p.contract_id,p.period_start,p.period_end))
 $$;
 
@@ -1233,7 +1253,7 @@ begin
     base:=jsonb_build_object('staffId',s.id,'name',s.name,'canManage',may_edit,
       'canOpenWork',private.attendance_can(p_org,s.id,'attendance'),'groupName',scope->'groupName');
     added:=false;
-    for span in select * from private.payroll_periods(p_org,s.id,p_month) order by period_end,contract_id loop
+    for span in select * from private.payroll_periods(p_org,s.id,p_month) order by period_end,contract_start,contract_id loop
       select d.* into last_doc
         from private.attendance_v2_statements d
         join private.attendance_v2_statement_events f on f.statement_id=d.statement_id and f.stage='finalize'
@@ -1254,7 +1274,7 @@ begin
       candidate:=null;
       if not enabled then reason:='paused';
       elsif not span.settled then reason:=case when last_doc.statement_id is null then 'period' else 'archive' end;
-      elsif span.period_end>(statement_timestamp() at time zone 'Asia/Tokyo')::date then reason:='future';
+      elsif private.payroll_due(span.period_end,statement_timestamp()) is not true then reason:='future';
       elsif may_edit then
         queue:=private.recalc_status(p_org,s.id,span.period_start,span.period_end,'payroll');
         if queue->>'state'='current' or (queue->>'state'='held' and queue->'contractPins' ? span.contract_id::text) then
@@ -1275,6 +1295,7 @@ begin
       end if;
       if reason is not null then state:='held';end if;
       rows:=rows||(base||jsonb_build_object('contractId',span.contract_id,'periodStart',span.period_start,'periodEnd',span.period_end,
+        'contractStart',span.contract_start,'contractEnd',span.contract_end,
         'state',state,'reason',reason,'queue',queue->>'state','checkedAt',queue->'checkedAt',
         'statementId',last_doc.statement_id,'revision',last_doc.revision,
         'confirmed',last_doc.snapshot#>'{detail,gross}','calculated',candidate.snapshot#>'{detail,gross}',
@@ -1441,7 +1462,7 @@ begin
 end $$;
 
 revoke all on function
-  private.payroll_cycle(date,integer,text),private.payroll_schedule(uuid,uuid),
+  private.payroll_cycle(date,integer,text),private.payroll_due(date,timestamptz),private.payroll_schedule(uuid,uuid),
   private.payroll_month(uuid,uuid,date),private.payroll_bounds(uuid,uuid,date),
   private.payroll_manager(uuid,uuid),private.payroll_audit(uuid,text,uuid,uuid,jsonb),
   private.payroll_valid_policy(jsonb),private.payroll_line(text,text,text,bigint,text,date),

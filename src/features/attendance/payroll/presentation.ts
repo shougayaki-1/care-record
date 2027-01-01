@@ -25,6 +25,12 @@ export function dateRange(start: string, end: string) {
   return start + ' ～ ' + shiftDay(end, -1);
 }
 
+export function contractRange(row: Row) {
+  if (!row.contractStart || !row.contractEnd
+    || (row.contractStart === row.periodStart && row.contractEnd === row.periodEnd)) return '';
+  return '契約の適用　' + dateRange(row.contractStart, row.contractEnd);
+}
+
 export const stateLabel: Record<Target['state'], string> = {
   held: '要確認', pending: '未計算', candidate: '確認待ち',
   reviewed: '確認済み', finalized: '確定・非公開', published: '本人公開済み',

@@ -82,10 +82,13 @@ const state = z.enum(['pending', 'candidate', 'reviewed', 'finalized', 'publishe
 const summary = z.strictObject({
   ...person, canManage: z.boolean(), canOpenWork: z.boolean(),
   contractId: id.optional(), periodStart: iso.optional(), periodEnd: iso.optional(),
+  contractStart: iso.nullish(), contractEnd: iso.nullish(),
   state, reason: z.string().nullable(), queue: z.string().nullish(), checkedAt: at.nullish(),
   statementId: id.nullish(), revision: z.int().positive().nullish(), confirmed: amount.nullish(),
   calculated: amount.nullish(), pin: pin.nullish(),
-});
+}).refine(row => row.contractStart == null && row.contractEnd == null
+  || !!(row.contractStart && row.contractEnd && row.periodStart && row.periodEnd
+    && row.periodStart <= row.contractStart && row.contractStart < row.contractEnd && row.contractEnd <= row.periodEnd));
 export const register = z.strictObject({ enabled: z.boolean(), rows: z.array(summary) });
 
 const history = z.strictObject({

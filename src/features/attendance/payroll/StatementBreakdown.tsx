@@ -2,6 +2,7 @@ import { PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { workDuration } from '@/features/attendance-v2/payroll-trial/payrollPresentation';
 import { yenScale } from './money';
+import { dateRange } from './presentation';
 import type { StatementDetail } from '@/features/attendance-v2/ordinary-payroll-candidate/statement';
 
 const suffix = { visit: '件', shift: '回', day: '日', month: 'か月', fixed: '件', metre: 'm' };
@@ -17,14 +18,14 @@ export function StatementBreakdown({ detail }: { detail: StatementDetail }) {
   const costs = detail.lines.filter(x => x.kind === 'expense').reduce((sum, line) => sum + BigInt(line.units), BigInt(0));
   return <PageSection component="section"><Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
     <Typography component="h2" variant="h6">控除前の総支給額　{number.format(detail.gross)}円</Typography>
-    <Typography>{detail.start} から {detail.end} の前日まで　勤怠締め版 {detail.seal}</Typography>
+    <Typography>{dateRange(detail.start, detail.end)}　勤怠締め版 {detail.seal}</Typography>
     <Typography>実働 {workDuration(detail.worked)}（うち時間外 {workDuration(detail.daily + detail.weekly)}）</Typography>
     {detail.leave > 0 && <Typography>有給扱いの休暇 {workDuration(detail.leave)}。実働には含めません。</Typography>}
     {costs > BigInt(0) && <Typography>別途精算する経費　{exact(costs)}</Typography>}
     <Typography variant="body2">{detail.rounding === 'none' ? '金額の丸めなし' : '全項目を合計してから円未満を切り上げ'}。内訳は丸め前の金額です。</Typography>
     {detail.lines.map((line, index) => <details key={index}>
       <summary>{line.kind === 'expense' ? '経費　' : ''}{line.label}　{exact(BigInt(line.units))}</summary>
-      <Typography variant="body2">{line.day && line.day + '　'}
+      <Typography variant="body2">{line.day && (line.until ? dateRange(line.day, line.until) : line.day) + '　'}
         {line.supplied ? '確認済みの金額' : line.quantity !== null &&
           (line.unit === 'hour' ? workDuration(line.quantity) : number.format(line.quantity) + suffix[line.unit])}
         {line.rate !== null && ' × ' + line.rate + (line.unit === 'hour' ? '円／時間' : '円')}
