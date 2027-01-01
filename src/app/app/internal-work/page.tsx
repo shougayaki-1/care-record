@@ -24,6 +24,7 @@ import dynamic from 'next/dynamic';
 import { normalizePermissions, type RecordScope } from '@/utils/permissions';
 
 const InternalHistoryReview = dynamic(() => import('@/features/attendance/work/InternalReviewForm').then(m => m.InternalHistoryReview));
+const ProxyReturns = dynamic(() => import('./ProxyReturns'));
 
 const EMPTY_PAGE: { viewScope: RecordScope; records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] } = {
   viewScope: 'none', records: [], staffOptions: [],
@@ -126,6 +127,10 @@ export default function InternalWorkPage() {
 
           {!loading && !loadError && canCreateInternalWork && !staffOptions.length && (
             <Alert severity="warning">記録できるスタッフがいません。管理者にスタッフ名簿の登録とアカウントの紐付けを確認してください。</Alert>
+          )}
+          {internalWorkPermissions.create === 'all' && !requestAll && (
+            <ProxyReturns key={currentOrg.id} organizationId={currentOrg.id}
+              month={targetMonth} selectMonth={canViewHistory ? undefined : setTargetMonth} />
           )}
           <PageSection sx={{ py: 0 }}>
             {canViewHistory && (

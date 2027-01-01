@@ -70,7 +70,7 @@ test('内勤の作成のみを付与した本人が登録し、履歴を開か�
     await expect(page.getByText(internalTitle, { exact: false })).toHaveCount(0);
     await expect(page.getByText(note, { exact: false })).toHaveCount(0);
     await expect(review.getByRole('button', { name: '内勤を承認' })).toHaveCount(0);
-    await review.getByLabel('内勤終了（日本時間）').fill(day + 'T14:15:00');
+    await review.getByLabel('内勤終了（日本時間）').fill(day + 'T14:15');
     await review.getByLabel('内勤時間').fill('1.25');
     await review.getByLabel(/^訂正理由/).fill(correction);
     await review.getByRole('button', { name: '内勤を再申請' }).click();

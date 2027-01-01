@@ -37,7 +37,7 @@ vi.mock('@/utils/supabase/auth', () => ({
     return query;
   } })),
 }));
-import { getInternalWorkPageData, getMyInternalWorkHistory, listInternalWorkRecords } from './internalWork';
+import { getInternalWorkPageData, getInternalWorkProxyReturns, getMyInternalWorkHistory, listInternalWorkRecords } from './internalWork';
 beforeEach(() => {
   state.queries.length = 0;
   state.create = state.view = 'none';
@@ -78,6 +78,49 @@ describe('own internal history access', () => {
     state.staffId = 'own-staff'; state.role = 'member'; state.queries.length = 0;
     expect(await readActionResult(getMyInternalWorkHistory('org-1'))).toEqual([]);
     expect(state.queries.some((query) => query.table === 'internal_work_records')).toBe(false);
+  });
+});
+
+describe('代理で記録した内勤の差戻し', () => {
+  const load = (month = '2026-12') => getInternalWorkProxyReturns('org-1', month);
+  beforeEach(() => { state.role = 'member'; });
+
+  it.each(['none', 'assigned'])('本人のみ、または作成権限なし (%s) の担当者は照会不可', async scope => {
+    state.create = scope;
+    state.view = 'all';
+    await expect(load()).resolves.toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it('不正な対象月では照会しない', async () => {
+    state.create = 'all';
+    await expect(load('2026-13')).resolves.toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each(['none', 'assigned'])('閲覧範囲 (%s) を拡げず、現在の差戻しと訂正に必要な情報だけ返す', async view => {
+    state.create = 'all';
+    state.view = view;
+    state.staffId = 'cff7e16f-72ac-4705-a22c-a800be9ea23d';
+    const details = {
+      id: 'd2d10118-837e-44c1-9b71-97b29532fc34', staffId: '00925ffa-ad0c-4f61-ab1a-78079732d07a',
+      name: '合成職員', startAt: '2026-12-31T14:30:00Z', endAt: '2026-12-31T15:30:00Z', pin: 'a'.repeat(64), hours: 1,
+    };
+    const decision = {
+      at: '2027-01-01T01:00:00Z', verb: 'remand', reason: '終了時刻を訂正',
+      beforeStart: details.startAt, beforeEnd: details.endAt, beforeHours: 1, breakSeconds: 0,
+    };
+    const returned = {
+      ...details, resubmit: true, review: false, status: 'remanded',
+      title: '原本の件名', note: '原本のメモ', history: [decision, { ...decision, reason: '以前の訂正理由', verb: 'resubmit' }],
+    };
+    state.rpc.mockResolvedValue({ data: [returned, { ...returned, staffId: state.staffId },
+      { ...returned, review: true }, { ...returned, status: 'pending' }, { ...returned, resubmit: false }] });
+    expect(await readActionResult(load())).toEqual([{ ...details, reason: decision.reason }]);
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith('read_attendance_internal', {
+      p_org: 'org-1', p_start: '2026-12-01', p_end: '2027-01-01', p_author_only: true,
+    });
+    expect(state.queries.some(query => query.table === 'internal_work_records')).toBe(false);
   });
 });
 

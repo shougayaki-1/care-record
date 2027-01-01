@@ -7,9 +7,10 @@ export const client = '合成 利用者';
 export const internalTitle = '合成 連絡会議';
 
 export async function inviteWorker(
-  admin: Page, page: Page, employee: ReturnType<typeof generateUser>, access: 'sources' | 'internal-create' = 'sources',
+  admin: Page, page: Page, employee: ReturnType<typeof generateUser>,
+  access: 'sources' | 'internal-create' | 'internal-proxy' = 'sources',
 ) {
-  const createOnly = access === 'internal-create';
+  const createOnly = access !== 'sources';
   if (!createOnly) await registerClient(admin, client);
   await registerStaff(admin, employee.name);
   await clickMenu(admin, 'アカウント・権限管理');
@@ -22,7 +23,7 @@ export async function inviteWorker(
   const permissions = createOnly ? ['内勤の作成'] : ['記録の閲覧', '記録の作成', '内勤の閲覧', '内勤の作成'];
   for (const scope of permissions) {
     await role.getByRole('group', { name: scope, exact: true }).filter({ visible: true })
-      .getByRole('button', { name: createOnly ? '担当' : '全体', exact: true }).click();
+      .getByRole('button', { name: access === 'internal-create' ? '担当' : '全体', exact: true }).click();
   }
   if (createOnly) {
     await expect(role.getByRole('group', { name: '内勤の閲覧', exact: true }).filter({ visible: true })

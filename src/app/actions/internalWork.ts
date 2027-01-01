@@ -1,9 +1,11 @@
 'use server';
+import { z } from 'zod';
 import type { ActionResult } from '@/types/actionResult';
 
 import { requireActionResult, withActionResult, sanitizeDbError, ExpectedActionError } from '@/utils/errors';
 import { assertOrgRole, assertOrgPermission, createSessionClient, getAuthedUser } from '@/utils/supabase/auth';
 import { internalRows, type InternalReview } from '@/features/attendance/work/contract';
+import { monthRange } from '@/features/attendance/work/format';
 import { asJsonRecord } from '@/types/json';
 import type { InternalWorkAction, RecordScope } from '@/utils/permissions';
 import { normalizePermissions } from '@/utils/permissions';
@@ -191,6 +193,36 @@ export async function listInternalWorkRecords(
 
     if (error) throw sanitizeDbError(error, 'action.internalWork');
     return (data ?? []) as unknown as InternalWorkRecord[];
+  });
+}
+
+export type ProxyReturn = Pick<InternalReview, 'id' | 'staffId' | 'name' | 'pin' | 'startAt' | 'endAt' | 'hours'> & {
+  reason: string | null;
+};
+
+// Creating for other staff does not grant access to their source history.
+// The author-only RPC checks current employment, attribution and create
+// permission again. Do not expose earlier decisions or the source text.
+export async function getInternalWorkProxyReturns(organizationId: string, month: string): Promise<ActionResult<ProxyReturn[]>> {
+  return withActionResult('getInternalWorkProxyReturns', async () => {
+    const { userId } = await assertOrgRole(organizationId);
+    const create = await getInternalWorkPermission(organizationId, userId, 'create');
+    if (create.scope !== 'all') throw new ExpectedActionError('FORBIDDEN', '代理で記録した内勤を訂正する権限がありません');
+    if (!z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).safeParse(month).success || month === '9999-12') {
+      throw new ExpectedActionError('VALIDATION_ERROR', '対象月を確認してください。');
+    }
+    const { start, end } = monthRange(month);
+    const session = await createSessionClient();
+    const { data, error } = await session.rpc('read_attendance_internal', {
+      p_org: organizationId, p_start: start, p_end: end, p_author_only: true,
+    });
+    if (error) throw sanitizeDbError(error, 'internalWork.returns');
+    return internalRows.parse(data)
+      .filter(row => row.status === 'remanded' && row.resubmit && !row.review && row.staffId !== create.ownStaffId)
+      .map(({ id, staffId, name, pin, startAt, endAt, hours, history }) => ({
+        id, staffId, name, pin, startAt, endAt, hours,
+        reason: history[0]?.verb === 'remand' ? history[0].reason : null,
+      }));
   });
 }
 

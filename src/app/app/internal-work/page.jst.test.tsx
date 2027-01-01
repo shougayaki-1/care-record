@@ -6,10 +6,11 @@ import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 
-const { load, showToast, access } = vi.hoisted(() => ({
-  load: vi.fn(), showToast: vi.fn(), access: { view: 'all', create: 'all' },
+const { load, returns, showToast, access } = vi.hoisted(() => ({
+  load: vi.fn(), returns: vi.fn(), showToast: vi.fn(), access: { view: 'all', create: 'all' },
 }));
-vi.mock('@/app/actions/internalWork', () => ({ getInternalWorkPageData: load }));
+vi.mock('@/app/actions/internalWork', () => ({ getInternalWorkPageData: load, getInternalWorkProxyReturns: returns }));
+vi.mock('@/app/actions/attendanceWork', () => ({ saveWork: vi.fn(), findWorkReceipts: vi.fn() }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
   currentOrg: { id: 'synthetic-org', effectivePermissions: { ...FULL_PERMISSIONS, internalWork: access } }, loading: false,
@@ -112,6 +113,32 @@ describe('内勤履歴の対象月', () => {
       'synthetic-org', '2028-01-31T15:00:00.000Z', '2028-02-29T14:59:59.999Z', null,
     );
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('代理入力の差戻し', () => {
+  it.each(['none', 'assigned'])('閲覧範囲が %s の場合も対象月を選択でき、審査履歴や承認は表示しない', async view => {
+    access.view = view;
+    load.mockResolvedValue({ ok: true, data: { viewScope: view, records: [], staffOptions: [] } });
+    returns.mockResolvedValueOnce({ ok: true, data: [{
+      id: record.id, staffId: record.staff_id, name: record.staffs.name, pin: 'a'.repeat(64),
+      startAt: record.start_at, endAt: record.end_at, hours: record.work_hours, reason: '終了の確認',
+    }] }).mockResolvedValue({ ok: true, data: [] });
+    const page = render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+    expect(await screen.findByText(/差戻し理由.*終了の確認/)).toBeTruthy();
+    expect(returns).toHaveBeenCalledExactlyOnceWith('synthetic-org', '2026-12');
+    expect(screen.getByRole('button', { name: '内勤を再申請' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '内勤を承認' })).toBeNull();
+    expect(screen.queryByText(/内勤の承認・訂正履歴/)).toBeNull();
+    expect(screen.queryByText(record.title)).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('2026-12'), { target: { value: '2027-01' } });
+    expect(await screen.findByText('この月の代理入力に差戻しはありません。')).toBeTruthy();
+    expect(returns).toHaveBeenLastCalledWith('synthetic-org', '2027-01');
+    expect(screen.queryByText(/終了の確認/)).toBeNull();
+    access.create = 'assigned';
+    page.rerender(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
+    expect(screen.queryByText('代理で記録した内勤の差戻し')).toBeNull();
+    await screen.findByText(view === 'none' ? '内勤履歴の閲覧権限はありません。' : 'この月の内勤実績はありません');
   });
 });
 
