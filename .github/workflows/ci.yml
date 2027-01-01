@@ -145,6 +145,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          # This job rebuilds a disposable project. Never bring a developer's
+          # tracked Supabase link into the local CLI or the history fixtures.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/supabase/.temp/
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -152,7 +159,9 @@ jobs:
         with:
           version: 2.108.0
       - name: Use a disposable project accepted by the concurrency-test guard
-        run: sed -i "s/^project_id = .*/project_id = \"care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}\"/" supabase/config.toml
+        run: |
+          test ! -e supabase/.temp
+          sed -i "s/^project_id = .*/project_id = \"care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}\"/" supabase/config.toml
       - name: Start local Supabase and apply every migration
         run: supabase db start
       - name: Upgrade signed attendance and published payroll through legacy RPC retirement
