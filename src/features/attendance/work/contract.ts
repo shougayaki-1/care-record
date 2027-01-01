@@ -75,8 +75,9 @@ const settingsCommand = z.discriminatedUnion('kind', [
     kind:z.literal('limit'),staffId:id,effectiveFrom:day,until:day,
     target:count.positive().max(2678400).optional(),cap:count.max(2678400).optional(),
     rest:count.max(2678400).optional(),run:count.positive().max(31).optional(),off:count.max(31).optional(),
-    general:z.boolean(),
+    general:z.boolean(),holdExcess:z.boolean().optional(),
   }).refine(x=>x.effectiveFrom<x.until && Date.parse(x.until)-Date.parse(x.effectiveFrom)<=31*86_400_000
+    && (!x.holdExcess || x.general || x.cap!==undefined)
     && (x.general || [x.target,x.cap,x.rest,x.off,x.run].some(n=>n!==undefined))),
   z.strictObject({
     kind: z.literal('grant'), staffId: id, effectiveFrom: day, until: day,
@@ -150,6 +151,15 @@ const workDay = z.object({
   visitSeconds: count.optional(), internalSeconds: count.optional(), supplementSeconds: count.optional(),
   restSeconds: count.optional(), interruptedBreaks: z.array(pair).optional(),
   intervals: z.array(pair).default([]), plans: z.array(pair).default([]),
+  cancelledPlans: z.array(pair).optional(),
+  scheduleHistory: z.array(z.object({
+    at: instant, sameDay: z.boolean(), event: z.enum(['assigned','changed','removed','cancelled','restored']),
+    before: z.array(pair), after: z.array(pair),
+  })).optional(),
+  confirmedPlans: z.array(z.object({
+    at: instant, version: count.positive(), kind: z.enum(['scheduled','cancelled','no-schedule']),
+    intervals: z.array(pair),
+  })).optional(),
 });
 const totals = {
   officeOnly:z.boolean(), overtimeSeconds: count.nullable(), over60Seconds: count.nullable(),
@@ -167,7 +177,8 @@ const period = z.object({
 const limit = z.object({
   start:day,end:day,target:count.nullable(),cap:count.nullable(),actual:count,planned:count,off:count,
   run:count,rest:count.nullable(),missing:count,missingPlan:count,
-  alerts:z.array(z.enum(['actual','forecast','rest','run','off','cap'])),incomplete:z.boolean(),
+  reached:count.nullable().optional(),holdExcess:z.boolean().optional(),
+  alerts:z.array(z.enum(['actual','forecast','rest','run','off','cap','planned_cap'])),incomplete:z.boolean(),
 });
 const member = z.object({
   limits:z.array(limit).default([]),
@@ -195,7 +206,7 @@ export const workSettings = z.object({
   staff: z.array(z.object({id,name:z.string()})),
   limits:z.array(z.object({
     staffId:id,name:z.string(),startsOn:day,until:day,target:count.nullable(),cap:count.nullable(),
-    rest:count.nullable(),run:count.nullable(),off:count.nullable(),general:z.boolean(),at:instant,
+    rest:count.nullable(),run:count.nullable(),off:count.nullable(),general:z.boolean(),holdExcess:z.boolean().optional(),at:instant,
   })).default([]),
   grants: z.array(z.object({name:z.string(), label:z.string(), paid:z.boolean(), startsOn:day, until:day,
     minutes:count, at:instant})),

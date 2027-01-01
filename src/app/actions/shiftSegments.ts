@@ -1,4 +1,5 @@
 'use server';
+import { shiftWriteError } from './shifts/writeError';
 import type { ActionResult } from '@/types/actionResult';
 import { ExpectedActionError, sanitizeDbError, withActionResult } from '@/utils/errors';
 import { createSessionClient, assertShiftPermission, assertOrgRole } from '@/utils/supabase/auth';
@@ -76,6 +77,6 @@ export async function saveShiftSegments(
       p_shift_id: shiftId,
       p_segments: segments,
     });
-    if (error) throw sanitizeDbError(error, 'saveShiftSegments');
+    if (error) throw shiftWriteError(error, 'saveShiftSegments');
   });
 }

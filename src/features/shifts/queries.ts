@@ -12,7 +12,8 @@ export function createShiftListQuery(client: SupabaseClient<Database>, staffFilt
               end_at,
               status,
               cancel_reason,
-              shift_segments (shift_segment_staffs (staff_id)),
+              updated_at,
+              shift_segments (id, service_type_id, start_at, end_at, shift_segment_staffs (staff_id, staff_role_id)),
               clients (id, name),
               report_shifts (shift_id, is_primary, reports (id, status, deleted_at))`;
     return staffFiltered

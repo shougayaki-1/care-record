@@ -5203,6 +5203,16 @@ export type Database = {
         Args: { p_organization_id: string; p_report_ids: string[] }
         Returns: undefined
       }
+      retime_shift_atomic: {
+        Args: {
+          p_end_at: string
+          p_expected: string
+          p_org_id: string
+          p_shift_id: string
+          p_start_at: string
+        }
+        Returns: string
+      }
       retrieve_attendance_v2_ordinary_adjustment_csv: {
         Args: {
           p_case_id: string

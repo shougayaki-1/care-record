@@ -8,6 +8,7 @@ import { getRetentionPolicy, retentionDeadline } from '@/utils/supabase/retentio
 import { computeOccurrenceSegmentDateTimes } from '@/utils/shiftRecurrence';
 import { asJson, asNullableRpcArg } from '@/types/json';
 
+import { shiftWriteError } from './writeError';
 import { trySyncSilently } from './googleSyncInternal';
 import type { ShiftPayload, ShiftUpdateData } from './types';
 
@@ -97,10 +98,13 @@ export async function createShiftWithSegmentsAtomic(payload: ShiftPayload) {
         segments: payload.segments ?? [],
       }),
     });
-    if (error || !data) throw error ?? new Error('シフトの作成に失敗しました');
+    if (error) throw shiftWriteError(error, 'createShiftWithSegmentsAtomic');
+    if (!data) throw new Error('シフトの作成に失敗しました');
     return { success: true, shiftId: data };
   } catch (error) {
-    logError('createShiftWithSegmentsAtomic failed', { organizationId: payload.organizationId, error: serializeError(error) });
+    if (!(error instanceof ExpectedActionError)) {
+      logError('createShiftWithSegmentsAtomic failed', { organizationId: payload.organizationId, error: serializeError(error) });
+    }
     throw error;
   }
 }
@@ -134,14 +138,14 @@ export async function updateShiftInternal(
           p_org_id: payload.organizationId, p_shift_id: shiftId,
           p_update: asJson(updateData), p_segments: asJson(payload.segments),
         });
-        if (error) throw sanitizeDbError(error, 'updateShiftInternal');
+        if (error) throw shiftWriteError(error, 'updateShiftInternal');
         if (!data?.[0]) throw new ExpectedActionError('VALIDATION_ERROR', 'シフトを更新できませんでした。再読み込みしてお試しください。');
         targetOrgId = data[0].organization_id;
       } else {
         let query = supabase.from('shifts').update(updateData).eq('id', shiftId).is('deleted_at', null);
         if (payload.organizationId) query = query.eq('organization_id', payload.organizationId);
         const { data, error } = await query.select('id, organization_id').maybeSingle();
-        if (error) throw sanitizeDbError(error, 'updateShiftInternal');
+        if (error) throw shiftWriteError(error, 'updateShiftInternal');
         if (!data) throw new ExpectedActionError('VALIDATION_ERROR', 'シフトを更新できませんでした。再読み込みしてお試しください。');
         targetOrgId = data.organization_id;
       }
@@ -158,7 +162,9 @@ export async function updateShiftInternal(
     }
     return { success: true };
   } catch (error) {
-    logError('updateShiftInternal failed', { organizationId: payload.organizationId, error: serializeError(error) });
+    if (!(error instanceof ExpectedActionError)) {
+      logError('updateShiftInternal failed', { organizationId: payload.organizationId, error: serializeError(error) });
+    }
     throw error;
   }
 }
@@ -191,6 +197,6 @@ export async function saveGeneratedShiftAtomic(
       end_at: payload.endAt, status: payload.status ?? 'published', pattern_id: payload.patternId ?? null,
       is_modified: payload.isModified ?? false, segments }),
   });
-  if (error) throw error;
+  if (error) throw shiftWriteError(error, 'saveGeneratedShiftAtomic');
   return { success: true, shiftId: data as string };
 }

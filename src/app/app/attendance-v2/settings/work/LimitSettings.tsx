@@ -21,7 +21,8 @@ function Summary({entry,old}:{entry:Limit;old:boolean}) {
       {rest!==null && '最短休息 '+duration(rest)+'　'}
       {run!==null && '最長連続勤務 '+run+'日　'}
       {off!==null && '最低休日 '+off+'日　'}
-      {general && '時間外・休日の合算を確認'}
+      {general && '時間外・休日の合算を確認　'}
+      {entry.holdExcess && '上限超過を増やすシフトは保留'}
     </Typography>
     <Typography variant="caption" color="text.secondary">{old && '旧版　'}{timestamp(entry.at)} 登録</Typography>
   </Stack>;
@@ -39,11 +40,13 @@ export function LimitSettings({settings,save,busy}:{
   const [run,setRun] = useState('');
   const [off,setOff] = useState('');
   const [general,setGeneral] = useState(false);
+  const [holdExcess,setHoldExcess] = useState(false);
+  const canHold = cap!=='' || general;
   const validRange = start && last && start<=last && Date.parse(last)-Date.parse(start)<31*86_400_000;
   const validCounts = numeric(target,1,44640) && numeric(cap,0,44640) && numeric(rest,0,44640)
     && numeric(run,1,31) && numeric(off,0,31);
-  const complete = validRange && staffId && validCounts && (target || cap || rest || run || off || general);
-  const submit = () => save({kind:'limit',staffId,effectiveFrom:start,until:dateShift(last,1),general,
+  const complete = validRange && staffId && validCounts && (!holdExcess || canHold) && (target || cap || rest || run || off || general);
+  const submit = () => save({kind:'limit',staffId,effectiveFrom:start,until:dateShift(last,1),general,holdExcess,
     ...(target && {target:Number(target)*60}), ...(cap && {cap:Number(cap)*60}), ...(rest && {rest:Number(rest)*60}),
     ...(run && {run:Number(run)}), ...(off && {off:Number(off)}),
   });
@@ -51,7 +54,7 @@ export function LimitSettings({settings,save,busy}:{
     setStaff(entry.staffId);
     setStart(entry.startsOn); setLast(dateShift(entry.until,-1));
     setTarget(value(entry.target,60)); setCap(value(entry.cap,60)); setRest(value(entry.rest,60));
-    setRun(value(entry.run)); setOff(value(entry.off)); setGeneral(entry.general);
+    setRun(value(entry.run)); setOff(value(entry.off)); setGeneral(entry.general); setHoldExcess(entry.holdExcess===true);
   }
   return <SectionCard>
     <details>
@@ -79,6 +82,12 @@ export function LimitSettings({settings,save,busy}:{
         {!validCounts && <Alert severity="warning">整数で入力してください。実働目標と連続勤務は1以上、他は0以上で、いずれも31日分までです。</Alert>}
         <SwitchField label="時間外・休日勤務の合算を確認する" checked={general} onChange={e=>setGeneral(e.target.checked)}/>
         {general && <Typography variant="body2">以前の集計がない場合は、過去数か月の平均を未確認として表示します。</Typography>}
+        {(canHold || holdExcess) && <Stack>
+          <SwitchField label="上限超過を増やすシフトの確定を保留する" checked={holdExcess} onChange={(_,checked)=>setHoldExcess(checked)}/>
+          {holdExcess && !canHold
+            ? <Alert severity="warning">時間外の上限か、時間外・休日勤務の合算を設定してください。</Alert>
+            : <Typography variant="caption">実働の目標は注意の表示だけです。勤務実績の登録、超過を減らす短縮や取消は引き続きできます。</Typography>}
+        </Stack>}
         <AppButton variant="outlined" disabled={busy||!complete} onClick={()=>void submit()}>勤務上限を保存</AppButton>
         {settings.limits.map((l,i)=>{
           const old = settings.limits.slice(0,i).some(r=>r.staffId===l.staffId && r.startsOn===l.startsOn && r.until===l.until);

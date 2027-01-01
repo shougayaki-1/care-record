@@ -19,6 +19,7 @@ if (result.error || result.status !== 0) {
     'Release modified existing evidence or reissued an output',
     'Stopped historical disclosure reopened', 'Recipient revocation must preserve authorized manager history',
     'The historical CSV must retain its original record and its digest',
+    'Confirmed schedule must reopen for the same worker and authorized manager',
     'ETIMEDOUT', 'ENOENT',
   ];
   throw new Error('Payroll transition ' + phase + ' failed. ' + (known.includes(reason) ? reason : 'Check the isolated fixture.'));

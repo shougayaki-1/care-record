@@ -160,6 +160,7 @@ export default function ShiftManagePage() {
 
     const { handleSaveShift, handleToggleCancel, handleDeleteShift, handleEventChange, handleSavePattern, handleDeletePattern } = useShiftEditing({
         mastersReady, showToast, confirm, setSyncProgress, onRefresh: () => fetchData(true),
+        editSegments: shift => { setSelectedShift(shift); setShiftModalOpen(true); },
     });
     const month = useShiftMonthOperations({
         currentOrg, targetMonth, mastersReady, showToast, onRefresh: () => fetchData(true),

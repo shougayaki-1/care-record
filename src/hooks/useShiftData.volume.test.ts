@@ -40,9 +40,12 @@ function shift(id: string, direct = false, segment = false, client = 'other'): S
   return {
     id, organization_id: 'org', client_id: client, title: id, status: 'published', cancel_reason: null,
     start_at: '2027-01-15T01:00:00.000Z', end_at: '2027-01-15T02:00:00.000Z',
-    clients: null, report_shifts: [],
+    clients: null, report_shifts: [], updated_at: null,
     shift_staffs: direct ? [{ staff_id: 'me', staffs: null }] : [],
-    shift_segments: segment ? [{ shift_segment_staffs: [{ staff_id: 'me' }] }] : [],
+    shift_segments: segment ? [{
+      id: id+'-segment', service_type_id: null, start_at: '2027-01-15T01:00:00.000Z', end_at: '2027-01-15T02:00:00.000Z',
+      shift_segment_staffs: [{ staff_id: 'me', staff_role_id: null }],
+    }] : [],
   };
 }
 const rows: ShiftListSource[] = [

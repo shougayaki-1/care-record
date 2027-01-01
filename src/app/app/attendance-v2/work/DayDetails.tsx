@@ -25,10 +25,43 @@ function listIntervals(rows: [number,number][]) {
   return rows.map(([a,b]) => clock(a)+'〜'+clock(b)).join('、');
 }
 
+const planChanges = {assigned:'登録',changed:'変更',removed:'割当終了',cancelled:'取消',restored:'復元'};
+
+function Schedule({day}:{day:WorkDay}) {
+  const changes = day.scheduleHistory ?? [];
+  const confirmed = day.confirmedPlans ?? [];
+  const cancelled = day.cancelledPlans ?? [];
+  if (!day.plans.length && !changes.length && !confirmed.length && !cancelled.length) return null;
+  return <Stack role="group" aria-label="勤務予定" spacing={0.5}>
+    <Typography variant="body2">勤務予定　{listIntervals(day.plans) || 'なし'}</Typography>
+    {cancelled.length>0 && <Typography variant="body2" color="text.secondary">
+      取消済みの予定　{listIntervals(cancelled)}
+    </Typography>}
+    {(changes.length>0 || confirmed.length>0) && <details>
+      <summary>予定の履歴</summary>
+      <Stack spacing={1} sx={{mt:1}}>
+        <Typography variant="body2" color="text.secondary">予定の時間は実働に含みません。</Typography>
+        {changes.map((item,i)=><Stack key={item.at+i}>
+          <Typography variant="body2" fontWeight="bold">
+            {item.sameDay && '当日'}{planChanges[item.event]}　{timestamp(item.at)}
+          </Typography>
+          <Typography variant="body2">{listIntervals(item.before) || 'なし'} → {listIntervals(item.after) || 'なし'}</Typography>
+        </Stack>)}
+        {confirmed.map(v=><Stack key={v.version}>
+          <Typography variant="body2" fontWeight="bold">確定版 {v.version}　{timestamp(v.at)}</Typography>
+          <Typography variant="body2">
+            {v.kind==='cancelled'?'取消済み':v.kind==='no-schedule'?'予定なし':listIntervals(v.intervals)}
+          </Typography>
+        </Stack>)}
+      </Stack>
+    </details>}
+  </Stack>;
+}
+
 function Sources({day,staff,operations,enabled}:{day:WorkDay;staff:WorkStaff;operations:WorkOperations;enabled:boolean}) {
   return <Stack spacing={1.5}>
     <Typography variant="subtitle1" fontWeight="bold">原本と実績</Typography>
-    {day.plans.length>0 && <Typography variant="body2">勤務予定　{listIntervals(day.plans)}</Typography>}
+    <Schedule day={day}/>
     {day.intervals.length>0 && <>
       <Typography variant="body2">実働区間　{listIntervals(day.intervals)}</Typography>
       <Typography variant="body2">提供 {duration(day.visitSeconds)}　内勤 {duration(day.internalSeconds)}　補完 {duration(day.supplementSeconds)}</Typography>

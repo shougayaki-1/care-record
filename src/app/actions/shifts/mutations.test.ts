@@ -6,9 +6,9 @@ type Result = { data: unknown; error: unknown };
 const mocks = vi.hoisted(() => ({
   results: [] as Result[],
   queries: [] as Array<{ update: unknown; filters: Record<string, unknown>; select?: string }>,
-  assertPermission: vi.fn(), rpc: vi.fn(), audit: vi.fn(), sync: vi.fn(), process: vi.fn(),
+  assertPermission: vi.fn(), rpc: vi.fn(), audit: vi.fn(), sync: vi.fn(), process: vi.fn(), log: vi.fn(),
 }));
-vi.mock('@/utils/log', () => ({ logError: vi.fn(), serializeError: vi.fn() }));
+vi.mock('@/utils/log', () => ({ logError: mocks.log, serializeError: vi.fn() }));
 vi.mock('@/utils/supabase/auth', () => ({
   assertShiftPermission: mocks.assertPermission,
   getEffectivePermissions: vi.fn(),
@@ -64,6 +64,17 @@ beforeEach(() => {
 });
 
 describe('atomic parent and segment editing', () => {
+  it('explains a controlled excess without exposing DB details or submitting side effects', async () => {
+    mocks.results.push({ data: existing, error: null }, inaccessible);
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: 'CR300', message: 'private details' } });
+    await expect(updateShiftResult('shift-1', { segments: [] })).resolves.toMatchObject({
+      ok: false, error: { code: 'VALIDATION_ERROR',
+        message: '勤務上限を超えるため、このシフトを保存できません。時間や担当を見直してください。' },
+    });
+    expect(mocks.log).not.toHaveBeenCalled();
+    expect(mocks.sync).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
   it.each([['DB / required notification failure', dbError], ['zero rows', { data: [], error: null }]])(
     'rejects %s without Google sync or success audit', async (_, result) => {
       mocks.results.push({ data: existing, error: null }, inaccessible);
@@ -96,16 +107,47 @@ describe('atomic parent and segment editing', () => {
   });
 });
 
+const originalRevision = 'a'.repeat(64);
+const starts = '2026-12-20T23:30:00+09:00';
+const ends = '2026-12-21T01:15:00+09:00';
+describe('calendar time adjustment', () => {
+  it.each([
+    ['CR294', 'VERSION_CONFLICT', '予定や担当が変更'],
+    ['CR29A', 'VALIDATION_ERROR', 'サービス区間ごとに'],
+    ['CR29B', 'FORBIDDEN', '記録と紐付いている'],
+    ['CR300', 'VALIDATION_ERROR', '勤務上限を超えるため'],
+  ])('classifies %s before any side effects', async (code, expected, phrase) => {
+    mocks.results.push({ data: existing, error: null });
+    mocks.rpc.mockResolvedValue({ data: null, error: { code, message: 'Private diagnostic' } });
+    const result = await updateShiftTimeOnlyResult('shift-1', starts, ends, originalRevision);
+    expect(result).toMatchObject({ ok: false, error: { code: expected, message: expect.stringContaining(phrase) } });
+    expect(JSON.stringify(result)).not.toContain('Private diagnostic');
+    expect(mocks.log).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+  it('requires a revision from the displayed calendar', async () => {
+    mocks.results.push({ data: existing, error: null });
+    await expect(updateShiftTimeOnlyResult('shift-1', starts, ends, '')).resolves.toMatchObject({
+      ok: false, error: { code: 'VERSION_CONFLICT' },
+    });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
 const updates = [
-  { name: 'time', action: () => updateShiftTimeOnly('shift-1', 'start', 'end'), audit: 'shift.time_update' },
+  { name: 'time', action: () => updateShiftTimeOnly('shift-1', starts, ends, originalRevision), audit: 'shift.time_update' },
   { name: 'cancel', action: () => toggleCancelShift('shift-1', true, 'test reason'), audit: 'shift.cancel' },
   { name: 'reopen', action: () => toggleCancelShift('shift-1', false), audit: 'shift.reopen' },
   { name: 'update', action: () => updateShift('shift-1', { startAt: 'start' }), audit: 'shift.update' },
 ];
 function queueUpdate(name: string, mutation: Result) {
   mocks.results.push({ data: existing, error: null });
-  if (name === 'update') mocks.results.push(inaccessible); // optional title lookup
-  mocks.results.push(mutation);
+  if (name === 'time') {
+    mocks.rpc.mockResolvedValueOnce(mutation === success ? { data: 'shift-1', error: null } : mutation);
+  } else {
+    if (name === 'update') mocks.results.push(inaccessible); // optional title lookup
+    mocks.results.push(mutation);
+  }
 }
 
 describe.each(updates)('$name mutation result', ({ name, action, audit }) => {
@@ -114,10 +156,18 @@ describe.each(updates)('$name mutation result', ({ name, action, audit }) => {
     await expect(action()).resolves.toEqual({ success: true });
     expect(mocks.sync).toHaveBeenCalledWith('org-1', 'shift-1', 'sync');
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: audit }));
-    expect(mocks.queries.find(query => query.update)?.filters).toEqual({
-      id: 'shift-1', organization_id: 'org-1', deleted_at: null,
-    });
-    expect(mocks.queries.find(query => query.update)?.select).toContain('id');
+    if (name === 'time') {
+      expect(mocks.rpc).toHaveBeenCalledWith('retime_shift_atomic', {
+        p_org_id: 'org-1', p_shift_id: 'shift-1', p_start_at: starts, p_end_at: ends, p_expected: originalRevision,
+      });
+      expect(mocks.queries.some(query => query.update)).toBe(false);
+      expect(mocks.rpc.mock.invocationCallOrder[0]).toBeLessThan(mocks.sync.mock.invocationCallOrder[0]!);
+    } else {
+      expect(mocks.queries.find(query => query.update)?.filters).toEqual({
+        id: 'shift-1', organization_id: 'org-1', deleted_at: null,
+      });
+      expect(mocks.queries.find(query => query.update)?.select).toContain('id');
+    }
   });
   it.each([['zero rows / concurrent deletion', inaccessible], ['DB denial/error', dbError]] as const)(
     'rejects %s without sync or success audit', async (_, result) => {

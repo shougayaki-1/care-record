@@ -1,4 +1,4 @@
-import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
+import { ActionResultError, getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import type { EventDropArg } from '@fullcalendar/core';
 import type { EventResizeDoneArg } from '@fullcalendar/interaction';
 import { createShift, updateShift, toggleCancelShift, deleteShift, updateShiftTimeOnly,
@@ -7,7 +7,7 @@ import { createShift, updateShift, toggleCancelShift, deleteShift, updateShiftTi
 import type { ShiftEditingOptions } from '@/features/shifts/manageTypes';
 
 /** Modal callbacks propagate failures; calendar mutations revert their optimistic change. */
-export function useShiftEditing({ mastersReady, showToast, onRefresh, confirm, setSyncProgress }: ShiftEditingOptions) {
+export function useShiftEditing({ mastersReady, showToast, onRefresh, confirm, setSyncProgress, editSegments }: ShiftEditingOptions) {
     const handleSaveShift = async (payload: ShiftPayload, shiftId?: string) => {
         if (!mastersReady) throw new Error('利用者・スタッフ情報を再取得してください。');
         setSyncProgress({ total: 1, current: 0, currentName: shiftId ? 'Googleカレンダーの予定を更新中...' : 'Googleカレンダーへ新規登録中...' });
@@ -55,19 +55,22 @@ export function useShiftEditing({ mastersReady, showToast, onRefresh, confirm, s
             showToast('利用者・スタッフ情報を再取得してください。', 'error');
             return;
         }
-        const shiftId = info.event.extendedProps.shiftId;
+        const { shiftId, shiftData } = info.event.extendedProps;
         const start = info.event.start?.toISOString() || '';
-        const end = info.event.end ? info.event.end.toISOString() : new Date(info.event.start!.getTime() + 3600000).toISOString();
+        const end = info.event.end?.toISOString() || '';
 
         setSyncProgress({ total: 1, current: 0, currentName: '予定時間を更新＆Google同期中...' });
         try {
-            await readActionResult(updateShiftTimeOnly(shiftId, start, end));
+            await readActionResult(updateShiftTimeOnly(shiftId, start, end, shiftData?.calendarRevision ?? ''));
             showToast('シフト時間を調整しました');
             onRefresh();
         } catch (error) {
-            console.error(error);
             info.revert();
-            showToast('変更に失敗しました', 'error');
+            showToast(getActionErrorMessage(error, '変更に失敗しました'), 'error');
+            if (error instanceof ActionResultError && error.code === 'VERSION_CONFLICT') onRefresh();
+            if (error instanceof ActionResultError && error.code === 'VALIDATION_ERROR' && shiftData) {
+                editSegments(shiftData);
+            }
         } finally {
             setSyncProgress(null);
         }

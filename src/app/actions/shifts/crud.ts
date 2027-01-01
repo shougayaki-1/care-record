@@ -1,6 +1,8 @@
 'use server';
 
 import { ExpectedActionError, requireActionResult, sanitizeDbError, withActionResult } from '@/utils/errors';
+import { shiftWriteError } from './writeError';
+import { calendarRevision } from './calendarRevision';
 import { emptyGoogleSyncStats, type SyncErrorKind } from '@/utils/googleSync';
 import { logError, serializeError } from '@/utils/log';
 import { recordAuditEvent } from '@/utils/supabase/audit';
@@ -114,31 +116,28 @@ export async function updateShift(shiftId: string, payload: Partial<ShiftPayload
   });
 }
 
-export async function updateShiftTimeOnly(shiftId: string, startAt: string, endAt: string) {
+export async function updateShiftTimeOnly(shiftId: string, startAt: string, endAt: string, expected: string) {
   return withActionResult('updateShiftTimeOnly', async () => {
       const supabase = await createSessionClient();
       const { data: existing, error: readError } = await supabase.from('shifts').select('organization_id').eq('id', shiftId).maybeSingle();
       if (readError) throw sanitizeDbError(readError, 'action.shifts.target');
       if (!existing?.organization_id) throw new ExpectedActionError('NOT_FOUND', 'シフトが見つかりません');
       const actor = await assertShiftPermission(existing.organization_id, 'edit', { shiftId, requireAllScope: true });
-      try {
-          const { data: updated, error } = await supabase.from('shifts').update({
-              start_at: startAt,
-              end_at: endAt,
-              updated_at: new Date().toISOString(),
-              is_modified: true,
-              google_sync_status: 'pending_upsert',
-              google_sync_error: null,
-              google_synced_at: null
-          }).eq('id', shiftId).eq('organization_id', actor.organizationId).is('deleted_at', null)
-              .select('id').maybeSingle();
-          if (error) throw sanitizeDbError(error, 'updateShiftTimeOnly');
-          if (!updated) throw new ExpectedActionError('VALIDATION_ERROR', 'シフトを更新できませんでした。再読み込みしてお試しください。');
+      if (typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected)) {
+          throw new ExpectedActionError('VERSION_CONFLICT', '最新のシフトを読み直してから操作してください。');
+      }
+      if (typeof startAt !== 'string' || typeof endAt !== 'string' || !(Date.parse(startAt) < Date.parse(endAt))) {
+          throw new ExpectedActionError('VALIDATION_ERROR', 'シフトを開いて、開始日時と終了日時を確認してください。');
+      }
+      const { data, error } = await supabase.rpc('retime_shift_atomic', {
+          p_org_id: actor.organizationId, p_shift_id: shiftId, p_start_at: startAt, p_end_at: endAt, p_expected: expected,
+      });
+      if (error) throw shiftWriteError(error, 'updateShiftTimeOnly');
+      if (data !== shiftId) throw new ExpectedActionError('VERSION_CONFLICT', '最新のシフトを読み直してから操作してください。');
 
-          await trySyncSilently(actor.organizationId, shiftId, 'sync');
-          await recordAuditEvent({ organizationId: actor.organizationId, actorId: actor.userId, action: 'shift.time_update', resourceType: 'shift', resourceId: shiftId });
-          return { success: true };
-      } catch (error) { logError('updateShiftTimeOnly failed', { organizationId: actor.organizationId, error: serializeError(error) }); throw error; }
+      await trySyncSilently(actor.organizationId, shiftId, 'sync');
+      await recordAuditEvent({ organizationId: actor.organizationId, actorId: actor.userId, action: 'shift.time_update', resourceType: 'shift', resourceId: shiftId });
+      return { success: true };
   });
 }
 
@@ -162,13 +161,16 @@ export async function toggleCancelShift(shiftId: string, isCancel: boolean, reas
               google_synced_at: null
           }).eq('id', shiftId).eq('organization_id', actor.organizationId).is('deleted_at', null)
               .select('id').maybeSingle();
-          if (error) throw sanitizeDbError(error, 'toggleCancelShift');
+          if (error) throw shiftWriteError(error, 'toggleCancelShift');
           if (!updated) throw new ExpectedActionError('VALIDATION_ERROR', 'シフトを更新できませんでした。再読み込みしてお試しください。');
 
           await trySyncSilently(actor.organizationId, shiftId, 'sync');
           await recordAuditEvent({ organizationId: actor.organizationId, actorId: actor.userId, action: isCancel ? 'shift.cancel' : 'shift.reopen', resourceType: 'shift', resourceId: shiftId, reason: isCancel ? reason : null });
           return { success: true };
-      } catch (error) { logError('toggleCancelShift failed', { organizationId: actor.organizationId, error: serializeError(error) }); throw error; }
+      } catch (error) {
+          if (!(error instanceof ExpectedActionError)) logError('toggleCancelShift failed', { organizationId: actor.organizationId, error: serializeError(error) });
+          throw error;
+      }
   });
 }
 
@@ -193,14 +195,17 @@ export async function getShifts(organizationId: string, startDate: string, endDa
               shift.shift_staffs.some(staff => staff.staff_id === staffId) ||
               shift.shift_segments.some(segment => segment.shift_segment_staffs.some(staff => staff.staff_id === staffId));
           const visibleRows = data ?? [];
-          const withReportStatuses = visibleRows.map(toShiftListItem);
-          if (actor.isOwner) return withReportStatuses;
+          const present = (shift: typeof visibleRows[number], canEdit: boolean) => ({
+              ...toShiftListItem(shift), ...(canEdit ? { calendarRevision: calendarRevision(shift) } : {}),
+          });
+          if (actor.isOwner) return visibleRows.map(shift => present(shift, true));
           const { permissions } = await getEffectivePermissions(organizationId, actor.userId);
-          if (permissions.shifts.view === 'all') return withReportStatuses;
+          const canEdit = permissions.shifts.edit === 'all';
+          if (permissions.shifts.view === 'all') return visibleRows.map(shift => present(shift, canEdit));
           const staffId = actor.staffId;
           const assignedClientIds = new Set(actor.clientIds);
           return visibleRows.filter(shift => assignedClientIds.has(shift.client_id) ||
-              Boolean(staffId && matchesStaff(shift, staffId))).map(toShiftListItem);
+              Boolean(staffId && matchesStaff(shift, staffId))).map(shift => present(shift, canEdit));
       } catch (error) { logError('getShifts failed', { organizationId, error: serializeError(error) }); throw error; }
   });
 }

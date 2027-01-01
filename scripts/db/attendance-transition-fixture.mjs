@@ -109,6 +109,29 @@ set local role authenticated;
 select set_config('request.jwt.claims',jsonb_build_object('sub',:'actor','role','authenticated','session_id',:'sid')::text,true) as claims \gset
 select public.read_payroll_statements(:'org',null,false) as own_history \gset
 select public.read_payroll_target(:'org',:'staff',:'contract',:'start_day',:'end_day')->'history' as office_history \gset
+-- The signed-in worker and manager reread the original confirmed shift (#294).
+select set_config('fixture.plan_own',(
+   public.read_attendance_work(:'org',:'start_day',:'start_day'::date+1,true,:'staff')
+      #>'{staff,0,days,0,confirmedPlans}')::text,true) as plan_own,
+ set_config('fixture.plan_office',(
+   public.read_attendance_work(:'org',:'start_day',:'start_day'::date+1,false,:'staff')
+      #>'{staff,0,days,0,confirmedPlans}')::text,true) as plan_office \gset
+reset role;
+do $plan$
+declare expected_shift jsonb;
+begin
+ select jsonb_build_array(jsonb_build_object('version',v.version,'at',v.confirmed_at,'kind','scheduled',
+   'intervals','[[32400,61200]]'::jsonb)) into strict expected_shift
+ from attendance_transition_test.expected e
+ join private.attendance_v2_schedule_proposals p on p.organization_id=e.org
+    and p.work_date=(e.statements#>>'{0,period_start}')::date
+ join private.attendance_v2_schedule_versions v using(proposal_id);
+ if current_setting('fixture.plan_own',true)::jsonb is distinct from expected_shift
+   or current_setting('fixture.plan_office',true)::jsonb is distinct from expected_shift
+ then raise exception 'Confirmed schedule must reopen for the same worker and authorized manager';end if;
+end $plan$;
+set local role authenticated;
+
 select s->'known' as approved_history from jsonb_array_elements(public.read_payroll_terms(:'org')->'staff') s
  where (s->>'staffId')::uuid=:'staff'::uuid \gset
 select set_config('fixture.approved_history',:'approved_history',true) as known \gset

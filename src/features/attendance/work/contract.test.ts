@@ -73,6 +73,10 @@ describe('JST dates, partial work and original precision',()=>{
     const limit={...term,kind:'limit',general:false};
     expect(valid(limit)).toBe(false);
     expect(valid({...limit,cap:0})).toBe(true);
+    expect(valid({...limit,target:36000,holdExcess:true})).toBe(false);
+    expect(valid({...limit,cap:0,holdExcess:true})).toBe(true);
+    expect(valid({...limit,general:true,holdExcess:true})).toBe(true);
+    expect(valid({...limit,cap:1800,holdExcess:'true'})).toBe(false);
     expect(valid({...limit,run:4,until:'2027-01-02'})).toBe(false);
     const leave={...term,kind:'grant',type:'statutory',label:'年次有給休暇',paid:true,dayMinutes:480,minutes:960,hourly:480};
     expect(valid(leave)).toBe(true);

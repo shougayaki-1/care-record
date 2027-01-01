@@ -8,6 +8,7 @@ const messages = {
   rest:'勤務間の休息が設定時間を下回っています。',
   run:'連続勤務が設定日数を超えています。',
   off:'休日日数が設定日数に達していません。',
+  planned_cap:'勤務予定を含めると、時間外または休日勤務の上限を超える見込みです。',
   cap:'時間外勤務や休日勤務の上限を確認してください。',
 };
 
@@ -15,11 +16,13 @@ export function WorkLimits({limits}:{limits:WorkStaff['limits']}) {
   if (!limits.length) return null;
   return <Stack spacing={1}>
     <Typography variant="subtitle1">勤務上限と予定</Typography>
-    {limits.map(l=><Alert key={l.start+l.end} severity={l.alerts.length?'warning':'info'}>
+    {limits.map(l=><Alert key={l.start+l.end} severity={l.alerts.length || l.reached?'warning':'info'}>
       <Stack spacing={0.5}>
         <Typography variant="subtitle2">{l.start}〜{dateShift(l.end,-1)}</Typography>
+        {l.reached!=null && <Typography variant="body2">勤務予定を含めて目標の{l.reached}%に達しています。</Typography>}
+        {l.holdExcess && <Typography variant="body2">上限超過を増やすシフトの確定は保留します。</Typography>}
         {l.alerts.map(a=><Typography variant="body2" key={a}>{messages[a]}</Typography>)}
-        <Typography variant="body2">確認済み {duration(l.actual)}　今日以降の予定 {duration(l.planned)}
+        <Typography variant="body2">確認済み {duration(l.actual)}　未消化の予定 {duration(l.planned)}
           {l.target!==null && '　目標 '+duration(l.target)}
           {l.cap!==null && '　時間外の上限 '+duration(l.cap)}
         </Typography>
