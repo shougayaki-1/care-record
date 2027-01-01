@@ -39,6 +39,25 @@ describe('generation failure and empty results', () => {
     await expect(generateShiftsForMonth('org', '2026-13')).resolves.toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     expect(mocks.from).not.toHaveBeenCalled();
   });
+  it('groups only failed occurrences by service date and preserves the successful dates', async () => {
+    const pattern = { id: 'pattern', start_time: '10:00:00', end_time: '11:00:00', rrule: 'FREQ=DAILY;COUNT=12',
+      title: '定期訪問', client_id: 'client', shift_pattern_segments: [], shift_pattern_staffs: [] };
+    mocks.from.mockImplementation(table => query(table === 'shifts' ? [] : [pattern]));
+    const reason = '勤務上限を超えています';
+    const denied = '原本に紐付いています';
+    mocks.save.mockImplementation(async (_id, input) => {
+      const day = new Date(input.startAt).getUTCDate();
+      if (day === 1 || day === 11) throw new ExpectedActionError('VALIDATION_ERROR', reason);
+      if (day === 12) throw new ExpectedActionError('FORBIDDEN', denied);
+    });
+    const result = await generateShiftsForMonth('org', '2026-10');
+    expect(result).toMatchObject({ ok: true, data: {
+      count: 9, failed: 3, failureReasons: [reason, denied],
+      failureDetails: [{ reason, dates: ['2026-10-01', '2026-10-11'] }, { reason: denied, dates: ['2026-10-12'] }],
+    } });
+    expect(mocks.log).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain(pattern.title);
+  });
   it('counts partial failures and logs private details without returning them', async () => {
     const pattern = { id: 'pattern', start_time: '10:00:00', end_time: '11:00:00', rrule: 'FREQ=DAILY;COUNT=2',
       title: '定期訪問', client_id: 'client', shift_pattern_segments: [], shift_pattern_staffs: [] };

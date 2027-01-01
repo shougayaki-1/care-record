@@ -227,6 +227,19 @@ export default function ShiftManagePage() {
                     </Box>
                 )}
 
+                {canUseOrgWideTabs && canCreateShift && month.generationFailures && (
+                    <Alert severity="warning" sx={{ mb: 2 }} closeText="閉じる" onClose={month.dismissGenerationFailures}>
+                        <Typography variant="subtitle2">
+                            一括生成で保存できなかったシフト　{month.generationFailures.count}件
+                        </Typography>
+                        {month.generationFailures.details.map(({ reason, dates }) => (
+                            <Box key={reason} sx={{ mt: 0.5 }}>
+                                <Typography variant="body2">{reason}</Typography>
+                                <Typography variant="body2">{dates.join('、')}</Typography>
+                            </Box>
+                        ))}
+                    </Alert>
+                )}
                 <ShiftFetchStatus
                     masterStatus={masterDataStatus}
                     countStatus={unsyncedCountStatus}

@@ -9,7 +9,7 @@
 | 群 | 検証する操作と結果 | 主な証拠 |
 |---|---|---|
 | A 権限・名簿 | 通常の招待、個人と所属の担当、給与閲覧と管理、権限を外した後の再読、不正な自己付与の拒否。本人が正式な担当なら自分を処理。退職・同名・未連携、他事業所と過去の本人の分離 | `normal-access.spec.ts`、`normal_attendance_access`、`normal_departure_statements`、`attendance-staff-scenario.mjs` |
-| B 勤怠 | 内勤は通常承認で一度だけ反映。本人作成と代理入力の差戻しを区別し、原本の閲覧なしでも自分で再申請。提供90分のうち請求60分・事業所負担30分と別の15分で実働105分。日跨ぎ、休憩、異動、非勤務と再申請、給与設定なしの60分の締めと75分への訂正。シフト変更・取消、短縮と超過再延長、休暇5日→承認4日→取消5日。予定と有給休暇の実働除外 | `normal_attendance_sources`、`normal-product.spec.ts`、`normal-closure-history.spec.ts`、`normal-internal-create.spec.ts`、`normal-internal-proxy.spec.ts`、`normal-interrupted-break.spec.ts`、`normal-week-boundary.spec.ts`、`normal-shift-history.spec.ts`、`normal-shift-retime.spec.ts`、`normal_shift_retime`、`normal-shift-limit.spec.ts`、`normal-leave.spec.ts`、`normal_shift_history`、`normal_shift_limits` |
+| B 勤怠 | 内勤は通常承認で一度だけ反映。本人作成と代理入力の差戻しを区別し、原本の閲覧なしでも自分で再申請。提供90分のうち請求60分・事業所負担30分と別の15分で実働105分。日跨ぎ、休憩、異動、非勤務と再申請、給与設定なしの60分の締めと75分への訂正。シフト変更・取消、短縮と超過再延長、休暇5日→承認4日→取消5日。予定と有給休暇の実働除外 | `normal_attendance_sources`、`normal-product.spec.ts`、`normal-closure-history.spec.ts`、`normal-internal-create.spec.ts`、`normal-internal-proxy.spec.ts`、`normal-interrupted-break.spec.ts`、`normal-week-boundary.spec.ts`、`normal-shift-history.spec.ts`、`normal-shift-retime.spec.ts`、`normal_shift_retime`、`normal_shift_direct_time`、`normal-shift-limit.spec.ts`、`normal-leave.spec.ts`、`normal_shift_history`、`normal_shift_limits` |
 | C 給与 | 15日締めは12月16日から1月16日未満。日本時間の1月16日0時の直前・直後、暦月末、短月、契約欠落、期中の単価改定、初回公開・CSV発行を妨げる締日変更の拒否、入職日の訂正と再訂正、未確認の夜勤が当期の時間外に及ぼす影響、将来の終了日だけを変更した既確定分の発行・公開、非公開確定→発行→本人公開→訂正。選択した2名のうち再確認の必要な1名だけを保留 | `normal_payroll`、`normal_payroll_interim`、`normal_payroll_reversion`、`normal_prior_duty`、`normal_prior_assignment`、`normal-payroll-interim.spec.ts`、`normal-payroll-reversion.spec.ts`、`normal-payroll-batch.spec.ts`、`attendance-former.spec.ts` |
 | D 画面・設定 | メニューから設定、管理、本人へ移動。給与から該当期間の勤怠を確認し選択を保って戻る。提供・内勤・シフト・統計・CSV、本人同意を要するMCPの開示と停止 | `normal-statistics.spec.ts`、`record-feed.spec.ts`、`record-shift-retention-parity.spec.ts`、`normal_authorized_disclosures`、`attendance_v2_mcp_review` |
 | E 自動処理 | 承認・再計算と最新値の再読。連続変更、旧担当者からの除外、休止復帰、配送欠落、重複防止と自動確定の禁止 | [頻度、実ジョブと回復](attendance-normal-recalculation-455.md)、`period-recalculation-455.spec.ts`、`attendance_recalc_sources`、`attendance_recalc_transfers` |
@@ -54,7 +54,13 @@ PCの初回保存は許容増分50msを8ms超過。規定の再測定で基準�
 
 ## 配備中の互換性と復旧
 
-旧アプリと拡張後DBを組み合わせ、提供・内勤・AI承認後の本人履歴、承認待ち記録とシフトの再編集と論理削除を隔離環境で検証した。基準アプリは `a594bd2a`、DBは `20270101014449` まで。外部連携を無効にしたChromiumで3件が成功した。
+旧アプリと拡張後DBを組み合わせ、提供・内勤・AI承認後の本人履歴、承認待ち記録とシフトの再編集と論理削除を隔離環境で検証した。基準アプリは `a594bd2a`、DBは `20270101014449` まで。外部連携を無効にしたChromiumで3件が成功した。`20270101014461` までの更新後にも同じ旧画面で3件が成功した。一方、編集画面を介さず旧カレンダーから日付を移すと、親シフトと割当区間が別の日になることを再現した。
+
+このため `20270101014462` で、通常のログインによる直接の日時変更では担当区間も同じトランザクションで更新する。更新済みのアプリは割当と時刻の版を照合して変更する。両方式で同じ区間を二度移動しない。時間だけの変更で担当者を入れ直さず、ひな形の再作成でも原本付きの区間の時間を保持する。通常の遅延検査に加えて、制約を即時検査したときの通知、上限超過、失敗時の履歴と実働の不変を確認した（`normal_shift_direct_time.test.sql`、`normal_shift_retime.test.sql`）。
+
+旧カレンダーから翌日へ移す試験は、最初の補正をPCと390pxで、担当者の再登録を抑止した版をPCで実施した。画面を開き直した後も、翌日の予定09:00〜11:00、担当区間09:15〜10:45、担当者とサービスが一致し、元の日には残らなかった。新しいカレンダーの移動と変更履歴もPC・390pxの両方で確認した。
+
+`normal-shift-limit.spec.ts` では毎週月曜日の10時間のひな形を登録。第1月曜日だけに上限を設定して一括生成し、保留理由と日付が画面に残ることを確認した。本人と担当の両方で、第1月曜日には予定がなく、第2月曜日には予定10時間があり、どちらも実働が発生しないことを再読した。
 
 2027年1月1日、`8adffa91` の合成事業所をPostgreSQL 17.6の独立した隔離DBへ復元した。既存407版の時点で旧複数単価の明細を公開、発行、訂正、再公開して差額を発行し、417版まで更新した状態を使用した。クラウド保管先から本番データを復元する定期訓練はこの検証に含まない。
 

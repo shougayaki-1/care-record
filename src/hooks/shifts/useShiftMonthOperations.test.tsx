@@ -59,6 +59,22 @@ it.each([0, 1])('generates only on confirmation and preserves partial failure=%i
   expect(opts.onRefresh).toHaveBeenCalledTimes(2);
   expect(opts.showToast).toHaveBeenCalledWith(expect.stringContaining(`編集済みスキップ1件 / 失敗${failed}件`), failed ? 'warning' : 'success');
 });
+it('keeps the actual date and reason after calendar sync, scoped to the same office and month', async () => {
+  const opts = options();
+  const details = [{ reason: '勤務上限を超えています', dates: ['2026-02-01'] }];
+  mocks.generate.mockResolvedValueOnce({ ok: true, data: { count: 1, updated: 0, skipped: 0, failed: 1, failureDetails: details } });
+  const { result, rerender } = renderHook(() => useShiftMonthOperations(opts));
+  await act(async () => { await result.current.executeGenerate(); });
+  expect(opts.runUnsyncedSyncLoop).toHaveBeenCalledOnce();
+  expect(result.current.generationFailures).toMatchObject({ count: 1, details });
+  opts.currentOrg = { id: 'org-2' }; rerender();
+  expect(result.current.generationFailures).toBeNull();
+  opts.currentOrg = { id: 'org-1' }; opts.targetMonth = '2026-03'; rerender();
+  expect(result.current.generationFailures).toBeNull();
+  opts.targetMonth = '2026-02'; rerender();
+  act(() => result.current.dismissGenerationFailures());
+  expect(result.current.generationFailures).toBeNull();
+});
 it('keeps generation blocked if masters became unavailable after preview', async () => {
   const opts = options();
   const { result, rerender } = renderHook(() => useShiftMonthOperations(opts));

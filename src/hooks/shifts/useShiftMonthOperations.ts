@@ -6,6 +6,12 @@ import type { ShiftOperationFeedback } from '@/features/shifts/manageTypes';
 import type { SyncProgress } from '@/hooks/useCalendarSync';
 
 export type ShiftMonthPreview = Extract<Awaited<ReturnType<typeof previewShiftsForMonth>>, { ok: true }>['data'];
+type FailedGeneration = {
+    org: string;
+    month: string;
+    count: number;
+    details: { reason: string; dates: string[] }[];
+};
 export type ShiftClearMode = 'unmodified' | 'all';
 
 type Options = ShiftOperationFeedback & {
@@ -18,6 +24,7 @@ type Options = ShiftOperationFeedback & {
 
 /** Preview is read-only. Only the confirmation callback creates the month's shifts. */
 export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady, showToast, onRefresh, onGenerated, runUnsyncedSyncLoop }: Options) {
+    const [failures, setFailures] = useState<FailedGeneration | null>(null);
     const [generating, setGenerating] = useState(false);
     const [clearDialogOpen, setClearDialogOpen] = useState(false);
     const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
@@ -43,6 +50,7 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
     const executeGenerate = async () => {
         if (!currentOrg || !mastersReady) return;
         setPreviewDialogOpen(false);
+        setFailures(null);
         setGenerating(true);
         try {
             const res = await readActionResult(generateShiftsForMonth(currentOrg.id, targetMonth));
@@ -50,10 +58,8 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
             onGenerated();
             const resultSummary = `新規${res.count}件 / 更新${res.updated}件 / 編集済みスキップ${res.skipped}件 / 失敗${res.failed}件`;
             if (res.failed > 0) {
-                showToast(
-                    `${resultSummary}。ひな形が削除済みのスタッフ・サービス種別を参照している可能性があります。`,
-                    'warning',
-                );
+                setFailures({ org: currentOrg.id, month: targetMonth, count: res.failed, details: res.failureDetails ?? [] });
+                showToast(resultSummary, 'warning');
             } else {
                 showToast(`${resultSummary}。続けてGoogleカレンダーへ同期します。`, 'success');
             }
@@ -129,6 +135,8 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
     };
 
     return {
+        generationFailures: failures && failures.org === currentOrg?.id && failures.month === targetMonth ? failures : null,
+        dismissGenerationFailures: () => setFailures(null),
         generating, syncProgress, clearDialogOpen, previewDialogOpen, clearMode, previewDetails,
         setClearMode, closeClear: () => setClearDialogOpen(false), closePreview: () => setPreviewDialogOpen(false),
         openClear: () => { setClearMode('unmodified'); setClearDialogOpen(true); },

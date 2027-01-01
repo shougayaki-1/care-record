@@ -117,6 +117,29 @@ set local role authenticated;
 select throws_ok($$select pg_temp.move(30,'2026-12-14 23:30+09','2026-12-15 00:15+09')$$,'CR29B',
  'recorded_segments','preserve the service segment used by a report');
 
+-- Regenerating a pattern used to update the parent and then skip its
+-- recorded segment. Reject only that occurrence and retain the original.
+reset role;
+insert into public.shifts(id,organization_id,client_id,start_at,end_at,is_modified)
+ values(pg_temp.k(34),pg_temp.k(10),pg_temp.k(20),'2026-12-07 09:00+09','2026-12-07 10:00+09',false);
+insert into public.shift_segments(id,shift_id,start_at,end_at,sort_order)
+ values(pg_temp.k(49),pg_temp.k(34),'2026-12-07 09:00+09','2026-12-07 10:00+09',0);
+insert into public.reports(id,client_id,helper_id,status,shift_id,segment_id)
+ values(pg_temp.k(54),pg_temp.k(20),pg_temp.k(2),'draft',pg_temp.k(34),pg_temp.k(49));
+select pg_temp.flush();
+set local role authenticated;
+select throws_ok($$select public.save_generated_shift_atomic(pg_temp.k(34),pg_temp.k(10),jsonb_build_object(
+ 'client_id',pg_temp.k(20),'title','Test','status','published','start_at','2026-12-07 08:00+09',
+ 'end_at','2026-12-07 10:30+09','segments','[]'::jsonb))$$,'CR29B','recorded_segments',
+ 'regeneration cannot move the parent of a recorded segment');
+reset role;
+select ok(exists(select from public.shifts s join public.shift_segments g on g.shift_id=s.id
+ join public.reports r on r.shift_id=s.id and r.segment_id=g.id
+ where s.id=pg_temp.k(34) and g.id=pg_temp.k(49) and r.id=pg_temp.k(54)
+  and (s.start_at,s.end_at)=(g.start_at,g.end_at)
+  and s.start_at='2026-12-07 09:00+09' and s.end_at='2026-12-07 10:00+09'),
+ 'a failed regeneration preserves both original times and the report link');
+set local role authenticated;
 select is(pg_temp.rules(jsonb_build_object('kind','rule','regime','ordinary','effectiveFrom',pg_temp.monday()-10,
  'weekStart',1,'weeklyHours',40,'premiumStart',1,'holiday',0)),'applied','save ordinary rules');
 select is(pg_temp.rules(jsonb_build_object('kind','limit','staffId',pg_temp.k(22),

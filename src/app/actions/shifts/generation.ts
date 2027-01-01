@@ -142,11 +142,11 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
 
           if (patternsError) throw sanitizeDbError(patternsError, 'action.shift-generation.patterns');
           if (!patterns || patterns.length === 0) {
-              return { success: true, count: 0, updated: 0, skipped: 0, failed: 0, failureReasons: [] as string[] };
+              return { success: true, count: 0, updated: 0, skipped: 0, failed: 0, failureReasons: [] as string[], failureDetails: [] as { reason: string; dates: string[] }[] };
           }
 
           let skippedCount = 0;
-          const tasks: Array<() => Promise<{ kind: 'created' | 'updated' }>> = [];
+          const tasks: Array<{ day: string; save: () => Promise<{ kind: 'created' | 'updated' }> }> = [];
 
           for (const p of patterns) {
               const ruleStr = buildPatternRuleString(year, month, p.start_time, p.rrule);
@@ -190,7 +190,7 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
                   if (existNormal) {
                       if (!existNormal.is_modified) {
                           // org は冒頭で検証済みのため内部実装を直接呼ぶ（多数回の getUser を回避）
-                          tasks.push(async () => {
+                          tasks.push({ day: baseJstDateStr, save: async () => {
                               await saveGeneratedShiftAtomic(
                                   existNormal.id, payload,
                                   patternSegments,
@@ -198,12 +198,12 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
                                   fallbackStaffIds,
                               );
                               return { kind: 'updated' };
-                          });
+                          } });
                       } else {
                           skippedCount++;
                       }
                   } else {
-                      tasks.push(async () => {
+                      tasks.push({ day: baseJstDateStr, save: async () => {
                           await saveGeneratedShiftAtomic(
                               null, { ...payload, patternId: p.id },
                               patternSegments,
@@ -211,7 +211,7 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
                               fallbackStaffIds,
                           );
                           return { kind: 'created' };
-                      });
+                      } });
                   }
               }
           }
@@ -220,7 +220,7 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
           const results: PromiseSettledResult<{ kind: 'created' | 'updated' }>[] = [];
           const CHUNK_SIZE = 10;
           for (let i = 0; i < tasks.length; i += CHUNK_SIZE) {
-              const chunk = tasks.slice(i, i + CHUNK_SIZE).map((task) => task());
+              const chunk = tasks.slice(i, i + CHUNK_SIZE).map((task) => task.save());
               results.push(...await Promise.allSettled(chunk));
           }
           const failedCount = results.filter(r => r.status === 'rejected').length;
@@ -229,17 +229,19 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
           );
           const createdCount = succeeded.filter((result) => result.value.kind === 'created').length;
           const updatedCount = succeeded.filter((result) => result.value.kind === 'updated').length;
-          const failureReasons = results
-              .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-              .map((result) => {
-                  const serialized = serializeError(result.reason);
-                  logError('Generate Shift DB Error', { organizationId, reason: serialized });
-                  return result.reason instanceof ExpectedActionError
-                      ? result.reason.message
-                      : '処理に失敗しました。時間をおいて再度お試しください。';
-              })
-              .filter((reason, index, all) => all.indexOf(reason) === index)
-              .slice(0, 3);
+          // allSettled keeps task order. Group repeated issues by their JST
+          // service date without sending names, record contents or DB details.
+          const datesByReason = new Map<string, Set<string>>();
+          results.forEach((result, index) => {
+              if (result.status !== 'rejected') return;
+              const expected = result.reason instanceof ExpectedActionError;
+              if (!expected) logError('Generate Shift DB Error', { organizationId, reason: serializeError(result.reason) });
+              const reason: string = expected ? result.reason.message : '処理に失敗しました。時間をおいて再度お試しください。';
+              const days = datesByReason.get(reason) ?? new Set<string>();
+              days.add(tasks[index].day);
+              datesByReason.set(reason, days);
+          });
+          const failureDetails = Array.from(datesByReason, ([reason, days]) => ({ reason, dates: [...days].sort() }));
 
           return {
               success: true,
@@ -247,7 +249,8 @@ export async function generateShiftsForMonth(organizationId: string, yearMonth: 
               updated: updatedCount,
               skipped: skippedCount,
               failed: failedCount,
-              failureReasons,
+              failureReasons: [...datesByReason.keys()].slice(0, 3),
+              failureDetails,
           };
       } catch (error) {
           logError('Generate Shifts Error', { organizationId, error: serializeError(error) });

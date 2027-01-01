@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { dateShift, todayJst } from '../src/features/attendance/work/format';
-import { generateUser, setupNewOrg } from './helpers';
+import { clickMenu, generateUser, setupNewOrg } from './helpers';
 import { addShift, changeEnd, openMine, readShift, select } from './helpers/normal-shift';
-import { inviteWorker } from './helpers/normal-sources';
-import { setupWorkRules } from './helpers/normal-work';
+import { client, inviteWorker } from './helpers/normal-sources';
+import { chooseWorkDay, openWork, setupWorkRules } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -98,6 +98,91 @@ test('上限を超える予定の短縮と取消は保存でき、超過を増�
       await expect(page.getByText(warning, { exact: true })).toHaveCount(0);
       await expect(page.getByText('勤務予定 なし', { exact: true })).toBeVisible();
       await expect(page.getByText('取消済みの予定 09:00〜18:30', { exact: true })).toBeVisible();
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+async function readGeneratedDays(reader: Page, held: string, accepted: string) {
+  await chooseWorkDay(reader, held);
+  await expect(reader.getByText('実績を確認し、勤務がなかった場合は非勤務にしてください。', { exact: true })).toBeVisible();
+  await expect(reader.getByRole('group', { name: '勤務予定', exact: true })).toHaveCount(0);
+  await expect(reader.getByTestId('day-worked')).toHaveCount(0);
+  await chooseWorkDay(reader, accepted);
+  await reader.reload();
+  await chooseWorkDay(reader, accepted);
+  const plans = reader.getByRole('group', { name: '勤務予定', exact: true });
+  await expect(plans.getByText('勤務予定 09:00〜19:00', { exact: true })).toBeVisible();
+  await expect(reader.getByText('予定のみです。実績を確認してください。', { exact: true })).toBeVisible();
+  await expect(reader.getByTestId('day-worked')).toHaveCount(0);
+}
+
+test('ひな形の一括生成で上限を超える日だけを保留し、別日の予定を本人と担当が再読する', async ({ browser, page }) => {
+  test.setTimeout(360_000);
+  expect(process.env.E2E_TEST_ENV).toBe('true');
+  expect(process.env.E2E_LOCAL_PROJECT).toMatch(/^care-record-e2e-[a-f0-9]{10}$/);
+  expect(process.env.EXTERNAL_INTEGRATIONS_ENABLED).toBe('false');
+  if ((page.viewportSize()?.width ?? 0) < 600) await page.setViewportSize({ width: 390, height: 844 });
+  const owner = generateUser();
+  const employee = generateUser();
+  // Generate a full future month, beyond the pattern's first effective date.
+  const month = dateShift(todayJst().slice(0, 7) + '-01', 32).slice(0, 7);
+  const first = month + '-01';
+  const held = dateShift(first, (8 - new Date(first).getUTCDay()) % 7);
+  const accepted = dateShift(held, 7);
+  const context = await browser.newContext({ baseURL: e2eAppOrigin, viewport: page.viewportSize(), timezoneId: 'Asia/Tokyo' });
+  try {
+    const admin = await context.newPage();
+    await test.step('翌月の第1月曜だけ時間外1時間の上限を保存し、毎週月曜10時間のひな形を登録', async () => {
+      await setupNewOrg(admin, owner);
+      await inviteWorker(admin, page, employee);
+      await configureLimit(admin, employee.name, held);
+      await clickMenu(admin, 'シフト管理');
+      await admin.getByRole('tab', { name: '基本パターン(ひな形)' }).click();
+      await admin.getByRole('button', { name: 'ひな形を追加', exact: true }).click();
+      const dialog = admin.getByRole('dialog', { name: '基本パターン（ひな形）の登録' });
+      await select(admin, dialog.getByRole('combobox', { name: /^利用者/ }), client);
+      await dialog.getByLabel(/^開始時間/).fill('09:00');
+      await dialog.getByLabel(/^終了時間/).fill('19:00');
+      await dialog.getByRole('button', { name: '区間を追加', exact: true }).click();
+      await expect(dialog.getByLabel(/^区間開始/)).toHaveValue('09:00');
+      await expect(dialog.getByLabel(/^区間終了/)).toHaveValue('19:00');
+      await dialog.getByRole('button', { name: 'スタッフを追加', exact: true }).click();
+      const staff = dialog.locator('label').filter({ hasText: /^スタッフ$/ }).locator('..').getByRole('combobox');
+      await select(admin, staff, employee.name);
+      await dialog.getByRole('checkbox', { name: '月', exact: true }).check();
+      await dialog.getByRole('button', { name: 'ひな形を登録', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(admin.getByText('新規ひな形を登録しました', { exact: true })).toBeVisible();
+    });
+
+    await test.step('月のプレビューから一括生成し、保留された1日と理由を再確認', async () => {
+      const monthActions = admin.getByRole('region', { name: 'ひな形の月次操作' });
+      await monthActions.getByLabel('対象月', { exact: true }).fill(month);
+      await monthActions.getByRole('button', { name: '展開プレビュー' }).click();
+      const preview = admin.getByRole('dialog', { name: /展開の確認/ });
+      await expect(preview.getByText(/展開予定の総シフト数：\s*[45]\s*件/)).toBeVisible();
+      await preview.getByRole('button', { name: '確定してカレンダーに展開' }).click();
+      const failures = admin.getByRole('alert').filter({ hasText: /一括生成で保存できなかったシフト\s*1件/ });
+      await expect(failures.getByText(denial, { exact: true })).toBeVisible();
+      await expect(failures.getByText(held, { exact: true })).toBeVisible();
+      await admin.getByRole('tab', { name: '基本パターン(ひな形)' }).click();
+      await expect(failures.getByText(held, { exact: true })).toBeVisible();
+      await admin.goto('/app/shifts/manage?shiftTab=fullCalendar&calendarMonth=' + month);
+      const entries = (date: string) => admin.locator('.fc-daygrid-day[data-date="' + date + '"] .shift-calendar-event');
+      await expect(entries(accepted)).toHaveCount(1);
+      await expect(entries(held)).toHaveCount(0);
+    });
+
+    await test.step('担当者と職員本人が保留日と登録日の予定を再読し、実働が生じないことを確認', async () => {
+      await openWork(admin, { name: employee.name, start: held, end: dateShift(accepted, 1), day: held });
+      await readGeneratedDays(admin, held, accepted);
+      await openMine(page, employee.name, held);
+      await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(accepted);
+      await page.getByRole('button', { name: 'この期間を表示' }).click();
+      await expect(page).toHaveURL(url => url.searchParams.get('end') === dateShift(accepted, 1));
+      await readGeneratedDays(page, held, accepted);
     });
   } finally {
     await context.close();
