@@ -3,20 +3,17 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
-    Box, Button, Typography, Paper, Stack,
+    Box, Typography, Stack,
     IconButton, Alert, CircularProgress, Divider,
     Tabs, Tab, List, ListItem, ListItemButton, ListItemText, ListItemIcon,
 } from '@/components/ui/mui';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import SaveIcon from '@mui/icons-material/Save';
-import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
-import DescriptionIcon from '@mui/icons-material/Description';
-import FolderIcon from '@mui/icons-material/Folder';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import PersonIcon from '@mui/icons-material/Person';
 
 import Link from 'next/link';
+import { checkManagementPermission } from '@/utils/permissions';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -25,7 +22,7 @@ import { STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
 import { convertSchemaToReadable, FormItem as HelperFormItem } from '../../../../utils/templateHelper';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { AppButton, AppDialog, PageLayout } from '@/components/ui';
+import { AppButton, AppDialog, PageLayout, PageBody } from '@/components/ui';
 import { useFetchData } from '@/hooks/useFetchData';
 import {
     getClientAssignmentPermissionHints,
@@ -42,10 +39,11 @@ import { assignmentKey, isFormSchema, loadSettings } from './clientSettings';
 
 export default function ClientSettingsPage() {
     const { id: clientId } = useParams<{ id: string }>();
-    const { currentOrg, userId, loading } = useWorkspace();
-    if (loading) return <Box p={4}><CircularProgress /></Box>;
+    const { currentOrg, userId, loading, workspaceSelectionPending } = useWorkspace();
+    if (loading || workspaceSelectionPending) return <Box p={4}><CircularProgress /></Box>;
     if (!currentOrg || !clientId || !userId) return <Alert severity="error">事業所と利用者を確認してください。</Alert>;
-    return <SettingsLoader key={JSON.stringify([userId, currentOrg.id, clientId])} orgId={currentOrg.id} clientId={clientId} />;
+    if (!checkManagementPermission(currentOrg.effectivePermissions, 'clients')) return <Alert severity="warning">利用者設定を表示できません。</Alert>;
+    return <SettingsLoader key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions, clientId])} orgId={currentOrg.id} clientId={clientId} />;
 }
 
 type Scope = { orgId: string; clientId: string };
@@ -333,30 +331,29 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
 
     return (
         <PageLayout>
-            <Box sx={{ p: { xs: 1.5, sm: 2 }, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
-                <Stack direction="row" alignItems="center" spacing={2} mb={2}>
-                    <IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る">
+            <PageBody maxWidth="md">
+                <Stack direction="row" alignItems="center" spacing={1} mb={1}>
+                    <IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る" disabled={!!busy}>
                         <ArrowBackIcon />
                     </IconButton>
                     <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="caption" color="text.secondary">利用者設定</Typography>
-                        <Typography variant="h5" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
+                        <Typography variant="body2" color="text.secondary">利用者設定</Typography>
+                        <Typography component="h1" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
                     </Box>
                 </Stack>
-                <Tabs value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }} variant="scrollable" allowScrollButtonsMobile>
-                    <Tab icon={<DescriptionIcon />} label="記録フォーム" />
-                    <Tab icon={<AssignmentIndIcon />} label="担当スタッフ" />
-                    <Tab icon={<FolderIcon />} label="帳票・連携" />
+                <Tabs aria-label="利用者設定" value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }}
+                    variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+                    <Tab label="記録フォーム" />
+                    <Tab label="担当スタッフ" />
+                    <Tab label="帳票・連携" />
                 </Tabs>
-            </Box>
-
-            <Box inert={!!busy} sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
+                <Box inert={!!busy} sx={{ minWidth: 0 }}>
                 {message && (message.type === 'error' || !changed || message.preview) && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
                 {showSetupWizard && (
                     <Alert
                         severity="info"
                         sx={{ mb: 3 }}
-                        action={<Button color="inherit" size="small" onClick={() => router.replace(`/app/clients/${clientId}`)}>完了</Button>}
+                        action={<AppButton variant="text" size="small" onClick={() => router.replace(`/app/clients/${clientId}`)}>完了</AppButton>}
                     >
                         利用者を追加しました。記録フォーム、担当スタッフ、帳票・連携の順に設定してください。
                     </Alert>
@@ -404,11 +401,14 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                 )}
             </Box>
 
-            <Paper elevation={3} sx={{ p: { xs: 1.5, sm: 2 }, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'center', bgcolor: 'background.paper', flexShrink: 0, zIndex: 10 }}>
-                <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={save} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)} sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 300 }, fontWeight: 'bold', height: 48 }}>
+            </PageBody>
+            <Box sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider', display: 'flex', justifyContent: 'center',
+                bgcolor: 'background.paper', flexShrink: 0 }}>
+                <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)}
+                    sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: '12rem' } }}>
                     {busy === 'save' ? '保存中...' : '設定を保存'}
-                </Button>
-            </Paper>
+                </AppButton>
+            </Box>
 
             <AppDialog open={openCopyDialog} onClose={() => { if (!busy) setOpenCopyDialog(false); }} maxWidth="sm" title="記録項目の設定を読み込む" contentSx={{ p: 0 }} actions={<AppButton variant="text" intent="secondary" disabled={!!busy} onClick={() => setOpenCopyDialog(false)}>キャンセル</AppButton>}>
                     <Tabs 
@@ -437,7 +437,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                                                         <ContentPasteIcon color="primary" />
                                                     </ListItemIcon>
                                                     <ListItemText 
-                                                        primary={<Typography fontWeight="bold">{tmpl.name}</Typography>} 
+                                                        primary={<Typography>{tmpl.name}</Typography>}
                                                         secondary={tmpl.description} 
                                                     />
                                                 </ListItemButton>

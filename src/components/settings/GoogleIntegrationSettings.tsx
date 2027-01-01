@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Box, Chip, CircularProgress, LinearProgress, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, CircularProgress, LinearProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, SectionCard } from '@/components/ui';
 import BuildIcon from '@mui/icons-material/Build';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
@@ -41,13 +41,13 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
             <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'flex-start', sm: 'center' }} gap={2} mb={2}>
                 <CloudQueueIcon color="primary" fontSize="large" />
                 <Box sx={{ minWidth: 0 }}>
-                    <Typography component="h2" variant="h6" fontWeight="bold">Googleドライブ連携</Typography>
+                    <Typography component="h2" variant="h6">Googleドライブ連携</Typography>
                     <Typography variant="body2" color="text.secondary">帳票の保存先フォルダを管理します（GAS経由）</Typography>
                 </Box>
-                <Chip label={googleFolderId ? "連携済み" : "未連携"} size="small" icon={<LinkIcon />} sx={{ ml: { sm: 'auto' }, height: 'auto', minHeight: 24, '& .MuiChip-label': { whiteSpace: 'normal' } }} />
+                <Typography variant="body2" sx={{ ml: { sm: 'auto' } }}>{googleFolderId ? '連携済み' : '未連携'}</Typography>
             </Stack>
 
-            <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider', minWidth: 0, overflowX: 'auto', '& .MuiButton-root': { minWidth: 'max-content' } }}>
+            <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider', minWidth: 0, overflowWrap: 'anywhere', '& .MuiButton-root': { minWidth: 0, whiteSpace: 'normal' } }}>
                 {canManageIntegrations ? (
                     googleFolderId ? (
                         <Stack spacing={2}>
@@ -92,19 +92,16 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
             <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'flex-start', sm: 'center' }} gap={2} mb={2}>
                 <CalendarMonthIcon color="action" fontSize="large" />
                 <Box sx={{ minWidth: 0 }}>
-                    <Typography component="h2" variant="h6" fontWeight="bold">Googleカレンダー連携</Typography>
+                    <Typography component="h2" variant="h6">Googleカレンダー連携</Typography>
                     <Typography variant="body2" color="text.secondary">事業所ごとの専用カレンダーを自動作成し、シフトを同期します（OAuth直接連携）</Typography>
                 </Box>
-                <Chip
-                    label={googleCalendarId ? GOOGLE_CONNECTION_LABELS[googleConnectionState] : '未連携'}
-                    color={googleCalendarId && googleConnectionState !== 'healthy' ? 'warning' : 'default'}
-                    size="small"
-                    icon={<LinkIcon />}
-                    sx={{ ml: { sm: 'auto' }, height: 'auto', minHeight: 24, '& .MuiChip-label': { whiteSpace: 'normal' } }}
-                />
+                <Typography variant="body2" color={googleCalendarId && googleConnectionState !== 'healthy' ? 'warning.main' : 'text.secondary'}
+                    sx={{ ml: { sm: 'auto' } }}>
+                    {googleCalendarId ? GOOGLE_CONNECTION_LABELS[googleConnectionState] : '未連携'}
+                </Typography>
             </Stack>
 
-            <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider', minWidth: 0, overflowX: 'auto', '& .MuiButton-root': { minWidth: 'max-content' } }}>
+            <Box sx={{ pt: 2, borderTop: 1, borderColor: 'divider', minWidth: 0, overflowWrap: 'anywhere', '& .MuiButton-root': { minWidth: 0, whiteSpace: 'normal' } }}>
                 {canManageIntegrations ? (
                     googleCalendarId ? (
                         <Stack spacing={2}>

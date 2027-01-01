@@ -3,7 +3,7 @@ import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Box, Stack, CircularProgress, Alert, Chip,
+  Box, Stack, CircularProgress, Alert,
   Table, TableBody, TableCell, TableHead, TableRow,
 } from '@/components/ui/mui';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
@@ -144,10 +144,10 @@ export default function StaffRoleSettings({
                 <TableRow key={row.id}>
                   <TableCell sx={{ minWidth: 140 }}>{row.name}</TableCell>
                   <TableCell>
-                    {row.is_unpaid && <Chip size="small" label="無給" color="warning" variant="outlined" />}
+                    {row.is_unpaid && <Box component="span" sx={{ whiteSpace: 'nowrap' }}>無給</Box>}
                   </TableCell>
                   <TableCell>
-                    <SwitchField checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
+                    <SwitchField slotProps={{ input: { 'aria-label': row.name + 'を有効にする' } }} checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={1}>
@@ -169,14 +169,14 @@ export default function StaffRoleSettings({
           rows.map((row) => (
             <Box
               key={row.id}
-              sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}
+              sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}
             >
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
                 <Stack direction="row" spacing={1} alignItems="center">
-                  <Box sx={{ fontWeight: 'bold' }}>{row.name}</Box>
-                  {row.is_unpaid && <Chip size="small" label="無給" color="warning" variant="outlined" />}
+                  <Box sx={{ overflowWrap: 'anywhere' }}>{row.name}</Box>
+                  {row.is_unpaid && <Box component="span" sx={{ whiteSpace: 'nowrap' }}>無給</Box>}
                 </Stack>
-                <SwitchField checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
+                <SwitchField slotProps={{ input: { 'aria-label': row.name + 'を有効にする' } }} checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
               </Stack>
               <Stack direction="row" spacing={1} mt={1}>
                 <AppButton size="small" variant="outlined" intent="secondary" onClick={() => handleEditOpen(row)} sx={{ flex: 1 }}>編集</AppButton>

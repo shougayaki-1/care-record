@@ -17,8 +17,6 @@ import { DynamicFormField, type DynamicFormValue } from '@/components/ui/Dynamic
 import {
   Box,
   Button,
-  Card,
-  CardContent,
   Collapse,
   Divider,
   FormControlLabel,
@@ -72,7 +70,7 @@ export function FormBuilderTab({
     <Box>
       <Stack spacing={2} mb={3}>
         <Box>
-          <Typography component="h2" variant="h6" fontWeight="bold">設問</Typography>
+          <Typography component="h2" variant="h6">設問</Typography>
           <Typography variant="body2" color="text.secondary">
             設問を開いて内容を編集できます。追加した設問はすぐ下に表示されます。
           </Typography>
@@ -84,8 +82,8 @@ export function FormBuilderTab({
       <Stack spacing={0} pb={2}>
         {formItems.map((item, index) => (
           <Box key={item.id}>
-          <Card sx={{ overflow: 'visible', borderLeft: item.type === 'section' ? '6px solid' : 'none', borderLeftColor: 'primary.main', bgcolor: item.type === 'section' ? 'background.tint' : 'background.paper' }}>
-            <CardContent sx={{ p: '0 !important' }}>
+          <Box sx={{ overflow: 'visible', borderBottom: 1, borderColor: 'divider',
+            bgcolor: item.type === 'section' ? 'background.tint' : 'background.paper' }}>
               <Button
                 onClick={() => setExpandedId(expandedId === item.id ? null : item.id)}
                 aria-expanded={expandedId === item.id}
@@ -94,7 +92,7 @@ export function FormBuilderTab({
               >
                 <Box component="span" sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, alignItems: 'flex-start' }}>
                   <Typography component="span" variant="caption" color="text.secondary">{index + 1}番目の設問 · {typeLabel(item.type)}</Typography>
-                  <Typography component="span" variant="subtitle1" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{item.label || '新しい設問'}</Typography>
+                  <Typography component="span" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{item.label || '新しい設問'}</Typography>
                 </Box>
               </Button>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: { xs: 2, sm: 2.5 }, py: 0.75, borderTop: '1px solid', borderColor: 'divider' }}>
@@ -142,7 +140,7 @@ export function FormBuilderTab({
                       </Stack>
                     </Box>
                   )}
-                  {formItems.length > 1 && <TextField select size="small" label="移動先" value="" onChange={(event) => onMoveFieldTo(index, Number(event.target.value))} sx={{ mt: 2, minWidth: 220 }}>
+                  {formItems.length > 1 && <TextField select size="small" label="移動先" value="" onChange={(event) => onMoveFieldTo(index, Number(event.target.value))} sx={{ mt: 2, minWidth: 'min(100%, 14rem)', maxWidth: '100%' }}>
                     <MenuItem value="" disabled>選択してください</MenuItem>
                     {formItems.map((target, targetIndex) => targetIndex !== index && <MenuItem key={target.id} value={targetIndex}>{targetIndex + 1}番目</MenuItem>)}
                   </TextField>}
@@ -157,8 +155,7 @@ export function FormBuilderTab({
                 </Box>
               </Stack>
               </Collapse>
-            </CardContent>
-          </Card>
+          </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.5, px: 1 }}>
             <Box sx={{ flex: 1, borderTop: '1px dashed', borderColor: 'divider' }} />
             <Button size="small" variant="outlined" startIcon={<AddCircleIcon />} onClick={() => addAt(index + 1)} sx={{ flexShrink: 0 }}>下に設問を追加</Button>
