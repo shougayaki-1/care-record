@@ -66,6 +66,17 @@ function monthOf(date: Date) {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
+const shiftStart = z.union([z.iso.date(), z.iso.datetime({ offset: true, local: true })]);
+
+function linkedStartTime(params: Pick<URLSearchParams, 'getAll'>) {
+    const values = params.getAll('start');
+    if (values.length !== 1 || !shiftStart.safeParse(values[0]).success) return;
+    // Date-only links identify a calendar day. A timestamp identifies an instant in the calendar's local zone.
+    const value = values[0];
+    const date = new Date(value.length === 10 ? value + 'T00:00' : value);
+    if (date.getFullYear() >= 1000 && date.getFullYear() <= 9999) return date.getTime();
+}
+
 function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspace> }) {
     const { currentOrg, userId } = workspace;
     const { showToast } = useToast();
@@ -78,7 +89,14 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     const calendarInitializedRef = useRef(false);
     const [isPending, startTransition] = useTransition();
 
-    const [restoredCalendarMonth] = useState(() => searchParams.has('shiftId') ? undefined : shiftMonth(searchParams, 'calendarMonth'));
+    const shiftIds = searchParams.getAll('shiftId');
+    const shiftIdParam = shiftIds.length === 1 ? shiftIds[0] : null;
+    const startTime = shiftIdParam ? linkedStartTime(searchParams) : undefined;
+    // Seed both the first read and initialDate before the lazy calendar exposes its ref.
+    const [restoredCalendarMonth] = useState(() => {
+        if (!searchParams.has('shiftId')) return shiftMonth(searchParams, 'calendarMonth');
+        return startTime === undefined ? undefined : monthOf(new Date(startTime));
+    });
     const [calendarMonth, setCalendarMonth] = useState(restoredCalendarMonth);
     const [requestedTab, setActiveTab] = useState<TabId>(() =>
         searchParams.has('shiftId') ? 'fullCalendar' : shiftTab(searchParams) ?? 'fullCalendar');
@@ -132,21 +150,15 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     useEffect(() => { calendarRef.current?.getApi().updateSize?.(); }, [detail?.id]);
 
     useEffect(() => {
-        const shiftIdParam = searchParams.get('shiftId');
-        const startParam = searchParams.get('start');
         if (!shiftIdParam || handledShiftParamRef.current === shiftIdParam) return;
         if (activeTab !== 'fullCalendar') {
             queueMicrotask(() => setActiveTab('fullCalendar'));
             return;
         }
-        if (initialLoading) return;
-        if (startParam && calendarRef.current) {
-            calendarRef.current.getApi().gotoDate(new Date(startParam));
-        }
-    }, [activeTab, initialLoading, searchParams]);
+        if (!initialLoading && startTime !== undefined) calendarRef.current?.getApi().gotoDate(new Date(startTime));
+    }, [activeTab, initialLoading, shiftIdParam, startTime]);
 
     useEffect(() => {
-        const shiftIdParam = searchParams.get('shiftId');
         if (!shiftIdParam || handledShiftParamRef.current === shiftIdParam) return;
         const targetShift = rawShifts.find((shift) => shift.id === shiftIdParam);
         if (!targetShift) return;
@@ -155,7 +167,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
             setShiftModalOpen(true);
             handledShiftParamRef.current = shiftIdParam;
         });
-    }, [rawShifts, searchParams]);
+    }, [rawShifts, shiftIdParam]);
 
     const {
         syncProgress, setSyncProgress,
@@ -191,7 +203,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
         setDetailId('');
         if (!calendarInitializedRef.current) {
             calendarInitializedRef.current = true;
-            // The lazy calendar can mount after the first fetch used today's range.
+            // The rendered grid can include days beyond the initially requested month.
             if (!restoredCalendarMonth) return;
         }
         const range: ShiftDateRange = { start: info.start, end: info.end };
