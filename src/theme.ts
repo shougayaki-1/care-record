@@ -137,6 +137,7 @@ const theme = createTheme({
     MuiInputLabel: {
       styleOverrides: { outlined: {
         '&.MuiInputLabel-shrink': { transform: 'translate(14px, -0.55em) scale(0.75)' },
+        '&.MuiInputLabel-shrink.Mui-focused': { backgroundColor: surface.paper },
       } },
     },
     MuiSelect: {

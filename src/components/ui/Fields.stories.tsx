@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import { Stack } from '@mui/material';
 import { useState } from 'react';
+import { designTokens } from '@/theme';
 import { AppTextField, DateTimeField, NumberField, SelectField } from './Fields';
 
 const FieldShowcase = () => {
@@ -31,6 +32,12 @@ export const AllStates: StoryObj<typeof meta> = {
     await userEvent.selectOptions(field,'manager');
     await expect(field).toHaveValue('manager');
     await expect(canvas.getByRole('combobox',{name:/^権限/})).toHaveTextContent('管理者');
+
+    const name = canvas.getByRole<HTMLInputElement>('textbox', { name: /^氏名/ });
+    await userEvent.click(name);
+    await expect(name).toHaveFocus();
+    await expect(name.closest('.MuiOutlinedInput-root')).toHaveStyle({ outlineWidth: '3px' });
+    await expect(name.labels?.[0]).toHaveStyle({ backgroundColor: designTokens.surface.paper });
   },
 };
 
