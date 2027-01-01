@@ -183,6 +183,22 @@ select pg_temp.actor(2);
 select ok(private.attendance_former(pg_temp.org(),pg_temp.staff(2),pg_temp.who(2)),
   'editing an exclusion after unlink keeps the verified former recipient');
 rollback to archived;
+savepoint reassigned;
+select pg_temp.actor(1);
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.quit_v')::bigint,0,
+  pg_temp.today()-88,null,null,false,false,false,true);
+update public.staffs set user_id=pg_temp.who(4) where id=pg_temp.staff(2);
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.quit_v')::bigint,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(2)),
+  pg_temp.today()-100,pg_temp.today()-89,current_setting('test.group_id')::uuid,false,false,true,false);
+select is((select recipient_id from private.attendance_employments(pg_temp.org(),pg_temp.staff(2))
+  where ends_before=pg_temp.today()-89),pg_temp.who(2),'confirmation on a group edit cannot replace the past payee');
+select is(private.attendance_payee(pg_temp.org(),pg_temp.staff(2),pg_temp.today()-100,pg_temp.today()-89),null,
+ 'new account never receives a former employment');
+select is((select x->>'formerBinding' from jsonb_array_elements(public.read_attendance_settings(pg_temp.org())->'staff') s
+  cross join lateral jsonb_array_elements(s->'periods') x where s->>'id'=pg_temp.staff(2)::text
+  and x->>'endsBefore'=(pg_temp.today()-89)::text),'true','past binding is not an editable confirmation');
+rollback to reassigned;
 select pg_temp.actor(1);
 select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.quit_v')::bigint,0,pg_temp.today()-100,
   pg_temp.today()-90,null,false,false,false,false);
