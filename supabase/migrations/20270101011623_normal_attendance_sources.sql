@@ -1,7 +1,6 @@
 -- #288 / #290 / #291 / #292. Normal work evidence and period seals.
 -- Existing visits, office work and immutable historical seals remain in place.
 -- Only authorized RPCs may classify a pending original or append a decision.
-set local lock_timeout = '5s';
 
 -- The existing insert policy checks creator and staff scope. A create-only
 -- caller is never an approver, including when using the Data API directly.
@@ -26,6 +25,32 @@ create table private.attendance_internal_reviews (
 );
 create index attendance_internal_review_subject on private.attendance_internal_reviews
  (organization_id,record_id,recorded_at desc);
+
+-- An optional verified billing attestation belongs to one report, not each
+-- staff assignment. Reuse #290's claim comparison without fabricating a grant.
+create table private.attendance_work_claims (
+ id uuid primary key default gen_random_uuid(),
+ organization_id uuid not null references public.organizations,
+ staff_id uuid not null references public.staffs,
+ work_date date not null,
+ report_id uuid not null references public.reports,
+ provision_revision uuid not null references public.record_versions,
+ approval_revision uuid not null references public.record_versions,
+ previous_id uuid unique references private.attendance_work_claims,
+ actor_id uuid not null,
+ request_id uuid not null,
+ request_pin text not null,
+ recorded_at timestamptz not null default clock_timestamp(),
+ billed_seconds int not null check(billed_seconds between 0 and 86400),
+ burden_id uuid unique,
+ burden_seconds int not null check(burden_seconds between 0 and 86400),
+ reason text check(reason=btrim(reason) and length(reason) between 1 and 240 and reason!~'[[:cntrl:]]'),
+ check((burden_seconds>0)=(burden_id is not null) and (burden_seconds>0)=(reason is not null)),
+ unique(organization_id,actor_id,request_id)
+);
+create unique index attendance_work_claim_root on private.attendance_work_claims(organization_id,report_id)
+ where previous_id is null;
+create index attendance_work_claim_subject on private.attendance_work_claims(organization_id,report_id,recorded_at desc);
 
 -- Normal work rules take effect on a specific JST day. There is no automatic
 -- choice of week start, legal holiday, special weekly threshold or start date.
@@ -149,7 +174,7 @@ create index attendance_period_head on private.attendance_period_closes
 do $$
 declare rel text;
 begin
- foreach rel in array array['attendance_internal_reviews','attendance_work_rules','attendance_work_holidays',
+ foreach rel in array array['attendance_internal_reviews','attendance_work_claims','attendance_work_rules','attendance_work_holidays',
    'attendance_work_leave_grants','attendance_work_events','attendance_period_closes'] loop
    execute format('alter table private.%I enable row level security',rel);
    execute format('alter table private.%I force row level security',rel);
@@ -236,12 +261,45 @@ returns int4multirange language sql stable security invoker set search_path='' a
 $$;
 
 
+create function private.attendance_claim_state(p_org uuid,p_report uuid)
+returns jsonb language plpgsql stable security invoker set search_path='' as $$
+declare v jsonb; c private.attendance_v2_visit_claims; current_claim private.attendance_work_claims;
+begin
+ select * into current_claim from private.attendance_work_claims h
+   where (h.organization_id,h.report_id)=(p_org,p_report)
+    and not exists(select from private.attendance_work_claims n where n.previous_id=h.id);
+ if not found then c:=private.attendance_v2_visit_claim_head(p_org,p_report);
+ else c:=jsonb_populate_record(null::private.attendance_v2_visit_claims,to_jsonb(current_claim)); end if;
+ if c.id is null then return jsonb_build_object('state','unlinked'); end if;
+ select jsonb_build_object('reportId',r.id,'sourceRevisionId',r.current_revision_id,
+    'startSecond',0,'endSecond',extract(epoch from r.end_at-r.start_at)::integer)
+ into v from public.reports r join public.clients x on x.id=r.client_id
+ where r.id=p_report and x.organization_id=p_org and r.deleted_at is null
+   and r.status='approved' and r.end_at>r.start_at and r.end_at-r.start_at<=interval '1 day';
+ return jsonb_build_object('state',case when v is null then 'stale' else private.attendance_v2_visit_claim_state(c,v) end,
+    'id',c.id,'billed',c.billed_seconds,'burden',c.burden_seconds,'reason',c.reason);
+end $$;
+
+create function private.attendance_can_claim(p_org uuid,p_staff uuid,p_report uuid)
+returns boolean language plpgsql volatile security invoker set search_path='' as $$
+begin
+ return p_staff is not null and private.attendance_can(p_org,p_staff,'attendance')
+    and private.has_management_permission(p_org,auth.uid(),'reports') and exists(
+      select from public.reports r join public.clients q on q.id=r.client_id
+      where r.id=p_report and q.organization_id=p_org and r.deleted_at is null and r.status='approved'
+        and private.can_record_action_for_client(p_org,q.id,'view')
+        and private.can_record_action_for_client(p_org,q.id,'approve')
+        and exists(select from public.report_actual_staffs s where s.report_id=r.id and s.staff_id=p_staff)
+        and not exists(select from public.report_actual_staffs s where s.report_id=r.id
+            and private.attendance_can(p_org,s.staff_id,'attendance') is not true));
+end $$;
+
 -- The versioned report payload captures the actual providers. An approval
 -- can be a later (flat) status revision. Require both proofs, never helper_id,
 -- a display name, a shift assignment or a chargeable/billed duration.
 create function private.attendance_source_rows(p_org uuid,p_staff uuid,p_day date)
 returns table(kind text,source_id uuid,client_id uuid,version_pin text,state text,
-  starts integer,ends integer,origin date,continued boolean,finish boolean,breaks int4multirange)
+  starts integer,ends integer,origin date,continued boolean,finish boolean,breaks int4multirange,claim_id uuid,claim_state text)
 language sql stable security invoker set search_path='' set timezone='UTC' as $$
  with bounds as (
   select p_day::timestamp at time zone 'Asia/Tokyo' lo,(p_day+1)::timestamp at time zone 'Asia/Tokyo' hi
@@ -268,7 +326,8 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
          and x->>'staff_role_id' is not distinct from r.staff_role_id::text)
     and latest.approval->>'status'='approved'
     and latest.approval->>'approved_by'=r.approved_by::text
-    and (latest.approval->>'approved_at')::timestamptz=r.approved_at) valid,'{}'::tstzmultirange rests
+    and (latest.approval->>'approved_at')::timestamptz=r.approved_at) valid,'{}'::tstzmultirange rests,
+   private.attendance_claim_state(p_org,r.id) claim
   from active r
   left join public.record_versions v on (v.id,v.organization_id,v.resource_id,v.resource_type,v.version_number)
     =(r.current_revision_id,p_org,r.id,'report',r.current_version)
@@ -283,7 +342,7 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
     private.attendance_v2_month_close_hash(jsonb_build_array(to_jsonb(i),review.review_id,review.breaks::text)),
     i.work_hours=round((extract(epoch from i.end_at-i.start_at)-
       coalesce((select sum(extract(epoch from upper(rr)-lower(rr))) from unnest(review.breaks) rr),0))/3600,2),
-    coalesce(review.breaks,'{}'::tstzmultirange)
+    coalesce(review.breaks,'{}'::tstzmultirange),null::jsonb
   from public.internal_work_records i cross join bounds b
   left join lateral (
     select h.review_id,h.breaks from private.attendance_internal_reviews h
@@ -306,7 +365,8 @@ language sql stable security invoker set search_path='' set timezone='UTC' as $$
    c.start_at<b.lo,c.end_at>b.hi,
    coalesce((select range_agg(int4range(extract(epoch from greatest(lower(r),b.lo)-b.lo)::int,
      extract(epoch from least(upper(r),b.hi)-b.lo)::int,'[)')) from unnest(c.rests) r
-       where lower(r)<b.hi and upper(r)>b.lo),'{}'::int4multirange)
+       where lower(r)<b.hi and upper(r)>b.lo),'{}'::int4multirange),
+   (c.claim->>'id')::uuid,c.claim->>'state'
  from checked c cross join bounds b
 $$;
 
@@ -326,7 +386,7 @@ declare
  visits int4multirange:='{}'::int4multirange; office_work int4multirange:='{}'::int4multirange; additions int4multirange:='{}'::int4multirange;
  deductions int4multirange:='{}'::int4multirange; absence int4multirange:='{}'::int4multirange; worked int4multirange;
  origins jsonb; versions jsonb; source_pin text; adjustment_pin text; issue text;
- waiting boolean; disputed boolean; nonwork boolean; off_day boolean; leave_conflict boolean;
+ waiting boolean; disputed boolean; claim_problem boolean; nonwork boolean; off_day boolean; leave_conflict boolean;
  prior_leave jsonb; leave_seconds integer; elapsed integer; count_visits integer; result jsonb;
  carried int4multirange; next_duty int4multirange; schedule_pin text;
 begin
@@ -343,9 +403,12 @@ begin
     coalesce(range_agg(r) filter(where kind='internal'),'{}'::int4multirange),
     coalesce(range_agg(r) filter(where continued),'{}'::int4multirange),
     coalesce(range_agg(r) filter(where finish),'{}'::int4multirange),
-    bool_or(state='pending'),bool_or(state='conflict')
- into origins,visits,office_work,carried,next_duty,waiting,disputed from src s;
- source_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,origins));
+    bool_or(state='pending'),bool_or(state='conflict'),
+    bool_or(state='approved' and claim_state in ('pending','conflict','stale'))
+ into origins,visits,office_work,carried,next_duty,waiting,disputed,claim_problem from src s;
+ source_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,
+   (select jsonb_agg(v-'claim_id'-'claim_state' order by v->>'kind',v->>'source_id')
+    from jsonb_array_elements(origins) v where v->>'state'='approved')));
  schedule_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,plans::text));
  with live as materialized (select * from private.attendance_live_events(p_org,p_staff,p_day))
  select coalesce(jsonb_agg(e.event_id order by e.revision),'[]'::jsonb),
@@ -383,6 +446,7 @@ begin
  end if;
  issue:=coalesce(issue,case
    when disputed then 'source_conflict'
+   when claim_problem then 'claim_conflict'
    when waiting then 'pending'
    when leave_conflict or absence && worked or (elapsed>0 and off_day) then 'leave_conflict'
    when nonwork and elapsed>0 then 'nonwork_conflict'
@@ -1066,6 +1130,9 @@ begin
       'start',item->'starts','end',item->'ends','origin',item->'origin','continued',item->'continued',
       'continues',item->'finish','revision',left(item->>'version_pin',10),
       'breaks',private.attendance_duration((item->>'breaks')::int4multirange),
+      'claim',case when can_open and not p_employee and item->>'kind'='visit' and item->>'state'='approved'
+        and private.attendance_can_claim(p_org,p_staff,(item->>'source_id')::uuid)
+          then private.attendance_claim_state(p_org,(item->>'source_id')::uuid) end,
       'recordId',case when can_open then item->'source_id' end,'clientId',case when can_open then item->'client_id' end));
  end loop;
  select coalesce(jsonb_agg(jsonb_build_object('id',e.event_id,'previous',e.prior_id,'kind',e.kind,'state',e.state,
@@ -1177,6 +1244,8 @@ revoke all on function
  private.attendance_duration(int4multirange),
  private.attendance_rule_at(uuid,date),
  private.attendance_planned(uuid,uuid,date),
+ private.attendance_claim_state(uuid,uuid),
+ private.attendance_can_claim(uuid,uuid,uuid),
  private.attendance_source_rows(uuid,uuid,date),
  private.attendance_live_events(uuid,uuid,date),
  private.attendance_day(uuid,uuid,date),
@@ -1227,6 +1296,9 @@ begin
      where (h.organization_id,h.actor_id)=(p_org,auth.uid()) and h.request_id=any(p_requests)
        and (private.attendance_can(p_org,h.staff_id,'internal_approve')
           or private.attendance_internal_author(p_org,h.staff_id,(h.original->>'recorded_by')::uuid))
+   union all select v.request_id,v.id from private.attendance_work_claims v
+     where (v.organization_id,v.actor_id)=(p_org,auth.uid()) and v.request_id=any(p_requests)
+       and private.attendance_can_claim(p_org,v.staff_id,v.report_id)
    union all select c.request_id,c.close_id from private.attendance_period_closes c
      where (c.organization_id,c.actor_id)=(p_org,auth.uid()) and c.request_id=any(p_requests)
        and private.attendance_can(p_org,c.staff_id,'attendance')
@@ -1242,3 +1314,53 @@ begin
 end $$;
 revoke all on function public.read_attendance_work_receipts(uuid,uuid[]) from public,anon,authenticated,service_role,mcp_import;
 grant execute on function public.read_attendance_work_receipts(uuid,uuid[]) to authenticated;
+
+create function public.record_attendance_visit_claim(p_org uuid,p_staff uuid,p_day date,p_report uuid,
+ p_request uuid,p_pin text,p_billed integer,p_burden integer,p_reason text)
+returns jsonb language plpgsql volatile security definer set search_path='' as $$
+declare
+ existing private.attendance_work_claims; report public.reports; previous uuid; revision uuid;
+ note text:=nullif(btrim(p_reason),''); grantor uuid:=auth.uid(); result_id uuid; provider uuid;
+ request_hash text:=private.attendance_v2_month_close_hash(jsonb_build_array(p_staff,p_day,p_report,p_pin,p_billed,p_burden,note));
+begin
+ perform private.attendance_actor(p_org);
+ if private.attendance_can_claim(p_org,p_staff,p_report) is not true then
+   raise exception 'work_denied' using errcode='42501'; end if;
+ if not coalesce(p_billed between 0 and 86400 and p_burden between 0 and 86400 and (p_burden>0)=(note is not null)
+     and isfinite(p_day) and p_request is not null,false) then
+    raise exception 'invalid_claim' using errcode='22023'; end if;
+ -- A claim belongs to all providers of one report. Do not lock, modify or
+ -- duplicate its clinical content. Each provider's close uses the same key.
+ for provider in select a.staff_id from public.report_actual_staffs a where a.report_id=p_report order by a.staff_id loop
+    perform private.attendance_lock_period(p_org,provider);
+ end loop;
+ if private.attendance_can_claim(p_org,p_staff,p_report) is not true then
+   raise exception 'work_denied' using errcode='42501'; end if;
+ select * into existing from private.attendance_work_claims
+    where (organization_id,actor_id,request_id)=(p_org,grantor,p_request);
+ if found then
+   if existing.request_pin<>request_hash then raise exception 'request_changed' using errcode='CR409'; end if;
+   return jsonb_build_object('status','already','id',existing.id);
+ end if;
+ if not private.attendance_enabled(p_org) then return '{"status":"held","reason":"stopped"}'::jsonb; end if;
+ if (private.attendance_day(p_org,p_staff,p_day))->>'pin' is distinct from p_pin then
+   return '{"status":"stale"}'::jsonb; end if;
+ select * into report from public.reports r where r.id=p_report and r.deleted_at is null and r.status='approved'
+   and exists(select from private.attendance_source_rows(p_org,p_staff,p_day) x
+      where x.source_id=p_report and x.kind='visit' and x.state='approved');
+ if not found then return '{"status":"stale"}'::jsonb; end if;
+ select id into previous from private.attendance_work_claims c where c.organization_id=p_org and c.report_id=p_report
+    and not exists(select from private.attendance_work_claims n where n.previous_id=c.id);
+ select v.id into strict revision from public.record_versions v
+   where (v.organization_id,v.resource_id,v.resource_type)=(p_org,p_report,'report') order by v.version_number desc limit 1;
+ insert into private.attendance_work_claims(organization_id,staff_id,work_date,report_id,provision_revision,approval_revision,
+   previous_id,actor_id,request_id,request_pin,billed_seconds,burden_id,burden_seconds,reason)
+ values(p_org,p_staff,p_day,p_report,report.current_revision_id,revision,previous,grantor,p_request,request_hash,
+   p_billed,case when p_burden>0 then gen_random_uuid() end,p_burden,note) returning id into result_id;
+ perform private.attendance_work_audit(p_org,'attendance.claim.confirm','attendance_work_claim',result_id,p_request);
+ return jsonb_build_object('status','applied','id',result_id);
+end $$;
+revoke all on function public.record_attendance_visit_claim(uuid,uuid,date,uuid,uuid,text,integer,integer,text)
+ from public,anon,authenticated,service_role,mcp_import;
+grant execute on function public.record_attendance_visit_claim(uuid,uuid,date,uuid,uuid,text,integer,integer,text)
+ to authenticated;

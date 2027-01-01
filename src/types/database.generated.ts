@@ -4959,6 +4959,20 @@ export type Database = {
         }
         Returns: Json
       }
+      record_attendance_visit_claim: {
+        Args: {
+          p_billed: number
+          p_burden: number
+          p_day: string
+          p_org: string
+          p_pin: string
+          p_reason: string
+          p_report: string
+          p_request: string
+          p_staff: string
+        }
+        Returns: Json
+      }
       refresh_shift_staffs: { Args: { p_shift_id: string }; Returns: undefined }
       refresh_shift_title: { Args: { p_shift_id: string }; Returns: undefined }
       register_attendance_v2_identity_onboarding: {

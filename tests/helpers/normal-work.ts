@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { clickMenu } from '../helpers';
 import { dateShift, duration } from '../../src/features/attendance/work/format';
 
 /** All dates are JST. end is the first day outside this employee's period. */
@@ -6,7 +7,7 @@ export type WorkCase = {name: string; start: string; end: string; day: string};
 
 async function enter(page: Page, link: '勤怠管理'|'勤怠・給与設定') {
   if (!new URL(page.url()).pathname.startsWith('/app/attendance-v2')) {
-    await page.getByRole('link',{name:'勤怠・給与',exact:true}).click();
+    await clickMenu(page,'勤怠・給与');
   }
   await page.getByRole('link',{name:link,exact:true}).click();
 }
@@ -35,7 +36,7 @@ export async function openWork(page: Page, c: WorkCase) {
   await expect(page).toHaveURL(url => url.searchParams.get('start')===c.start && url.searchParams.get('end')===c.end);
   await page.getByLabel('職員名',{exact:true}).fill(c.name);
   await page.getByRole('button',{name:'絞り込む',exact:true}).click();
-  await expect(page).toHaveURL(url => url.searchParams.get('filter')===c.name);
+  await expect(page).toHaveURL(url => !url.searchParams.has('filter'));
   await page.getByRole('button',{name:c.name,exact:true}).click();
   await expect(page.getByRole('heading',{name:c.name,exact:true})).toBeVisible();
   await page.getByRole('button',{name:new RegExp('^勤務日 '+c.day+' ')}).click();

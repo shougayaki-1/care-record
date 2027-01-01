@@ -6,6 +6,7 @@ import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField, Switc
 import type { EventCommand, WorkDay, WorkEvent, WorkStaff } from '@/features/attendance/work/contract';
 import { clock, clockSeconds, dateShift, dayLabel, duration, monthOf, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
 import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
+import { ClaimReview } from './ClaimReview';
 import { buildRecordPath } from '@/utils/recordNavigation';
 
 type Submit = (command: EventCommand) => Promise<boolean>;
@@ -23,7 +24,7 @@ function listIntervals(rows: [number,number][]) {
   return rows.map(([a,b]) => clock(a)+'〜'+clock(b)).join('、');
 }
 
-function Sources({day}:{day:WorkDay}) {
+function Sources({day,staff,operations,enabled}:{day:WorkDay;staff:WorkStaff;operations:WorkOperations;enabled:boolean}) {
   return <Stack spacing={1.5}>
     <Typography variant="subtitle1" fontWeight="bold">原本と実績</Typography>
     {day.plans.length>0 && <Typography variant="body2">勤務予定　{listIntervals(day.plans)}</Typography>}
@@ -35,7 +36,8 @@ function Sources({day}:{day:WorkDay}) {
       const path = s.recordId ? s.clientId
         ? buildRecordPath(s.clientId,{reportId:s.recordId})
         : '/app/internal-work?month='+monthOf(day.workDate)+'#internal-'+s.recordId : null;
-      return <Stack key={s.revision+i} direction={row} spacing={1} sx={{alignItems:{sm:'center'}}}>
+      return <Stack key={s.revision+i}>
+        <Stack direction={row} spacing={1} sx={{alignItems:{sm:'center'}}}>
         <Stack flex={1}>
           <Typography variant="body2">{s.kind==='visit'?'提供記録':'内勤'}　{clock(s.start)}〜{clock(s.end)}　{sourceStates[s.state]}</Typography>
           <Typography variant="caption" color="text.secondary">根拠版 {s.revision}
@@ -44,6 +46,8 @@ function Sources({day}:{day:WorkDay}) {
           </Typography>
         </Stack>
         {path && <AppButton href={path} variant="text">原本を開く</AppButton>}
+        </Stack>
+        {s.claim && <ClaimReview source={s} day={day} staff={staff} operations={operations} enabled={enabled}/>}
       </Stack>;
     })}
     {!day.sources.length && <Typography variant="body2" color="text.secondary">提供・内勤の記録はありません。</Typography>}
@@ -202,7 +206,7 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
             {clockOut?'退勤を打刻':'出勤を打刻'}
           </AppButton>}
       </Stack>
-      {day.pin && <Sources day={day}/>}
+      {day.pin && <Sources day={day} staff={staff} operations={operations} enabled={enabled}/>}
       {day.history.length>0 && <Stack spacing={1.5}>
         <Typography variant="subtitle1" fontWeight="bold">申請・打刻・訂正履歴</Typography>
         {day.history.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled}/>)}

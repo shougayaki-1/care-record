@@ -64,6 +64,11 @@ async function write(client: Client, org: string, item: WorkMutation) {
       return client.rpc('record_attendance_event', {
         ...tx, p_staff: item.staff, p_day: item.date, p_as_employee: item.employee, p_command: asJson(item.command),
       });
+    case 'claim':
+      return client.rpc('record_attendance_visit_claim', {
+        ...tx, p_staff:item.staff, p_day:item.date, p_report:item.report, p_billed:item.billed, p_burden:item.burden,
+        p_reason:item.reason,
+      });
     case 'settings':
       return client.rpc('set_attendance_work_settings', {...tx, p_command: asJson(item.command)});
     case 'close':

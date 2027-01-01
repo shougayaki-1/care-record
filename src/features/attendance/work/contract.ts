@@ -67,6 +67,9 @@ export const workMutation = z.discriminatedUnion('operation', [
   z.strictObject({ ...transaction, operation: z.literal('event'), staff: id, date: day,
     employee: z.boolean(), command: eventCommand }),
   z.strictObject({ ...transaction, operation: z.literal('internal'), staff: id, record: id, command: reviewCommand }),
+  z.strictObject({ ...transaction, operation: z.literal('claim'), staff:id, date:day, report:id,
+    billed:count.max(86400), burden:count.max(86400), reason:z.string().trim().max(240),
+  }).refine(v=>(v.burden>0)===Boolean(v.reason)),
   z.strictObject({ ...transaction, operation: z.literal('settings'), command: settingsCommand }),
   z.strictObject({ ...transaction, operation: z.literal('close'), staff: id, ...range, prior: emptyId,
     reason: z.string().trim().max(500) }).refine(v => limited(v) && (!v.prior || Boolean(v.reason))),
@@ -92,6 +95,8 @@ const internal = z.object({
 export const internalRows = z.array(internal);
 export type InternalReview = z.infer<typeof internal>;
 const source = z.object({
+  claim: z.object({state:z.enum(['unlinked','pending','conflict','matched','excluded','stale']),
+    billed:count.nullable().optional(), burden:count.nullable().optional(), reason:z.string().nullable().optional()}).nullable(),
   kind: z.enum(['visit','internal']), state: z.enum(['approved','pending','remanded','conflict']),
   start: z.int().nullable(), end: z.int().nullable(), origin: day.nullable(), continued: z.boolean().nullable(),
   continues: z.boolean().nullable(), revision: z.string(), breaks: count, recordId: id.nullable(), clientId: id.nullable(),

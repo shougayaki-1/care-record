@@ -63,7 +63,7 @@ function PeriodPicker({query}:{query:WorkQuery}) {
   </Stack>;
 }
 
-function WorkTable({data,query,focus}:{data:WorkPage;query:WorkQuery;focus:string}) {
+function WorkTable({data,query,focus,onFilter}:{data:WorkPage;query:WorkQuery;focus:string;onFilter:(name:string)=>void}) {
   const [name,setName] = useState(query.filter);
   const [group,setGroup] = useState(query.group);
   const [attention,setAttention] = useState(false);
@@ -99,8 +99,8 @@ function WorkTable({data,query,focus}:{data:WorkPage;query:WorkQuery;focus:strin
         <AppTextField label="職員名" value={name} onChange={e=>setName(e.target.value)} slotProps={{htmlInput:{maxLength:100}}}/>
         {data.groups.length>0 && <SelectField label="担当グループ" value={group} onChange={setGroup}
           options={[{value:'',label:'すべて'},...data.groups.map(g=>({value:g.id,label:g.name}))]}/>}
-        <AppButton variant="outlined" sx={{flexShrink:0}} onClick={()=>navigate({filter:name.trim(),group,page:''})}>絞り込む</AppButton>
-        <AppButton variant="text" sx={{flexShrink:0}} onClick={()=>{setName('');setGroup('');navigate({filter:'',group:'',page:''});}}>解除</AppButton>
+        <AppButton variant="outlined" sx={{flexShrink:0}} onClick={()=>{onFilter(name.trim());navigate({group,page:''});}}>絞り込む</AppButton>
+        <AppButton variant="text" sx={{flexShrink:0}} onClick={()=>{setName('');setGroup('');onFilter('');navigate({group:'',page:''});}}>解除</AppButton>
       </Stack>
       <Stack direction={row} spacing={1} sx={{alignItems:{sm:'center'}}}>
         <Typography variant="subtitle1">{data.count}人　{query.start}〜{dateShift(query.end,-1)}</Typography>
@@ -181,7 +181,8 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
   const selected = uuid(params.get('staff'));
   const group = uuid(params.get('group'));
   const page = Math.max(0,Number(params.get('page'))||0);
-  const filter = params.get('filter')?.slice(0,100) ?? '';
+  // Staff names are confined to this organization-scoped component. Never put them in browser history.
+  const [filter,setFilter] = useState('');
   const payrollMonth = params.get('payrollMonth');
   const query = {start,end,selected,employee,filter,group,page};
   const operations = useWorkOperations(org);
@@ -226,7 +227,7 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
             </>}
           </Stack>
         </SectionCard>}
-        {!detail && <WorkTable key={filter+group} query={query} data={data} focus={focus}/>}
+        {!detail && <WorkTable key={filter+group} query={query} data={data} focus={focus} onFilter={setFilter}/>}
         <InternalList reviews={data.reviews} operations={operations}/>
         {staff && data.enabled && <BulkConfirmation staff={staff} reviews={data.reviews} today={today} operations={operations}/>}
         {staff && day && <DayDetails key={staff.id+focus+day.pin} day={day} staff={staff} employee={employee}
