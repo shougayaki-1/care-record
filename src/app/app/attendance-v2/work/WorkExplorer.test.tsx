@@ -108,7 +108,7 @@ it('一覧で承認待ちを探し、選択職員の暦と日別原本を追加�
   expect(document.activeElement).toBe(restored);
   expect(screen.getByDisplayValue(staff.name)).toBeTruthy();
   expect((screen.getByLabelText('状態（このページ）') as HTMLSelectElement).value).toBe('pending');
-  expect(mock.read).toHaveBeenCalledTimes(4);
+  expect(mock.read).toHaveBeenCalledTimes(3);
 });
 
 it('原本権限のない勤務日は種別・時刻・状態だけを残し、事業所の変更で旧職員を消す',async()=>{
@@ -247,4 +247,22 @@ it('一部反映後に成功分を再送せず、不明分だけを受付番号�
   expect(mock.save).toHaveBeenCalledOnce();
   expect(mock.receipts).toHaveBeenLastCalledWith('org',[unconfirmed.request]);
   expect(button('選択した日を非勤務にする').hasAttribute('disabled')).toBe(true);
+});
+
+it('本人の原本からも同じ日の同じリンクに戻り、管理一覧を取得しない',async()=>{
+  window.history.replaceState(null,'',destinations.self+period+'&day='+date+'&view=list');
+  mock.read.mockResolvedValue(result([{...staff,mine:true,review:false,manage:false}],[]));
+  const own = <ConfirmProvider><WorkExplorer employee embedded/></ConfirmProvider>;
+  const page = render(own);
+  const link = (await screen.findAllByRole('link',{name:'原本を開く'}))[1] as HTMLAnchorElement;
+  const back = sourceReturnHref(new URL(link.href).searchParams);
+  expect(back).toContain(destinations.self+'?');
+  link.addEventListener('click',e=>e.preventDefault(),{once:true});
+  fireEvent.click(link);
+  page.unmount();
+  window.history.replaceState(null,'',back);
+  render(own);
+  await waitFor(()=>expect(document.activeElement?.getAttribute('data-work-source')).toBe(id(5)));
+  expect(mock.read).toHaveBeenCalledTimes(2);
+  for (const [,q] of mock.read.mock.calls) expect(q).toMatchObject({employee:true,selected:'',filter:''});
 });

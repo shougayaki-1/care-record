@@ -75,8 +75,8 @@ function Sources({day,staff,operations,enabled,returnHref,reviews,onSource}:{
       const review = s.kind==='internal' && s.state==='pending' && staff.review &&
         reviews.find(r=>r.id===s.recordId && r.staffId===staff.id && r.review && r.status==='pending');
       return <Stack key={s.revision+i} sx={{borderTop:1,borderColor:'divider',pt:1}}>
-        <Stack direction={row} spacing={1} sx={{alignItems:{sm:'center'}}}>
-        <Stack flex={1}>
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+        <Stack flex="1 1 13rem" sx={{minWidth:0}}>
           <Typography variant="body2">{s.kind==='visit'?'提供記録':'内勤'}　{clock(s.start)}〜{clock(s.end)}　{sourceStates[s.state]}</Typography>
           <Typography variant="caption" color="text.secondary">根拠版 {s.revision}
             {s.continued && <>　{s.origin}から継続</>}{s.continues && '　翌日へ継続'}
@@ -268,7 +268,10 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
     <Stack spacing={2} divider={<Divider/>}>
       <Stack spacing={1}>
         <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={1}>
-          <Typography component="h2" variant="h6">{shortDate(day.workDate)}の勤務</Typography>
+          {!employee && <Typography variant="body2" sx={{width:'100%','@container (min-width: 62rem)':{display:'none'}}}>
+            {staff.name}（{staff.id.slice(-8)}）
+          </Typography>}
+          <Typography component="h2" variant="h6" tabIndex={-1}>{shortDate(day.workDate)}の勤務</Typography>
           <Typography variant="body2">{dayLabel(day)}</Typography>
           {day.holiday && <Typography variant="body2">法定休日</Typography>}
           {onClose && <AppButton variant="text" intent="secondary" sx={{ml:'auto'}} onClick={onClose}

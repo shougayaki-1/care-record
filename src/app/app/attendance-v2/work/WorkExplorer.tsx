@@ -30,7 +30,6 @@ import { BulkConfirmation, BulkRosterActions, PeriodOverview } from './PeriodOve
 import { DayDetails } from './DayDetails';
 import { WorkLimits } from './WorkLimits';
 
-const row = {xs:'column',sm:'row'} as const;
 const noOp = () => {};
 const uuid = (value:string|null) => z.uuid().safeParse(value).success && value ? value : '';
 const validDate = (value:string|null) => z.iso.date().safeParse(value).success && value ? value : '';
@@ -67,29 +66,30 @@ function PeriodPicker({query, compact}:{query:WorkQuery; compact:boolean}) {
     navigate({...range,day:'',page:''});
   }
   const month = monthOf(query.start);
-  return <Stack spacing={1.5}>
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
-      <AppButton variant="outlined" onClick={()=>move(monthRange(month,-1))}>前月</AppButton>
-      <Box sx={{ width: '10.5rem', maxWidth: '100%' }}>
-        <MonthField label="対象月" value={month} onChange={e=>{if (e.target.value) move(monthRange(e.target.value));}}/>
-      </Box>
-      <AppButton variant="outlined" onClick={()=>move(monthRange(month,1))}>翌月</AppButton>
-      <AppButton variant="text" onClick={()=>move(monthRange(monthOf(todayJst())))}>今月</AppButton>
-    </Stack>
-    <details open={!compact}>
-      <summary>期間を指定{compact && (query.start!==monthRange(month).start || query.end!==monthRange(month).end)
-        ? '　'+query.start+'〜'+dateShift(query.end,-1) : ''}</summary>
-    <Stack direction={row} spacing={1} sx={{maxWidth:680,pt:1}}>
+  const range = <>
+    <Box sx={{width:'min(100%, 11rem)'}}>
       <DateTimeField kind="date" label="期間開始" value={start} onChange={e=>setStart(e.target.value)}/>
+    </Box>
+    <Box sx={{width:'min(100%, 11rem)'}}>
       <DateTimeField kind="date" label="期間終了（当日を含む）" value={last} onChange={e=>setLast(e.target.value)}/>
-      <AppButton variant="outlined" sx={{flexShrink:0}} disabled={!valid} onClick={()=>move({start,end:dateShift(last,1)})}>この期間を表示</AppButton>
-    </Stack>
+    </Box>
+    <AppButton variant="outlined" disabled={!valid} onClick={()=>move({start,end:dateShift(last,1)})}>この期間を表示</AppButton>
+    <AppButton variant="text" onClick={()=>move(monthRange(month))}>月全体</AppButton>
+    <AppButton variant="text" onClick={()=>move({start:query.start,end:dateShift(query.start,7)})}>開始日から7日間</AppButton>
     {!valid && <Typography variant="body2" color="error">1〜62日の期間を入力してください。</Typography>}
-    <Stack direction="row" useFlexGap flexWrap="wrap">
-      <AppButton variant="text" onClick={()=>move(monthRange(month))}>月全体</AppButton>
-      <AppButton variant="text" onClick={()=>move({start:query.start,end:dateShift(query.start,7)})}>開始日から7日間</AppButton>
-    </Stack>
-    </details>
+  </>;
+  return <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1.5}>
+    <AppButton variant="outlined" onClick={()=>move(monthRange(month,-1))}>前月</AppButton>
+    <Box sx={{width:'min(100%, 11.75rem)'}}>
+      <MonthField label="対象月" value={month} onChange={e=>{if (validMonth(e.target.value)) move(monthRange(e.target.value));}}/>
+    </Box>
+    <AppButton variant="outlined" onClick={()=>move(monthRange(month,1))}>翌月</AppButton>
+    <AppButton variant="text" onClick={()=>move(monthRange(monthOf(todayJst())))}>今月</AppButton>
+    {compact ? <details>
+      <summary>期間を指定{query.start!==monthRange(month).start || query.end!==monthRange(month).end
+        ? '　'+query.start+'〜'+dateShift(query.end,-1) : ''}</summary>
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={1.5} pt={1}>{range}</Stack>
+    </details> : range}
   </Stack>;
 }
 
@@ -135,7 +135,8 @@ function rosterRows(data:WorkPage & {reviews:InternalReview[]},status:WorkStatus
 // A wide roster is only retained after opening someone from the authorized
 // list. Direct links from payroll or originals never cause a wider read.
 function RosterPane({rows,selected,onOpen}:{rows:RosterRow[];selected:string;onOpen:(id:string,day:string)=>void}) {
-  return <Stack component="nav" aria-label="表示中の職員" divider={<Divider/>} sx={{minWidth:0,pr:2,borderRight:1,borderColor:'divider'}}>
+  return <Stack component="nav" aria-label="表示中の職員" divider={<Divider/>} sx={{display:'none',minWidth:0,pr:2,borderRight:1,borderColor:'divider',
+    '@container (min-width: 88rem)':{display:'flex'}}}>
     {rows.map(({staff,total,held,internal})=><AppButton variant="text" key={staff.id}
       data-work-staff={staff.id} aria-current={selected===staff.id ? 'true':undefined}
       sx={{flexDirection:'column',alignItems:'flex-start',textAlign:'left',py:1,
@@ -186,7 +187,7 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
     {key:'status',header:'状態',render:state},
     ...dates.length ? [{key:'day',header:shortDate(focus),render:cell}] : [],
   ];
-  return <SectionCard>
+  return <SectionCard sx={{pt:1}}>
     <Stack spacing={1.5}>
       <Box component="form" onSubmit={e=>{e.preventDefault();onFilter(name.trim());navigate({group,page:''});}}
         sx={{display:'grid',gap:1,alignItems:'center',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 11rem),1fr))'}}>
@@ -205,14 +206,12 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
         {dates.length>0 && <SelectField label="一覧の日付" options={dates.map(d=>({value:d,label:shortDate(d)}))}
           value={focus} onChange={day=>navigate({day})}/>}
       </Box>
-      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" spacing={2}>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" columnGap={2}>
         <Typography id="work-roster" tabIndex={-1} component="h1" variant="h6">職員別の勤務実績</Typography>
         <Typography variant="body2" role="status">
-          {query.start}〜{dateShift(query.end,-1)}　全{data.count}人中 {rows.length}人を表示
+          {query.start}〜{dateShift(query.end,-1)}　全{data.count}人{rows.length!==data.count && '中 '+rows.length+'人を表示'}
         </Typography>
       </Stack>
-      {data.enabled && <BulkRosterActions key={[query.start,query.end,query.page,status].join('/')}
-        roster={roster} reviews={data.reviews} today={today} operations={operations} start={query.start} end={query.end}/>}
       <DataTable rows={rows} columns={columns} getRowKey={r=>r.staff.id} minWidth={520}
         emptyTitle="該当する職員がいません" emptyDescription="期間・職員名・担当範囲・表示中の状態を確認してください。"
         mobileCardRender={r=><Stack alignItems="flex-start" spacing={0.5}>
@@ -226,6 +225,8 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
         <Typography>{query.page+1} / {Math.max(1,Math.ceil(data.count/12))}</Typography>
         <AppButton variant="outlined" disabled={(query.page+1)*12>=data.count} onClick={()=>navigate({page:String(query.page+1)})}>次へ</AppButton>
       </Stack>}
+      {data.enabled && <BulkRosterActions key={[query.start,query.end,query.page,status].join('/')}
+        roster={roster} reviews={data.reviews} today={today} operations={operations} start={query.start} end={query.end}/>}
     </Stack>
   </SectionCard>;
 }
@@ -303,24 +304,13 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const valid = !invalidTarget && workQuery.safeParse(query).success;
   const detail = Boolean(selected || employee);
   const view = params.get('view')==='list' ? 'list':'calendar';
-  const positionKey = (day:string) => JSON.stringify([identity,access,path,selected,start,end,group,page,workStatus,view,day]);
+  const positionKey = (day:string) => JSON.stringify([identity,employee ? access.staffId : access,path,selected,start,end,group,page,workStatus,view,day]);
   const [restored,setRestored] = useState(()=>getSourcePosition(positionKey(date)));
   const sourceFocus = useRef(restored);
-  const root = useRef<HTMLDivElement>(null);
-  const [wide,setWide] = useState(false);
+  // The same authorized page remains mounted while inspecting a member.
+  // Container queries, not extra server calls, toggle the adjacent roster.
   const [browsing,setBrowsing] = useState(false);
-  useLayoutEffect(()=>{
-    const container = root.current;
-    if (!container || employee || typeof ResizeObserver==='undefined') return;
-    const observer = new ResizeObserver(([entry])=>{
-      setWide(entry.contentRect.width>=88*parseFloat(getComputedStyle(document.documentElement).fontSize));
-    });
-    observer.observe(container);
-    return ()=>observer.disconnect();
-  },[employee]);
-  // A targeted read never sends the roster's name search to the detail RPC.
-  // Changing the day or view in this period does not request the month again.
-  const parallel = wide && browsing && !fromPayroll;
+  const parallel = browsing && !fromPayroll;
   const roster = useAttendanceList(org,{...query,selected:''},valid && !employee && (!selected || parallel));
   const person = useAttendanceList(org,{...query,filter:'',group:'',page:0},valid && detail);
   const {data,loading,error,refresh} = detail ? person : roster;
@@ -353,7 +343,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const staffLink = !employee && staff && access.owner ? staffAttendanceHref(focus,returnHref) : null;
   const position = useRef<ListPosition|null>(null);
   function rememberSource(sourceId:string) {
-    if (!selected || !staff) return;
+    if (!staff) return;
     setSourcePosition({key:positionKey(focus),sourceId,filter,position:position.current});
   }
   const previous = useRef('');
@@ -375,9 +365,14 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
       // A deep link from a source or salary line targets the day itself.
       if (returned) position.current = returned.position;
       const original = returned && panel.current?.querySelector<HTMLElement>('[data-work-source="'+returned.sourceId+'"]');
-      const target = original || (date && showDay ? panel.current : employee ? null : picker.current);
+      const target = original || (date && showDay ? panel.current?.querySelector('h2') :
+        employee ? null : picker.current?.querySelector('h1'));
       target?.focus({preventScroll:true});
-      target?.scrollIntoView?.({block:'start'});
+      const body = document.querySelector('[data-work-scroll]');
+      if (target && body && !original && picker.current && panel.current &&
+        picker.current.getBoundingClientRect().top===panel.current.getBoundingClientRect().top) {
+        body.scrollTop = 0;
+      } else target?.scrollIntoView?.({block:original?'center':'start'});
     } else if (previous.current || position.current) {
       const id = position.current?.id ?? previous.current;
       const target = document.querySelector<HTMLElement>('[data-work-staff="'+id+'"]');
@@ -396,7 +391,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
     requestAnimationFrame(() => {
       const details = panel.current;
       if (!details || details.dataset.day!==value) return;
-      details.focus({preventScroll:true});
+      details.querySelector('h2')?.focus({preventScroll:true});
       const rect = details.getBoundingClientRect();
       if (rect.top<0 || (picker.current && rect.top>=picker.current.getBoundingClientRect().bottom)) {
         details.scrollIntoView?.({block:'start'});
@@ -412,10 +407,10 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
     navigate({staff:'',day:'',view:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',
       payrollStatus:'',payrollRow:'',payrollStatement:'',payrollDay:''});
   }
-  return <Stack ref={root} spacing={1.5} sx={{minWidth:0,containerType:'inline-size',maxWidth:detail?'176rem':'87rem',overflowWrap:'anywhere',
+  return <Stack spacing={1.5} sx={{minWidth:0,containerType:'inline-size',maxWidth:detail?'176rem':'87rem',overflowWrap:'anywhere',
     '& summary':{cursor:'pointer',py:1,minHeight:44},
     '& input':{minWidth:0},'& .MuiFormControl-root':{minWidth:0}}}>
-    <SectionCard>
+    <SectionCard sx={{pb:0}}>
       <PeriodPicker key={start+end} query={query} compact={Boolean(selected || (embedded && path!==destinations.personal))}/>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         {(selected || invalidTarget) && <AppButton variant="text" onClick={backToRoster}>職員一覧へ戻る</AppButton>}
@@ -438,6 +433,9 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
           display:'grid', minWidth:0, alignItems:'start', gap:2,
           gridTemplateColumns:'minmax(0, 1fr)',
           '@container (min-width: 62rem)':{
+            gridTemplateColumns:showDay ? 'minmax(0, 1.5fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+          },
+          '@container (min-width: 88rem)':{
             gridTemplateColumns:(beside ? 'clamp(18rem,22%,32rem) ' : '')+
               (showDay ? 'minmax(0, 1.5fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'),
           },
@@ -446,7 +444,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
           <Box ref={picker} tabIndex={-1} sx={{minWidth:0}}>
           <SectionCard>
           <Stack spacing={2}>
-            <Typography variant="h6" component="h1">{staff.name}　{staff.group}</Typography>
+            <Typography tabIndex={-1} variant="h6" component="h1">{staff.name}　{staff.group}</Typography>
             {!employee && <Typography variant="caption">識別番号 {staff.id.slice(-8)}</Typography>}
             {staff.days.length>0 && <>
               <WorkLimits limits={staff.limits}/>
@@ -493,7 +491,8 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
 export function WorkExplorer({employee,embedded,DayPickerComponent}:ExplorerProps) {
   const {currentOrg,userId,loading} = useWorkspace();
   if (loading || !currentOrg) return <FormPageSkeleton/>;
-  const identity = JSON.stringify([userId,currentOrg.id,currentOrg.role,currentOrg.effectivePermissions]);
+  const identity = JSON.stringify(employee ? [userId,currentOrg.id] :
+    [userId,currentOrg.id,currentOrg.role,currentOrg.effectivePermissions]);
   const list = <WorkList key={identity} identity={identity} org={currentOrg.id} employee={employee} embedded={embedded}
     DayPickerComponent={DayPickerComponent}/>;
   if (embedded) return list;
