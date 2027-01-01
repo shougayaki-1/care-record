@@ -219,6 +219,40 @@ select is(pg_temp.act('finalize'),'recorded','same user finalizes separately');
 select is(jsonb_array_length(pg_temp.detail()->'history'),1,'one immutable statement');
 select is(public.read_payroll_statements(pg_temp.org(),null,false),'[]'::jsonb,'initially unpublished');
 select set_config('test.v1',pg_temp.detail()#>>'{history,0,id}',true);
+-- A correction to the same term that only changes its future exclusive
+-- end must leave this period's review, issuance and publication intact.
+select pg_temp.detail()->>'pin' as approved_pin,
+ (select (s#>>'{terms,0,id}')::uuid from jsonb_array_elements(public.read_payroll_terms(pg_temp.org())->'staff') s
+   where (s->>'staffId')::uuid=pg_temp.staff(1)) as initial_terms \gset
+reset role;
+select count(*) as prior_notices from private.attendance_v2_dependency_receipts
+  where organization_id=pg_temp.org() and worker_id=pg_temp.staff(1) and source_kind='payroll-rate' \gset
+set local role authenticated;
+select public.save_payroll_terms(pg_temp.org(),pg_temp.staff(1),pg_temp.contract(1),:'initial_terms',
+ '2025-12-16','2026-04-01',pg_temp.policy(),'将来の終期',gen_random_uuid())->>'id' as future_end \gset
+select is(pg_temp.detail()->>'pin',:'approved_pin','future-only termination keeps the accepted period');
+reset role;
+select is((select count(*) from private.attendance_v2_dependency_receipts
+  where organization_id=pg_temp.org() and worker_id=pg_temp.staff(1) and source_kind='payroll-rate'),
+  :'prior_notices'::bigint+1,'only the effective delta triggers recalculation');
+select ok(exists(select from private.attendance_v2_dependency_receipts where organization_id=pg_temp.org()
+  and worker_id=pg_temp.staff(1) and source_kind='payroll-rate'
+  and effective_from='2026-04-01' and effective_until='infinity'),'the already closed period is outside the delta');
+set local role authenticated;
+select public.save_payroll_terms(pg_temp.org(),pg_temp.staff(1),pg_temp.contract(1),:'future_end',
+ '2025-12-16','2026-01-16',pg_temp.policy(),'締日までの適用',gen_random_uuid())->>'id' as exact_end \gset
+select is(pg_temp.detail()->>'state','finalized','a term ending at the exclusive boundary still covers the whole period');
+savepoint shortened_inside_period;
+select public.save_payroll_terms(pg_temp.org(),pg_temp.staff(1),pg_temp.contract(1),:'exact_end',
+ '2025-12-16','2026-01-15',pg_temp.policy(),'締日当日の条件は未確認',gen_random_uuid())->>'id' as short_end \gset
+select pg_temp.detail()->>'state' as shortened_state,pg_temp.act('release') as blocked_release \gset
+rollback to shortened_inside_period;
+select is(:'shortened_state'::text,'held','a lost day of required coverage still holds');
+select isnt(:'blocked_release'::text,'recorded','missing actual terms block publication');
+select public.save_payroll_terms(pg_temp.org(),pg_temp.staff(1),pg_temp.contract(1),:'exact_end',
+ '2025-12-16',null,pg_temp.policy(),'継続',gen_random_uuid())->>'id' as renewed_terms \gset
+select is(pg_temp.detail()->>'pin',:'approved_pin','successive future edits keep the original evidence');
+select is(pg_temp.detail()#>>'{history,0,id}',current_setting('test.v1'),'the version before issuance is unchanged');
 select set_config('test.file1',pg_temp.issue(current_setting('test.v1')::uuid,true)::text,true);
 select is(current_setting('test.file1')::jsonb#>>'{document,grossYen}','16800','initial CSV full total');
 select is(public.read_payroll_statements(pg_temp.org(),null,false),'[]'::jsonb,'CSV does not publish');
