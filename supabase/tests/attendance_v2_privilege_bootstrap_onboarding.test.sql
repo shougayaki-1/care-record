@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public,extensions;
-select plan(75);
+select plan(78);
 -- pgTAP owns transaction-local state in the fixture owner. RPC arguments
 -- are still evaluated under the selected runtime role before the assertion.
 create function pg_temp.bootstrap_is(got anyelement,wanted anyelement,description text) returns text
@@ -360,8 +360,10 @@ select pg_temp.bootstrap_is(public.read_payroll_statements(pg_temp.ov(1),null,fa
 reset role;
 update public.staffs set archived_at=clock_timestamp() where id=pg_temp.ov(34);
 select pg_temp.bootstrap_ok(pg_temp.departure(pg_temp.departure_versions()),'register a real retirement after publication');
-select pg_temp.bootstrap_is((select private.payroll_statement_delivery(d) from private.attendance_v2_statements d
-  where d.staff_id=pg_temp.ov(34)),'former','a new account generation with the same employee preserves the standard window');
+set local role authenticated;
+select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true),'[]'::jsonb,
+ 'a re-attested account after formal departure cannot read even an earlier release without a former grant');
+reset role;
 select pg_temp.former_permission();
 set local role authenticated;
 select pg_temp.bootstrap_is(public.read_payroll_statements(null,null,true)#>>'{0,detail,gross}','1600',
@@ -397,12 +399,20 @@ select pg_temp.bootstrap_ok(not pg_temp.departure(current_setting('test.bootstra
   and (select count(*) from public.audit_events where action_type='attendance_v2.privilege.departure' and request_id=pg_temp.ov(603)::text)=1,
   'original sources retained, no repeat and one audit receipt');
 savepoint final_after_departure;
-select pg_temp.former_permission();
 set local role authenticated;
 select pg_temp.oactor(15);
 select pg_temp.bootstrap_is(pg_temp.final_salary('prepare'),'applied','seal the actual day after formal departure');
 select pg_temp.bootstrap_is(pg_temp.final_salary('review'),'recorded','review final salary after departure');
 select pg_temp.bootstrap_is(pg_temp.final_salary('finalize'),'recorded','finalize final salary after departure');
+select pg_temp.bootstrap_is(pg_temp.final_salary('canPublish'),'false','formal retirement with no independent grant cannot offer publication');
+select pg_temp.bootstrap_is(pg_temp.final_salary('release'),'recipient','direct publication also requires the independent grant');
+reset role;
+select pg_temp.bootstrap_is((select count(*) from private.attendance_v2_statement_events r
+  join private.attendance_v2_statements d using(statement_id)
+  where r.stage='release' and (d.organization_id,d.staff_id)=(pg_temp.ov(1),pg_temp.ov(34))),0::bigint,
+ 'an unapproved release leaves no publication event');
+select pg_temp.former_permission();
+set local role authenticated;
 select pg_temp.bootstrap_is(pg_temp.final_salary('canPublish'),'true','the manager is offered a valid final publication');
 select pg_temp.bootstrap_is(pg_temp.final_salary('release'),'recorded','release even though the business staff revision has ended');
 select pg_temp.oactor(14);
