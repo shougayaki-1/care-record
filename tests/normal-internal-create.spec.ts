@@ -39,9 +39,10 @@ test('内勤の作成のみを付与した本人が登録し、履歴を開か�
     await checkCreateOnly(page);
     await page.getByRole('button', { name: '新規記録', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '内勤を記録' });
-    const staff = dialog.getByRole('combobox', { name: /担当スタッフ/ });
-    await expect(staff).toContainText(employee.name);
-    await expect(staff).toBeDisabled();
+    // A confirmed single staff member is displayed directly, not in a disabled selector.
+    await expect(dialog.getByText('担当スタッフ', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(employee.name, { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: /担当スタッフ/ })).toHaveCount(0);
     await dialog.getByLabel('件名').fill(internalTitle);
     await dialog.getByLabel('開始日時').fill(day + 'T13:00');
     await dialog.getByLabel('終了日時').fill(day + 'T14:00');

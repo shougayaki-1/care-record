@@ -13,8 +13,9 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await setupNewOrg(admin, owner);
     const unused = generateUser().name;
     await registerStaff(admin, unused);
-    await admin.getByRole('button', { name: unused + 'の職員詳細' }).click();
-    await admin.getByRole('button', { name: unused + 'を名簿から削除' }).click();
+    // 保存後は登録した職員の詳細へ移るため、スマートフォンでは名簿の行が隠れる。
+    await expect(admin.getByRole('heading', { name: unused, exact: true })).toBeVisible();
+    await admin.getByRole('button', { name: unused + 'を名簿から削除', exact: true }).click();
     await admin.getByRole('button', { name: '削除する', exact: true }).click();
     await expect(admin.getByText('削除しました', { exact: true })).toBeVisible();
     await admin.reload();
