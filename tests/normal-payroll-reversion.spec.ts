@@ -67,6 +67,26 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
     await expect(reviews.filter({ hasText: '承認済み' })).toHaveCount(2);
     await seal(first);
     await confirmPayroll(page, pay, 1, 2400);
+  });
+
+  await test.step('15日締めの翌日に同じ月の末日締めを重ねても、確定済みの明細の発行と公開を妨げない', async () => {
+    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+    await page.getByRole('link', { name: '給与設定', exact: true }).click();
+    const staff = page.getByRole('combobox', { name: /^職員/ });
+    await staff.click();
+    await page.getByRole('option', { name: owner.name }).click();
+    const start = page.getByLabel('適用開始日');
+    const closing = page.getByRole('combobox', { name: /^締日/ });
+    await expect(start).toHaveValue(first);
+    await start.fill(pay.end);
+    await closing.click();
+    await page.getByRole('option', { name: '月末', exact: true }).click();
+    await page.getByLabel(/^変更理由/).fill('合成試験　確定済みの期間に重なる締日');
+    await page.getByRole('button', { name: '給与条件を保存' }).click();
+    await expect(page.getByText('確定済みの給与期間と重なるため保存できません。適用開始日と締日・算定元を確認してください。')).toBeVisible();
+    await page.reload();
+    await expect(start).toHaveValue(first);
+    await expect(closing).toContainText('15日');
     await publishPayroll(page, pay, 1);
   });
   const initial = await downloadPayroll(page, pay, 1);
