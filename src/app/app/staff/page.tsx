@@ -269,6 +269,9 @@ export default function StaffPage() {
                             {showArchived ? '退職者を隠す' : `退職者を表示 (${archivedStaff.length})`}
                         </Button>
                     )}
+                    {currentOrg.role === 'owner' && <AppButton variant="outlined" href="/app/staff/attendance">
+                        所属・在籍期間と勤怠の対象
+                    </AppButton>}
                     <AppButton startIcon={<AddIcon />} onClick={handleOpenAdd}>
                         スタッフを追加
                     </AppButton>

@@ -66,6 +66,9 @@ export default function AccountsPage() {
   return <PageLayout>
     <InnerPageHeader icon={<KeyIcon />} title="アカウント・権限管理" />
     <PageBody>
+      {currentOrg.role === 'owner' && <AppButton href="/app/accounts/attendance" variant="outlined" sx={{ mb: 2 }}>
+        勤怠・給与の権限
+      </AppButton>}
       {fetchError != null && <Alert severity="error" action={needsActionRecovery(fetchError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={() => void fetchData()}>再試行</AppButton>}>{getActionErrorMessage(fetchError)}</Alert>}
       {canManageRoles && <Box sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', px: { xs: 0, sm: 1 }, pt: 1 }}>
         {isPending && <LinearProgress />}
