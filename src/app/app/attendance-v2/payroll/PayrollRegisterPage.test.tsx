@@ -135,12 +135,28 @@ describe('給与台帳と勤務原本', () => {
     'does not substitute another contract or version on return (%s)', async (_, rows) => {
       go(payrollHref(locationForRow));
       mock.register.mockResolvedValue(ok({ enabled: true, rows }));
-      render(<PayrollRegisterPage />);
+      const view = render(<PayrollRegisterPage />);
       expect(await screen.findByText(/対象を選び直し/)).toBeTruthy();
+      const heading = screen.getByRole('heading', { name: /^給与一覧/ });
+      expect(document.activeElement).toBe(heading);
+      const clear = screen.getByRole('button', { name: '解除' });
+      clear.focus();
+      fireEvent.click(clear);
+      view.rerender(<PayrollRegisterPage />);
+      await waitFor(() => expect(document.activeElement).toBe(heading));
       expect(mock.target).not.toHaveBeenCalled();
       expect(mock.work).not.toHaveBeenCalled();
     },
   );
+
+  it('focuses the list when the unconfigured row is gone after editing conditions', async () => {
+    go(payrollHref({ ...scope, row: rowKey(missing), status: 'missing' }));
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [{ ...row, staffId: missing.staffId }] }));
+    render(<PayrollRegisterPage />);
+    const heading = await screen.findByRole('heading', { name: /^給与一覧.*0件/ });
+    expect(document.activeElement).toBe(heading);
+    expect(mock.target).not.toHaveBeenCalled();
+  });
 
   it('does not request originals on payroll-only access or expose management actions, even with an explicit day', async () => {
     go(payrollHref({ ...locationForRow, day: '2027-01-05' }));

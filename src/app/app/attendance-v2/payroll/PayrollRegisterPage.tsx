@@ -45,10 +45,10 @@ function rowLocation(scope: PayrollLocation, row: Row): PayrollLocation {
   return { ...scope, row: rowKey(row), statement: row.statementId ?? undefined, day: undefined };
 }
 
-function focusRow(key: string) {
-  const button = document.getElementById('payroll-row-' + key) ?? document.getElementById('payroll-list');
-  button?.focus({ preventScroll: true });
-  button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+function focusRow(key?: string) {
+  const target = (key ? document.getElementById('payroll-row-' + key) : null) ?? document.getElementById('payroll-list');
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
 export function PayrollRegisterPage() {
@@ -94,10 +94,12 @@ function Register({ org }: { org: string }) {
     : Math.min(scope.page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
   const active = current && periodOf(current) ? current : undefined;
-  const missingKey = current && !active ? rowKey(current) : undefined;
+  const listReturn = query.data && !active ? scope.row : undefined;
+  const canFocusMissing = index >= 0 && current?.canManage;
   useEffect(() => {
-    if (missingKey) focusRow(missingKey);
-  }, [missingKey]);
+    // A replacement statement can have the same row key as the lost one.
+    if (listReturn) focusRow(canFocusMissing ? listReturn : undefined);
+  }, [listReturn, canFocusMissing]);
   const chosen = visible.filter(row => {
     const choice = selected[rowKey(row)];
     return query.data?.enabled && choice && matchesChoice(row, choice);
@@ -131,12 +133,12 @@ function Register({ org }: { org: string }) {
   }
 
   function close() {
-    const key = scope.row;
+    const key = current ? scope.row : undefined;
     setFinalized(undefined);
     window.history.replaceState(null, '', payrollHref({ ...scope, page, row: undefined, statement: undefined, day: undefined }));
     requestAnimationFrame(() => {
       if (body.current) body.current.scrollTop = listPosition.current;
-      if (key) focusRow(key);
+      focusRow(key);
     });
   }
 
