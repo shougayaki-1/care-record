@@ -112,6 +112,9 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
     {getActionErrorMessage(error, '事業所と権限を確認できませんでした。')}
   </Alert>;
   const { paths, tabs } = attendanceNavigation(data);
+  // Access to a personal day depends on the linked employee, not on
+  // management grants. Losing own access unmounts it via paths.has below.
+  const personal = path === destinations.self || path === destinations.personal || path === destinations.statements;
   return <Permission.Provider value={data}>
     <Stack sx={{ minWidth: 0, minHeight: 0, height: '100%', width: '100%', bgcolor: 'background.paper' }}>
       {tabs.length > 0 && <Box component="nav" aria-label="勤怠・給与のメニュー"
@@ -130,7 +133,7 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
       {!data.enabled && <Alert severity="info">
         勤怠・給与の更新は停止中です。過去の履歴は引き続き確認できます。
       </Alert>}
-      <Box key={JSON.stringify([path, data.staffId, data.own, data.any_attendance, data.any_internal_approve,
+      <Box key={JSON.stringify(personal ? [path, data.staffId] : [path, data.staffId, data.own, data.any_attendance, data.any_internal_approve,
         data.attendance, data.internal_approve, data.payroll_manage, data.any_payroll_manage, data.payroll_read, data.any_payroll_read])}
         sx={{ minHeight: 0, flexGrow: 1, overflow: 'auto' }}>
         {paths.has(path) ? children : <Alert severity="warning">現在の事業所ではこの業務を利用できません。</Alert>}
