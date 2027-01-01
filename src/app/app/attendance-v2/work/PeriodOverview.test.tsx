@@ -33,6 +33,7 @@ it('requires a staff and a day and confirms only elapsed, unconfirmed dates for 
   expect(screen.queryByText('未確認日を選択')).toBeNull();
   fireEvent.click(screen.getByLabelText('同名（00000002）'));
   fireEvent.click(screen.getByRole('button',{name:'未確認日を選択'}));
+  expect(screen.getByRole('textbox',{name:'非勤務の理由',description:/打刻がある場合は必須/})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'選択した日を非勤務にする'}));
   const dialog=await screen.findByRole('dialog');
   expect(dialog.textContent).toContain('2026-12-30〜2027-01-01');
@@ -52,6 +53,7 @@ it('keeps a review-only actor out of attendance confirmation and discloses the s
   fireEvent.click(screen.getByLabelText('同名（00000003）'));
   expect(screen.queryByText('未確認日を選択')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'承認待ちを選択'}));
+  expect(screen.getByRole('textbox',{name:'差戻し理由',description:/差し戻す場合のみ/})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'選択した申請を承認'}));
   const dialog=await screen.findByRole('dialog');
   expect(dialog.textContent).toContain('同名（00000003）');

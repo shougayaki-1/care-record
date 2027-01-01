@@ -75,14 +75,16 @@ function PeriodPicker({query,compact,children}:{query:WorkQuery;compact:boolean;
       <DateTimeField kind="date" label="期間開始" value={start} onChange={e=>setDraft({...draft,start:e.target.value})}/>
     </Box>
     <Box sx={{width:'min(100%, 11rem)'}}>
-      <DateTimeField kind="date" label="期間終了（当日を含む）" value={last} onChange={e=>setDraft({...draft,last:e.target.value})}/>
+      <DateTimeField kind="date" label="期間終了（当日を含む）" value={last} onChange={e=>setDraft({...draft,last:e.target.value})}
+        slotProps={{inputLabel:{sx:{maxWidth:'calc(133% - 28px)'}}}}/>
     </Box>
     <AppButton variant="outlined" disabled={!valid} onClick={()=>move({start,end:dateShift(last,1)})}>この期間を表示</AppButton>
     <AppButton variant="text" onClick={()=>move(monthRange(month))}>月全体</AppButton>
     <AppButton variant="text" onClick={()=>move({start:query.start,end:dateShift(query.start,7)})}>開始日から7日間</AppButton>
     {!valid && <Typography variant="body2" color="error">1〜62日の期間を入力してください。</Typography>}
   </>;
-  return <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" columnGap={1} rowGap={compact?0.5:1.5}>
+  return <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" columnGap={1} rowGap={compact?0.5:'0.75rem'}
+    sx={{'@container (max-width: 19rem)':{rowGap:'0.75rem'}}}>
     <AppButton variant="outlined" onClick={()=>move(monthRange(month,-1))}>前月</AppButton>
     <Box sx={{width:'min(100%, 11.75rem)'}}>
       <MonthField label="対象月" value={month} onChange={e=>{if (validMonth(e.target.value)) move(monthRange(e.target.value));}}/>
@@ -92,7 +94,7 @@ function PeriodPicker({query,compact,children}:{query:WorkQuery;compact:boolean;
     {compact ? <Box component="details" sx={{'& > summary':{display:'list-item',lineHeight:1.75}}}>
       <summary>期間を指定{query.start!==monthRange(month).start || query.end!==monthRange(month).end
         ? '　'+query.start+'〜'+dateShift(query.end,-1) : ''}</summary>
-      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={1.5} pt={1}>{range}</Stack>
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing="0.75rem" pt={1}>{range}</Stack>
     </Box> : range}
     {children}
   </Stack>;
