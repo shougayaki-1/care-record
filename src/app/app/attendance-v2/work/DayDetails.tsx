@@ -36,14 +36,14 @@ function Sources({day,staff,operations,enabled}:{day:WorkDay;staff:WorkStaff;ope
     {day.sources.map((s,i) => {
       const path = s.recordId ? s.clientId
         ? buildRecordPath(s.clientId,{reportId:s.recordId})
-        : '/app/internal-work?month='+monthOf(day.workDate)+'#internal-'+s.recordId : null;
+        : '/app/internal-work?month='+monthOf(s.origin ?? day.workDate)+'#internal-'+s.recordId : null;
       return <Stack key={s.revision+i}>
         <Stack direction={row} spacing={1} sx={{alignItems:{sm:'center'}}}>
         <Stack flex={1}>
           <Typography variant="body2">{s.kind==='visit'?'提供記録':'内勤'}　{clock(s.start)}〜{clock(s.end)}　{sourceStates[s.state]}</Typography>
           <Typography variant="caption" color="text.secondary">根拠版 {s.revision}
             {s.continued && <>　{s.origin}から継続</>}{s.continues && '　翌日へ継続'}
-            {s.breaks>0 && <>　休憩 {duration(s.breaks)}</>}
+            {s.breaks>0 && <>　原本の休憩 {duration(s.breaks)}</>}
           </Typography>
         </Stack>
         {path && <AppButton href={path} variant="text">原本を開く</AppButton>}
@@ -195,7 +195,8 @@ function EventCard({day,item,employee,approval,save,disabled}:{
   </Stack>;
 }
 
-export function DayDetails({day,staff,employee,approval,enabled,today,operations}:{
+export function DayDetails({day,staff,employee,approval,enabled,today,operations,canReviewInternal}:{
+  canReviewInternal?:boolean;
   day:WorkDay;staff:WorkStaff;employee:boolean;approval:boolean;enabled:boolean;today:string;operations:WorkOperations;
 }) {
   const [note,setNote] = useState('');
@@ -207,8 +208,8 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
   const complete = day.status==='ready';
   const canConfirm = staff.manage && day.workDate<today && (day.reason==='unconfirmed'||day.reason==='planned');
   const clockOut = staff.punch==='clock-in';
-  const explicitBreak = day.history.filter(e=>e.active && e.state==='confirmed' && e.kind==='break')
-    .reduce((sum,e)=>sum+e.seconds,0) + day.sources.reduce((sum,s)=>sum+s.breaks,0);
+  const explicitBreak = day.restSeconds ?? 0;
+  const interruptions = day.interruptedBreaks ?? [];
   const restCheck = (day.workedSeconds??0)>8*3600 ? 3600 : (day.workedSeconds??0)>6*3600 ? 2700 : 0;
   return <SectionCard>
     <Stack spacing={2} divider={<Divider/>}>
@@ -224,6 +225,16 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
           {complete?'実働':'反映済み'}　{duration(day.workedSeconds)}
         </Typography>}
         {!complete && <Alert severity="info">{workReason(day.reason)}</Alert>}
+        {(explicitBreak>0 || interruptions.length>0) &&
+          <Typography variant="body2">実働と重ならない休憩　{duration(explicitBreak)}</Typography>}
+        {interruptions.length>0 && <>
+          <Typography variant="body2">休憩と重なる勤務　{listIntervals(interruptions)}</Typography>
+          {canReviewInternal && !employee && <AppButton variant="text" onClick={() => {
+            const reviews = document.getElementById('work-internal-reviews');
+            reviews?.focus();
+            reviews?.scrollIntoView({block:'center'});
+          }}>内勤の承認・差戻しへ</AppButton>}
+        </>}
         {restCheck>explicitBreak && <Alert severity="warning">休憩の記録を確認してください。未記録の休憩は自動で差し引いていません。</Alert>}
         {employee && day.workDate===today && enabled && day.pin &&
           <AppButton disabled={disabled} onClick={()=>void save({verb:'submit',kind:clockOut?'clock-out':'clock-in'})}>

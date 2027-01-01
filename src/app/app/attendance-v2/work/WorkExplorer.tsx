@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 import EventNoteIcon from '@mui/icons-material/EventNote';
@@ -17,7 +17,7 @@ import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
 import { validMonth } from '@/features/attendance/payroll/presentation';
 import { workQuery, type InternalReview, type WorkPage, type WorkQuery, type WorkStaff } from '@/features/attendance/work/contract';
-import { dateShift, dayLabel, duration, monthOf, monthRange, shortDate, timestamp, todayJst } from '@/features/attendance/work/format';
+import { dateShift, dayLabel, duration, jstInput, monthOf, monthRange, shortDate, timestamp, todayJst } from '@/features/attendance/work/format';
 import { InternalReviewForm } from '@/features/attendance/work/InternalReviewForm';
 import { WorkNotice, useWorkOperations, type WorkOperations } from '@/features/attendance/work/WorkOperations';
 import { BulkConfirmation, BulkRosterActions, PeriodOverview, summaryOf } from './PeriodOverview';
@@ -29,6 +29,20 @@ const noOp = () => {};
 const uuid = (value:string|null) => z.uuid().safeParse(value).success && value ? value : '';
 const validDate = (value:string|null) => z.iso.date().safeParse(value).success && value ? value : '';
 
+// pushState updates the URL before Next renders the new search params. A
+// fast edit in that gap used the previous day's form, which is keyed by date.
+// Read the same URL synchronously for the selected button and the form.
+const workLocation = new EventTarget();
+function subscribeLocation(changed:()=>void) {
+  workLocation.addEventListener('change',changed);
+  window.addEventListener('popstate',changed);
+  return () => {
+    workLocation.removeEventListener('change',changed);
+    window.removeEventListener('popstate',changed);
+  };
+}
+const locationSearch = () => window.location.search;
+
 function navigate(params:Record<string,string>) {
   const url = new URL(window.location.href);
   for (const [key,value] of Object.entries(params)) {
@@ -36,6 +50,7 @@ function navigate(params:Record<string,string>) {
     else url.searchParams.delete(key);
   }
   window.history.pushState(null,'',url.pathname+url.search);
+  workLocation.dispatchEvent(new Event('change'));
 }
 
 function PeriodPicker({query}:{query:WorkQuery}) {
@@ -137,7 +152,7 @@ function InternalList({reviews,operations}:{reviews:InternalReview[]; operations
   if (!reviews.length) return null;
   const waiting = reviews.filter(r=>r.status==='pending').length;
   return <SectionCard>
-    <Typography variant="h6" component="h2">内勤の承認・差戻し</Typography>
+    <Typography id="work-internal-reviews" tabIndex={-1} variant="h6" component="h2">内勤の承認・差戻し</Typography>
     <Typography variant="body2">承認待ち {waiting}件　承認した勤務はそのまま反映されます。</Typography>
     <Stack divider={<Divider/>} spacing={2} mt={2}>
       {reviews.map(r=><details key={r.pin} open={r.status!=='approved'} data-testid="internal-review">
@@ -162,7 +177,7 @@ function DayPicker({staff,focus}:{staff:WorkStaff;focus:string}) {
     </Stack>
     <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
       {staff.days.map(d=><AppButton key={d.workDate} aria-label={'勤務日 '+d.workDate+' '+dayLabel(d)}
-        variant={d.workDate===focus?'contained':'outlined'} disabled={d.status==='excluded'}
+        aria-pressed={d.workDate===focus} variant={d.workDate===focus?'contained':'outlined'} disabled={d.status==='excluded'}
         intent={d.status==='held' ? 'warning':'primary'} onClick={()=>navigate({day:d.workDate})}
         sx={{minWidth:46,minHeight:44,px:0.75}}>
         <Stack><Typography variant="caption">{d.workDate.slice(5).replace('-','/')}</Typography>
@@ -180,7 +195,9 @@ function useAttendanceList(org:string,query:WorkQuery,valid:boolean) {
 }
 
 function WorkList({org,employee}:{org:string;employee:boolean}) {
-  const params = useSearchParams();
+  const routed = useSearchParams();
+  const search = useSyncExternalStore(subscribeLocation,locationSearch,()=>routed.toString());
+  const params = new URLSearchParams(search);
   const today = todayJst();
   const date = validDate(params.get('day'));
   const fallback = monthRange(monthOf(date || today));
@@ -242,6 +259,10 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
         <InternalList reviews={data.reviews} operations={operations}/>
         {staff && data.enabled && <BulkConfirmation staff={staff} reviews={data.reviews} today={today} operations={operations}/>}
         {staff && day && <DayDetails key={staff.id+focus+day.pin} day={day} staff={staff} employee={employee}
+          canReviewInternal={staff.review && data.reviews.some(review =>
+            review.staffId === staff.id && review.review && review.status === 'approved'
+            && jstInput(review.startAt).slice(0,10) <= day.workDate
+            && jstInput(Date.parse(review.endAt) - 1).slice(0,10) >= day.workDate)}
           approval={data.manualApproval} enabled={data.enabled} today={today} operations={operations}/>}
         {staff?.period && <PeriodOverview key={staff.period.pin+staff.period.history.length} staff={staff}
           period={staff.period} start={start} end={end} enabled={data.enabled} operations={operations}

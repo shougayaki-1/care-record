@@ -148,6 +148,7 @@ const workDay = z.object({
   pin: pin.optional(), pending: z.array(id).default([]), sources: z.array(source).default([]),
   history: z.array(event).default([]), lots: z.array(lot).default([]),
   visitSeconds: count.optional(), internalSeconds: count.optional(), supplementSeconds: count.optional(),
+  restSeconds: count.optional(), interruptedBreaks: z.array(pair).optional(),
   intervals: z.array(pair).default([]), plans: z.array(pair).default([]),
 });
 const totals = {
