@@ -14,7 +14,7 @@ export async function inviteWorker(
   if (!createOnly) await registerClient(admin, client);
   await registerStaff(admin, employee.name);
   await clickMenu(admin, 'アカウント・権限管理');
-  await admin.getByRole('tab', { name: 'ロール' }).click();
+  await admin.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'ロール・権限', exact: true }).click();
   await admin.getByRole('button', { name: 'ロールを作成' }).click();
   const role = admin.getByRole('dialog', { name: '新規ロール作成' });
   await role.getByLabel('ロール名').fill('記録の提出');
@@ -31,7 +31,7 @@ export async function inviteWorker(
   }
   await role.getByRole('button', { name: '作成', exact: true }).click();
   await expect(admin.getByText('ロールを作成しました')).toBeVisible();
-  await admin.getByRole('tab', { name: 'アカウント' }).click();
+  await admin.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'アカウント', exact: true }).click();
   await admin.getByRole('button', { name: '新しい人を招待', exact: true }).click();
   const invitation = admin.getByRole('dialog', { name: '新しいアカウントの招待' });
   await invitation.getByText('記録の提出', { exact: true }).click();

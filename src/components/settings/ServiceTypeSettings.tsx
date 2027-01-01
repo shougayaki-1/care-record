@@ -139,7 +139,7 @@ export default function ServiceTypeSettings({
                 <TableRow key={row.id}>
                   <TableCell sx={{ minWidth: 160 }}>{row.name}</TableCell>
                   <TableCell>
-                    <SwitchField checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
+                    <SwitchField slotProps={{ input: { 'aria-label': row.name + 'を有効にする' } }} checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={1}>
@@ -161,11 +161,11 @@ export default function ServiceTypeSettings({
           rows.map((row) => (
             <Box
               key={row.id}
-              sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}
+              sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}
             >
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-                <Box sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}>{row.name}</Box>
-                <SwitchField checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
+                <Box sx={{ overflowWrap: 'anywhere' }}>{row.name}</Box>
+                <SwitchField slotProps={{ input: { 'aria-label': row.name + 'を有効にする' } }} checked={row.is_active} onChange={() => handleToggleActive(row)} size="small" />
               </Stack>
               <Stack direction="row" spacing={1} mt={1}>
                 <AppButton size="small" variant="outlined" intent="secondary" onClick={() => handleEditOpen(row)} sx={{ flex: 1 }}>編集</AppButton>

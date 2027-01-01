@@ -89,6 +89,9 @@ const reasons: Record<string,string> = {
 export function workReason(value: string | null | undefined) {
   return (value && reasons[value]) || '該当する日の勤務と設定を確認してください。';
 }
+export function hasPendingApproval(day: WorkDay) {
+  return day.reason === 'pending' || day.sources.some(s => s.state === 'pending') || day.pending.length > 0;
+}
 export function dayLabel(d: WorkDay) {
   if (d.status === 'excluded') return '対象外';
   if (d.status === 'ready') {

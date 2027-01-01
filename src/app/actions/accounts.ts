@@ -34,10 +34,11 @@ async function assertDangerousRoleOwnerCheck(
 const VALID_ROLES = ['owner', 'member'] as const;
 type Role = (typeof VALID_ROLES)[number];
 
-type MemberRow = { user_id: string; role: string };
+type MemberRow = { id: string; user_id: string; role: string };
 
 export type AccountOverviewItem = {
-    id: string;
+    id: string; // Auth user for operations on an active account, or invitation ID
+    membershipId?: string; // Office-specific. Never substitute the Auth user ID on rejoin.
     name: string;
     email?: string;
     role: string;  // base org role: 'owner' | 'member'
@@ -53,7 +54,7 @@ export async function getAccountOverview(orgId: string): Promise<ActionResult<{ 
       const { userId, isOwner } = await assertOrgPermission(orgId, 'accounts');
       const sessionClient = await createSessionClient();
       const [{ data: members, error: membersError }, { data: invitations, error: invitationsError }] = await Promise.all([
-          sessionClient.from('organization_members').select('user_id, role').eq('organization_id', orgId),
+          sessionClient.from('organization_members').select('id, user_id, role').eq('organization_id', orgId),
           sessionClient.from('invitations')
               .select('id, target_name, role, role_ids, code, staff_id, staffs(name)')
               .eq('organization_id', orgId)
@@ -108,6 +109,7 @@ export async function getAccountOverview(orgId: string): Promise<ActionResult<{ 
 
       const accounts: AccountOverviewItem[] = memberRows.map((member) => ({
           id: member.user_id,
+          membershipId: member.id,
           name: profileNames.get(member.user_id) || '名前未設定',
           email: authEmails.get(member.user_id),
           role: member.role,

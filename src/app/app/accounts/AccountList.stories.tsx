@@ -1,4 +1,4 @@
-import { responsive, storyMobile } from '@/test/responsive';
+import { responsive } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { AccountList } from './AccountList';
@@ -7,10 +7,10 @@ const meta = {
   ...responsive,
   title: 'Accounts/AccountList', component: AccountList,
   args: {
-    isMobile: storyMobile, currentUserId: 'owner', isFetching: false, canManageAccounts: true, isOwner: true,
+    currentUserId: 'owner', isFetching: false, canManageAccounts: true, isOwner: true,
     accountList: [
-      { id: 'owner', name: '現在のオーナー', role: 'owner', roles: [], status: 'active' },
-      { id: 'member', name: 'メンバー', role: 'member', roles: [{ id: 'care', name: '介護職員', color: null }], status: 'active' },
+      { id: 'owner', membershipId: 'owner-membership', name: '現在のオーナー', role: 'owner', roles: [], status: 'active' },
+      { id: 'member', membershipId: 'member-membership', name: 'メンバー', role: 'member', roles: [{ id: 'care', name: '介護職員', color: null }], status: 'active' },
       { id: 'invite', name: '招待した職員', role: 'member', roles: [], status: 'invited', invitation_code: 'storybook-code', staffName: '職員名簿の名前' },
     ],
     onEditRoles: fn(), onRemove: fn(), onAddOwner: fn(), onCopyInvitation: fn(),
@@ -26,9 +26,15 @@ export const Accounts: Story = {
     await expect(args.onAddOwner).toHaveBeenCalledWith(args.accountList[1]);
   },
 };
-export const Mobile: Story = { args: { isMobile: true }, play: async ({ canvasElement }) => {
+export const Mobile: Story = { play: async ({ canvasElement }) => {
   await expect(within(canvasElement).queryByRole('table')).toBeNull();
-  await expect(within(canvasElement).getByText('名簿: 職員名簿の名前')).toBeVisible();
+  const canvas = within(canvasElement);
+  await expect(canvas.getByText('名簿: 職員名簿の名前')).toBeVisible();
+  const invite = canvas.getByRole('button', { name: '招待した職員のアカウント詳細' });
+  await userEvent.click(invite);
+  await expect(canvas.getByText('職員名簿の名前（参加後に連携）')).toBeVisible();
+  await userEvent.click(canvas.getByRole('button', { name: '一覧へ戻る' }));
+  await waitFor(() => expect(invite).toHaveFocus());
 } };
 export const Loading: Story = { args: { isFetching: true } };
 export const Empty: Story = { args: { accountList: [] } };

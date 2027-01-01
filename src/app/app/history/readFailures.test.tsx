@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 const mocks = vi.hoisted(() => ({ feed: vi.fn(), work: vi.fn(), toast: vi.fn(), loading: false, org: { id: 'org', role: 'owner' } }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { ...mocks.org, effectivePermissions: FULL_PERMISSIONS }, loading: mocks.loading }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('@/app/actions/recordFeed', () => ({ getMyRecordFeed: mocks.feed }));

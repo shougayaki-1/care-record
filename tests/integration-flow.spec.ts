@@ -22,7 +22,7 @@ test.describe('統合フロー', () => {
 
     // 2. 記録の閲覧・作成を許可するロールを作成
     await clickMenu(page, 'アカウント・権限管理');
-    await page.getByRole('tab', { name: 'ロール' }).click();
+    await page.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'ロール・権限', exact: true }).click();
     await page.getByRole('button', { name: 'ロールを作成' }).click();
     const roleDialog = page.getByRole('dialog', { name: '新規ロール作成' });
     await roleDialog.getByLabel('ロール名').fill(roleName);
@@ -37,7 +37,7 @@ test.describe('統合フロー', () => {
     await expect(page.getByText('ロールを作成しました')).toBeVisible({ timeout: 15000 });
 
     // 3. 招待リンクの発行（名前・メールアドレス・名簿紐付け・ロールを指定）
-    await page.getByRole('tab', { name: 'アカウント' }).click();
+    await page.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'アカウント', exact: true }).click();
     await page.getByRole('button', { name: '新しい人を招待' }).click();
     const inviteDialog = page.getByRole('dialog', { name: '新しいアカウントの招待' });
     await inviteDialog.getByText(roleName).click();

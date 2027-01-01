@@ -115,7 +115,8 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await admin.getByRole('option', { name: /^2099-02-01/ }).click();
     await expect(admin.getByRole('combobox', { name: /^所属/ })).toHaveText('東地区');
     await admin.getByRole('link', { name: 'スタッフ名簿へ' }).click();
-    await admin.getByRole('button', { name: employee.name + 'をアーカイブ（退職）' }).click();
+    await admin.getByRole('button', { name: employee.name + 'の職員詳細' }).click();
+    await admin.getByRole('button', { name: '名簿からアーカイブ' }).click();
     await admin.getByRole('link', { name: '退職日と本人の連携を確認' }).click();
     await expect(admin.getByRole('combobox', { name: /^職員/ })).toHaveText(employee.name);
     await expect(admin.getByLabel('退職日（最終在籍日）')).toHaveValue('2098-12-31');

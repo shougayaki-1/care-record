@@ -4,20 +4,20 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useEffect, useRef, useState } from 'react';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { useFetchData } from '@/hooks/useFetchData';
-import { Alert, Box, IconButton, Stack, Tooltip } from '@/components/ui/mui';
+import { Alert, Box, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import SettingsIcon from '@mui/icons-material/Settings';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ArchiveIcon from '@mui/icons-material/Archive';
 import UnarchiveIcon from '@mui/icons-material/Unarchive';
-import PeopleIcon from '@mui/icons-material/People';
+import { checkManagementPermission } from '@/utils/permissions';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { AppButton, AppDialog, AppTextField, DataTable, PageBody, PageHeader, PageLayout, StatusChip, SwitchField, TablePageSkeleton } from '@/components/ui';
+import { AppButton, AppDialog, AppTextField, DataTable, PageBody, InnerPageHeader, PageLayout, SwitchField, TablePageSkeleton } from '@/components/ui';
 import { createClient, setClientArchived, softDeleteClient, updateClientName } from '@/app/actions/clients';
 
 type Client = {
@@ -31,23 +31,31 @@ type Client = {
 const PAGE_SIZE = 20;
 type ReturnHint = {
   userId: string; organizationId: string; query: string; showArchived: boolean;
-  id: string; index: number; expires: number; session: AbortSignal;
+  id: string; index: number; scrollTop: number; scope: string; expires: number; session: AbortSignal;
 };
 // In-memory only. Never include search terms or names in navigation metadata.
 let pending: ReturnHint | undefined;
 
-export default function ClientsPage() {
-  const { currentOrg, userId, loading: wsLoading } = useWorkspace();
-  if (wsLoading || !currentOrg) return <TablePageSkeleton />;
-  return <ClientList key={`${userId}:${currentOrg.id}`} organizationId={currentOrg.id} userId={userId} />;
+function rememberClient(hint: Omit<ReturnHint, 'expires' | 'session'>) {
+  pending = { ...hint, expires: Date.now() + 30 * 60 * 1000, session: captureWorkspaceSession() };
 }
 
-function ClientList({ organizationId, userId }: { organizationId: string; userId: string | null }) {
+export default function ClientsPage() {
+  const { currentOrg, userId, loading, workspaceSelectionPending } = useWorkspace();
+  if (loading || workspaceSelectionPending || !currentOrg) return <TablePageSkeleton />;
+  if (!checkManagementPermission(currentOrg.effectivePermissions, 'clients')) {
+    return <Alert severity="warning">利用者管理を表示できません。</Alert>;
+  }
+  const scope = JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions]);
+  return <ClientList key={scope} scope={scope} organizationId={currentOrg.id} userId={userId} />;
+}
+
+function ClientList({ organizationId, userId, scope }: { organizationId: string; userId: string | null; scope: string }) {
   const router = useRouter();
   const { showToast } = useToast();
   const confirm = useConfirm();
   
-  const [origin, setOrigin] = useState(() => pending && pending.organizationId === organizationId
+  const [origin, setOrigin] = useState(() => pending && pending.scope === scope && pending.organizationId === organizationId
     && pending.userId === userId && !pending.session.aborted && pending.expires > Date.now() ? pending : undefined);
   useEffect(() => { pending = undefined; }, []);
   const [showArchived, setShowArchived] = useState(origin?.showArchived ?? false);
@@ -89,10 +97,12 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
   );
 
   const handleAddClient = async () => {
-    if (!newName.trim() || !clients) return;
+    if (isSubmitting || !newName.trim() || !clients) return;
+    const session = captureWorkspaceSession();
     setIsSubmitting(true);
     try {
       const data = await readActionResult(createClient(organizationId, newName));
+      if (session.aborted) return;
       setClients(current => current && !current.some(client => client.id === data.id)
         ? [{ ...data, assignments: [] }, ...current] : current);
       setOpenAdd(false);
@@ -110,7 +120,7 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
   const handleOpenEdit = (client: Client) => { setEditId(client.id); setEditName(client.name); setOpenEdit(true); };
 
   const handleUpdateClient = async () => {
-      if (!editName.trim() || !clients) return;
+      if (isSubmitting || !editName.trim() || !clients) return;
       setIsSubmitting(true);
       try {
           const result = await readActionResult(updateClientName(organizationId, editId, editName));
@@ -164,37 +174,55 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
     restored.current = true;
     const container = rows.current;
     const row = container?.querySelectorAll<HTMLElement>('[data-client-row]')[target - start];
+    const scroll = container?.closest<HTMLElement>('[data-client-scroll]');
+    if (scroll) scroll.scrollTop = origin.scrollTop;
     (row ?? container)?.focus();
   }, [origin, loading, clients, error, target, start]);
 
   const handleGoSettings = (id: string) => {
     if (userId) {
-      pending = { organizationId, userId, query: search, showArchived, id, index: matches.findIndex(row => row.id === id),
-        expires: Date.now() + 30 * 60 * 1000, session: captureWorkspaceSession() };
+      const scrollTop = rows.current?.closest('[data-client-scroll]')?.scrollTop ?? 0;
+      rememberClient({ organizationId, userId, scope, scrollTop, query: search, showArchived, id,
+        index: matches.findIndex(row => row.id === id) });
     }
     router.push(`/app/clients/${id}`);
   };
 
+  const clientName = (client: Client) => client.archived_at
+    ? <Typography tabIndex={-1} data-client-row={client.id} sx={{ overflowWrap: 'anywhere' }}>{client.name}</Typography>
+    : <AppButton variant="text" data-client-row={client.id} onClick={() => handleGoSettings(client.id)}
+        sx={{ textAlign: 'left', justifyContent: 'flex-start', minWidth: 0, px: 0.5, overflowWrap: 'anywhere' }}>
+        {client.name}
+      </AppButton>;
+  const assignmentCount = (client: Client) => client.assignments.length > 0
+    ? '担当者 ' + client.assignments.length + '名' : '担当未設定';
+  const actions = (client: Client) => <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5} justifyContent="flex-end">
+    {client.archived_at ? <>
+      <Tooltip title="通常の一覧に再表示する"><IconButton onClick={() => handleArchive(client.id, false)}><UnarchiveIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="削除状態にする"><IconButton color="error" onClick={() => handleDelete(client.id)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+    </> : <>
+      <Tooltip title="氏名を編集"><IconButton onClick={() => handleOpenEdit(client)}><EditIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="詳細設定"><IconButton onClick={() => handleGoSettings(client.id)}><SettingsIcon fontSize="small" /></IconButton></Tooltip>
+      <Tooltip title="通常の一覧から非表示にする"><IconButton onClick={() => handleArchive(client.id, true)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
+    </>}
+  </Stack>;
+
   return (
     <PageLayout>
-      <PageBody>
-        <PageHeader
-          title={<Stack direction="row" alignItems="center" gap={1}><PeopleIcon color="action" />利用者管理</Stack>}
-          actions={<>
-            <SwitchField checked={showArchived} onChange={e => {
-              setClients(null);
-              setPage(0);
-              setOrigin(undefined);
-              setShowArchived(e.target.checked);
-            }} label="アーカイブを表示" />
-            <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>
-              新規登録
-            </AppButton>
-          </>}
-        />
-
-        <AppTextField type="search" label="氏名で検索" value={search} size="small" margin="normal"
-          onChange={e => { setSearch(e.target.value); setPage(0); setOrigin(undefined); }} />
+      <InnerPageHeader title="利用者管理" titleComponent="h1" />
+      <PageBody maxWidth={false} data-client-scroll>
+        <Stack direction="row" useFlexGap flexWrap="wrap" gap={1.5} alignItems="center" mb={2}>
+          <AppTextField type="search" label="氏名で検索" value={search} sx={{ maxWidth: '26rem' }}
+            onChange={e => { setSearch(e.target.value); setPage(0); setOrigin(undefined); }} />
+          <SwitchField checked={showArchived} onChange={e => {
+            setClients(null);
+            setPage(0);
+            setOrigin(undefined);
+            setShowArchived(e.target.checked);
+          }} label="アーカイブを表示" />
+          <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}
+            sx={{ ml: { sm: 'auto' } }}>新規登録</AppButton>
+        </Stack>
         {error != null ? (
           <Stack spacing={2} alignItems="flex-start">
             <Alert severity="error">利用者一覧の取得に失敗しました。</Alert>
@@ -210,76 +238,26 @@ function ClientList({ organizationId, userId }: { organizationId: string; userId
               <AppButton intent="secondary" variant="outlined" disabled={current === last} onClick={() => { setOrigin(undefined); setPage(current + 1); }}>次へ</AppButton>
             </>}
           </Stack>
-          <DataTable
-          rows={visible}
-          getRowKey={(client) => client.id}
-          getRowSx={(client) => ({ opacity: client.archived_at ? 0.6 : 1, bgcolor: client.archived_at ? 'background.subtle' : 'inherit' })}
-          emptyTitle={term ? '該当する利用者がいません' : '利用者が登録されていません'}
-          mobileCardRender={(client) => (
-            <Box tabIndex={-1} data-client-row={client.id} sx={{ px: 1.5, opacity: client.archived_at ? 0.6 : 1, bgcolor: client.archived_at ? 'background.subtle' : 'background.paper' }}>
-              <Stack spacing={1.25}>
-                <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={1}>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Stack direction="row" alignItems="center" gap={1}>
-                      <PeopleIcon color="action" fontSize="small" />
-                      <Box sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{client.name}</Box>
-                    </Stack>
-                  </Box>
-                  {client.archived_at ? <StatusChip label="アーカイブ" /> : <StatusChip label="有効" tone="success" />}
-                </Box>
-                <Box display="flex" justifyContent="space-between" alignItems="center" gap={1}>
-                  {client.assignments.length === 0
-                    ? <StatusChip label="⚠️ 担当未設定" tone="warning" />
-                    : <Box sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>担当者 {client.assignments.length}名</Box>
-                  }
-                </Box>
-                <Stack direction="row" justifyContent="flex-end" spacing={0.5} useFlexGap flexWrap="wrap">
-                  {!client.archived_at && (
-                    <>
-                      <Tooltip title="氏名を編集"><IconButton size="small" onClick={() => handleOpenEdit(client)}><EditIcon fontSize="small" /></IconButton></Tooltip>
-                      <Tooltip title="詳細設定"><IconButton size="small" color="primary" onClick={() => handleGoSettings(client.id)}><SettingsIcon fontSize="small" /></IconButton></Tooltip>
-                    </>
-                  )}
-                  {client.archived_at ? (
-                    <>
-                      <Tooltip title="通常の一覧に再表示する"><IconButton size="small" onClick={() => handleArchive(client.id, false)}><UnarchiveIcon /></IconButton></Tooltip>
-                      <Tooltip title="削除状態にする"><IconButton size="small" color="error" onClick={() => handleDelete(client.id)}><DeleteIcon /></IconButton></Tooltip>
-                    </>
-                  ) : (
-                    <Tooltip title="通常の一覧から非表示にする"><IconButton size="small" onClick={() => handleArchive(client.id, true)}><ArchiveIcon /></IconButton></Tooltip>
-                  )}
-                </Stack>
+          <DataTable aria-label="利用者一覧"
+            rows={visible}
+            getRowKey={client => client.id}
+            emptyTitle={term ? '該当する利用者がいません' : '利用者が登録されていません'}
+            mobileCardRender={client => <Stack spacing={0.5}>
+              <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} justifyContent="space-between" alignItems="center">
+                {clientName(client)}
+                <Typography variant="body2">{client.archived_at ? 'アーカイブ' : '有効'}</Typography>
               </Stack>
-            </Box>
-          )}
-          columns={[
-            { key: 'name', header: '利用者氏名', render: (client) => <Box tabIndex={-1} data-client-row={client.id}>{client.name}</Box> },
-            { key: 'status', header: '状態', render: (client) => client.archived_at ? <StatusChip label="アーカイブ" /> : <StatusChip label="有効" tone="success" /> },
-            { key: 'assignments', header: '担当者数', render: (client) =>
-                client.assignments.length === 0
-                  ? <StatusChip label="⚠️ 担当未設定" tone="warning" />
-                  : <>{client.assignments.length}名</>
-            },
-            { key: 'actions', header: '操作', align: 'right', render: (client) => (
-                        <Stack direction="row" justifyContent="flex-end" spacing={1}>
-                            {!client.archived_at && (
-                                <>
-                                    <Tooltip title="氏名を編集"><IconButton size="small" onClick={() => handleOpenEdit(client)}><EditIcon fontSize="small" /></IconButton></Tooltip>
-                                    <Tooltip title="詳細設定"><IconButton size="small" color="primary" onClick={() => handleGoSettings(client.id)}><SettingsIcon fontSize="small" /></IconButton></Tooltip>
-                                </>
-                            )}
-                            
-                            {client.archived_at ? (
-                                <>
-                                    <Tooltip title="通常の一覧に再表示する"><IconButton size="small" onClick={() => handleArchive(client.id, false)}><UnarchiveIcon /></IconButton></Tooltip>
-                                    <Tooltip title="削除状態にする"><IconButton size="small" color="error" onClick={() => handleDelete(client.id)}><DeleteIcon /></IconButton></Tooltip>
-                                </>
-                            ) : (
-                                <Tooltip title="通常の一覧から非表示にする"><IconButton size="small" onClick={() => handleArchive(client.id, true)}><ArchiveIcon /></IconButton></Tooltip>
-                            )}
-                        </Stack>
-            )},
-          ]}
+              <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} justifyContent="space-between" alignItems="center">
+                <Typography variant="body2" color="text.secondary">{assignmentCount(client)}</Typography>
+                {actions(client)}
+              </Stack>
+            </Stack>}
+            columns={[
+              { key: 'name', header: '利用者氏名', render: clientName },
+              { key: 'status', header: '状態', render: client => client.archived_at ? 'アーカイブ' : '有効' },
+              { key: 'assignments', header: '担当者数', render: assignmentCount },
+              { key: 'actions', header: '操作', align: 'right', render: actions },
+            ]}
           />
         </Box>}
       </PageBody>

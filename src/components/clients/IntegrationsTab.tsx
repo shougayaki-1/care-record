@@ -15,8 +15,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
   Divider,
@@ -53,18 +51,17 @@ export function IntegrationsTab({
 }: Props) {
   return (
     <Stack spacing={3}>
-      <Card variant="outlined">
-        <CardContent>
+      <Box sx={{ minWidth: 0, overflowWrap: 'anywhere', '& .MuiChip-clickable': { height: 'auto', minHeight: 44, maxWidth: '100%', '& .MuiChip-label': { whiteSpace: 'normal' } } }}>
           <Stack direction="row" alignItems="center" gap={2} mb={2}>
             <DescriptionIcon color="primary" fontSize="large" />
             <Box>
-              <Typography variant="h6" fontWeight="bold">Googleドキュメント連携</Typography>
+              <Typography variant="h6">Googleドキュメント連携</Typography>
               <Typography variant="body2" color="text.secondary">帳票の雛形（テンプレート）を管理します。</Typography>
             </Box>
           </Stack>
           <Divider sx={{ my: 2 }} />
           <Box mb={4}>
-            <Typography variant="subtitle2" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={1}>
+            <Typography variant="subtitle2" gutterBottom display="flex" alignItems="center" gap={1}>
               <AutoFixHighIcon color="secondary" fontSize="small" /> 1. テンプレートを作成・連携
             </Typography>
             <Typography variant="body2" color="text.secondary" paragraph>
@@ -82,7 +79,7 @@ export function IntegrationsTab({
           <Divider />
           <Box mt={3}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="subtitle2" fontWeight="bold" display="flex" alignItems="center" gap={1}>
+              <Typography variant="subtitle2" display="flex" alignItems="center" gap={1}>
                 <ContentPasteIcon color="primary" fontSize="small" /> 2. 利用可能な差し込みタグ一覧
               </Typography>
               <Button variant="outlined" size="small" startIcon={<CopyAllIcon />} onClick={onCopyAllTags}>全てのタグをコピー</Button>
@@ -94,7 +91,7 @@ export function IntegrationsTab({
             {tagGroups.map((group, groupIndex) => (
               <Accordion key={group.title} defaultExpanded={groupIndex === 0}>
                 <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ bgcolor: 'background.muted' }}>
-                  <Typography fontWeight="bold">{group.title}</Typography>
+                  <Typography>{group.title}</Typography>
                 </AccordionSummary>
                 <AccordionDetails>
                   <Box display="flex" flexWrap="wrap" gap={1}>
@@ -113,7 +110,7 @@ export function IntegrationsTab({
                         const options = item.options?.split(',') || [];
                         return (
                           <Box key={item.id} width="100%" sx={{ p: 1, border: '1px dashed', borderColor: 'divider', borderRadius: 1 }}>
-                            <Typography variant="caption" display="block" mb={0.5} fontWeight="bold">{item.label}</Typography>
+                            <Typography variant="caption" display="block" mb={0.5}>{item.label}</Typography>
                             <Box display="flex" flexWrap="wrap" gap={1}>
                               {options.map((option) => {
                                 const cleanOption = option.trim();
@@ -133,7 +130,7 @@ export function IntegrationsTab({
             ))}
             <Accordion>
               <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ bgcolor: 'background.muted' }}>
-                <Typography fontWeight="bold">共通項目（日付・ヘルパー名など）</Typography>
+                <Typography>共通項目（日付・ヘルパー名など）</Typography>
               </AccordionSummary>
               <AccordionDetails>
                 <Box display="flex" flexWrap="wrap" gap={1}>
@@ -142,8 +139,7 @@ export function IntegrationsTab({
               </AccordionDetails>
             </Accordion>
           </Box>
-        </CardContent>
-      </Card>
+      </Box>
     </Stack>
   );
 }

@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   params: { id: 'client-1' },
   router: { push: vi.fn(), replace: vi.fn(), back: vi.fn() },
   responses: {} as Record<string, unknown>,
-  workspace: { userId: "actor", currentOrg: { id: 'org-1', role: 'owner', effectivePermissions: {} }, loading: false },
+  workspace: { userId: "actor", currentOrg: { id: 'org-1', role: 'owner', effectivePermissions: { management: { clients: true } } }, loading: false },
   toast: { showToast: vi.fn() },
   confirm: vi.fn(),
 }));

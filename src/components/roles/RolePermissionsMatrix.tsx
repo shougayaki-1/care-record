@@ -48,7 +48,8 @@ function ScopeToggle({
           key={opt}
           value={opt}
           disabled={disabled || (opt === 'assigned' && legacyAssigned)}
-          sx={{ minWidth: 36, px: 1, py: 0.25, fontSize: '0.7rem' }}
+          sx={{ minWidth: 36, px: 1, py: 0.5, fontSize: '0.875rem',
+            '@media (any-pointer: coarse)': { minWidth: 44, minHeight: 44 } }}
         >
           {opt === 'assigned' && legacyAssigned ? '担当（対象外）' : SCOPE_LABELS[opt]}
         </ToggleButton>
@@ -107,6 +108,22 @@ const MGMT_ITEMS: Array<{ label: string; key: keyof RolePermissions['management'
   { label: '事業所削除', key: 'organizationDelete', description: '事業所を削除状態にできます。通常は付与しないでください。' },
   { label: 'オーナー移譲', key: 'ownerTransfer', description: '事業所オーナーを別メンバーへ移譲できます。' },
 ];
+
+export function RolePermissionSummary({ value }: { value: RolePermissions }) {
+  const sections = [
+    ['提供記録', RECORD_ROWS.map(({ action, label }) => label + ' ' + SCOPE_LABELS[value.records[action]])],
+    ['シフト', SHIFT_ROWS.map(({ action, label }) => label + ' ' +
+      (requiresAllScopeForShiftWrite(action) && value.shifts[action] === 'assigned' ? '担当（対象外）' : SCOPE_LABELS[value.shifts[action]]))],
+    ['内勤', INTERNAL_WORK_ROWS.map(({ action, label }) => label + ' ' + SCOPE_LABELS[value.internalWork[action]])],
+    ['管理機能', MGMT_ITEMS.filter(({ key }) => value.management[key]).map(({ label }) => label)],
+  ] as const;
+  return <Stack component="dl" spacing={1.5}>
+    {sections.map(([name, permissions]) => <Box key={name}>
+      <Typography component="dt" color="text.secondary" variant="body2">{name}</Typography>
+      <Typography component="dd" sx={{ m: 0 }}>{permissions.join('　') || 'なし'}</Typography>
+    </Box>)}
+  </Stack>;
+}
 
 export default function RolePermissionsMatrix({ value, onChange, disabled, isOwner = false }: Props) {
   const ownerOnlyDescriptionId = useId();
