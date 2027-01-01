@@ -64,9 +64,9 @@ function textField(key,label,value,attrs=''){
 }
 function recordPage(){
  const r=get(detailId)||{client:clients[0],helper:helpers[0],date:today,from:'09:00',to:'10:00',kind:service[0],status:'draft',text:'',state:''};
- const isNew=!get(detailId),read=r.status==='approved';
+ const isNew=!get(detailId),read=exportMode||r.status==='approved';
  const message=!isNew&&missing(r).length?'<div class="notice warn">'+I('warn')+'未入力の項目　'+missing(r).join('、')+'</div>':'';
- return page(isNew?'記録を作成':read?'承認済の記録':r.status==='pending'?'記録の確認・承認':'記録を修正','note',
+ return page(isNew?'記録を作成':exportMode?'帳票・出力の記録':read?'承認済の記録':r.status==='pending'?'記録の確認・承認':'記録を修正','note',
  `<form class="sheet" id="recordForm">
  <div class="line">${!isNew?'<h2>'+r.client+' 様</h2>'+stamp(r.status):'<h2>基本情報</h2>'}</div>
  ${r.reason?'<div class="notice">差戻し理由　'+esc(r.reason)+'</div>':''}${message}
@@ -77,7 +77,7 @@ function recordPage(){
  <div class="pair">${field('from','開始時刻',r.from,'time','required')}${field('to','終了時刻',r.to,'time',!r.to?'class="needs"':'')}</div>
  ${textField('text','サービス内容',r.text,!r.text?'class="needs"':'')}${textField('state','利用者の様子',r.state,!r.state?'class="needs"':'')}</fieldset>
  <div class="actions">${B('backlist','一覧へ戻る','btn secondary')}${read?'':isNew||r.status!=='pending'?B('draft','下書き','btn')+'<button class="btn primary">送信</button>':'<button class="btn primary">変更を保存</button>'}</div>
- </form>`,r.status==='pending'?B('approve','承認','btn primary sm')+B('return','差戻し','btn sm'):'');
+ </form>`,r.status==='pending'&&!exportMode?B('approve','承認','btn primary sm')+B('return','差戻し','btn sm'):'');
 }
 function workPage(){
  const t=attendance||timeEntry,m=workMinutes(t);

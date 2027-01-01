@@ -40,4 +40,12 @@ node docs/mocks/manual-v2/tests/guide.mjs
 node docs/mocks/manual-v2/tests/assistant.mjs
 ```
 
-[操作ガイドのテスト](tests/guide.mjs) は手順ごとの操作対象、検索、リンク先、時刻の入力、両サイトの台本の一致を確認します。[作業画面のテスト](tests/assistant.mjs) は39の質問例、対象件数、処理案、版の変化、初期化などを確認します。これらは合成データを使ったモックの検証です。実際の業務画面・MCP接続の検証は各Issueで実施します。
+[操作ガイドのテスト](tests/guide.mjs) は手順ごとの操作対象、検索、リンク先、時刻の入力、両サイトの台本の一致を確認します。[作業画面のテスト](tests/assistant.mjs) は43の質問例、対象件数、処理案、版の変化、初期化などを確認します。これらは合成データを使ったモックの検証です。実際の業務画面・MCP接続の検証は各Issueで実施します。
+
+6件の資料レビュー指摘に対する[ブラウザ回帰](tests/assistant-browser.cjs)は、ローカルのPlaywrightとChromium／WebKitが利用できる検証環境で任意に実行できます（製品CIへの追加は不要）。既存HTMLのスクリプトとスタイルを空ページに展開し、外部通信を遮断して架空データだけを操作します。
+
+```sh
+node docs/mocks/manual-v2/tests/assistant-browser.cjs
+```
+
+日付範囲と選択対象の整合、未保存入力の破棄確認、否定表現、勤務訂正の確認対象、帳票の閲覧専用詳細、受付期間外の下書き拒否と有効な未完成下書きの保存を検証します。

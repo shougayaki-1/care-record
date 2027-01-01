@@ -131,6 +131,7 @@ function reportPDF(){
  showModal('提供記録の印刷・PDF保存','<p>対象 '+rows.length+'件。印刷画面で「PDFに保存」を選択できます。</p>'+rows.map(r=>'<div class="section"><h3>'+r.client+' 様　'+labels[r.status]+'</h3><p>'+fmt(r.date)+'　'+r.from+' 〜 '+r.to+'　担当 '+r.helper+'</p><p>'+esc(r.text)+'</p><p>'+esc(r.state)+'</p></div>').join('')+B('printNow','印刷画面を開く','btn primary'))
 }
 function startAction(k){
+ if(exportMode)return toast('帳票・出力では承認・差戻しはできません。提供記録一覧を開いてください。');
  if(proposal){reviewProposal();return}
  if(dirty)return toast('入力した変更を先に保存してください。');
  const list=view==='detail'?[get(detailId)]:picked();
@@ -142,8 +143,12 @@ function resetAll(){
  stopTour();modal.close();init();dirty=false;previousList='month';following='';collapsedGroups.clear();guideId=null;document.body.className='';closeNav();paint();startChat();toast('デモを初期状態に戻しました。')
 }
 function updateForm(saveDraft){
- const data=Object.fromEntries(new FormData($('#recordForm')));
+ if(exportMode)return toast('帳票・出力では記録を変更できません。');
+ const form=$('#recordForm'),date=form.elements.date;
+ const data=Object.fromEntries(new FormData(form));
  if(!data.date||!data.from)return toast('日付と開始時刻を確認してください。');
+ // The draft button is not a native submit button. Enforce the same date bounds without requiring the other draft fields.
+ if(data.date<date.min||data.date>date.max)return toast('サービス提供日は受付期間内の日付を入力してください。');
  if(data.to&&data.to<=data.from)return toast('終了は開始より後にしてください。');
  if(!saveDraft&&missing(data).length)return toast('未入力の項目を確認してください。');
  const row=get(detailId),finish=()=>{
@@ -258,7 +263,7 @@ document.addEventListener('submit',e=>{
  }else if(form.id==='newOffice'){
    if(!data.title.trim()||data.from>=data.to)return toast('件名と時間を確認してください。');
    offices.unshift(data);changes.unshift({name:'内勤を記録　'+data.title,ids:[]});modal.close();paint();toast('内勤実績を保存しました。')
- }else if(form.classList.contains('restForm'))applyRest(data);
+ }else if(form.classList.contains('restForm'))guard(()=>applyRest(data));
  else if(form.id==='timeConfirm'){
    attendance={...timeEntry};modal.close();stopTour();paint();toast('未承認として提出しました。');showTab('chat');say('12月18日の訂正を未承認で提出しました。元の承認版は変更されません。');changes.unshift({name:'12月18日　勤務訂正を提出',ids:[]});
  }else if(form.id==='recordForm'){if(proposal)return toast('作成した案を先に確認するか破棄してください。');updateForm(false)}

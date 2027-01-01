@@ -94,7 +94,7 @@ function startChat(){
 }
 function detailAnswer(r){
  const gaps=missing(r);
- const el=say(r.client+' 様の記録は'+labels[r.status]+'です。'+(gaps.length?gaps.join('・')+'が未入力です。実施内容を確認して記入してください。':'入力漏れはありません。'),(r.status==='pending'?cta('ask',gaps.length?'この記録の差戻し案を作る':'この記録の承認案を作る',gaps.length?'この記録を差し戻したい':'この記録を承認したい'):'')+cta('backlist','一覧に戻る','',false));
+ const el=say(r.client+' 様の記録は'+labels[r.status]+'です。'+(gaps.length?gaps.join('・')+'が未入力です。実施内容を確認して記入してください。':'入力漏れはありません。'),(r.status==='pending'&&!exportMode?cta('ask',gaps.length?'この記録の差戻し案を作る':'この記録の承認案を作る',gaps.length?'この記録を差し戻したい':'この記録を承認したい'):'')+cta('backlist','一覧に戻る','',false));
  pinResult(el,[r],true);
 }
 function draftAction(kind,targets){
@@ -125,10 +125,19 @@ function calc(form){
  form.querySelector('.calc').innerHTML=m?'実働　9時間　→　<b>'+duration(m)+'</b>':'勤務時間内で終了を開始より後にしてください。';
  form.querySelector('button').disabled=!m;
 }
+// Share the fixture date interpretation between searches and action proposals.
+function requestedPeriod(q){
+ const date=q.match(/(1[12])(?:月|\/)(\d{1,2})日?/);
+ if(date){const d='2026-'+date[1]+'-'+pad(date[2]);return {start:d,end:d}}
+ if(/今日|昨日/.test(q)){const d=q.includes('今日')?today:'2026-12-28';return {start:d,end:d}}
+ if(!/先月|前の月|11月|今月|12月/.test(q))return null;
+ const {start,end}=defaultFilter(/先月|前の月|11月/.test(q)?11:12);return {start,end};
+}
 function targetsFor(q){
  let candidates=detailId?[get(detailId)]:chosen.size?picked():searchRows().filter(r=>r.status==='pending');
- if(/入力漏れ|不備|空欄/.test(q)&&!/(ない|なし)/.test(q))candidates=candidates.filter(r=>missing(r).length);
- if(/ない|なし|問題な/.test(q))candidates=candidates.filter(r=>!missing(r).length);
+ const clean=/(入力漏れ|記入漏れ|不備|空欄|問題)(が|の)?(ない|なし|無し)/.test(q);
+ if(clean)candidates=candidates.filter(r=>!missing(r).length);
+ else if(/入力漏れ|記入漏れ|不備|空欄/.test(q))candidates=candidates.filter(r=>missing(r).length);
  const whom=clients.find(n=>q.includes(n.split(' ')[0]));if(whom)candidates=candidates.filter(r=>r.client===whom);
  return candidates;
 }
@@ -144,7 +153,8 @@ function answer(raw){
  if(type==='guide'||specialGuide(q))return guideAnswer(q);
  if(type==='help')return say('表示中の記録を絞り込んだり、操作する場所を画面上で案内したりできます。こんな言葉で試してください。',cmd('今月の未承認を見せて')+cmd('先月の入力漏れを確認')+cmd('休憩を入れ忘れた')+cmd('承認方法を教えて'));
  if(type==='explain')return say(/差戻|承認/.test(q)?'「承認待ち」は提出後に確認を待っている記録です。「差戻し」は内容の修正を担当者に依頼した記録です。':'このデモではサービス内容・利用者の様子・終了時刻に空欄があると入力漏れとして表示します。');
- if(isWork&&/提出|確認して/.test(q)&&timeEntry.split&&!attendance)return workConfirm();
+ if(isWork&&/提出|確認して/.test(q)&&timeEntry.split&&!attendance
+  &&(/勤務|勤怠|休憩|訂正|実働/.test(q)||/^(この)?(訂正|申請|内容)?を?(提出|確認)(して|する|したい)?$/.test(q)))return workConfirm();
  if(type==='work'){
   const span=parseSpan(q);
   if(!isWork)go('work',true);
@@ -153,8 +163,13 @@ function answer(raw){
  }
  if(type==='export'||type==='office'||type==='shift'||type==='create'){go(type==='create'?'new':type,true);return say((type==='export'?'帳票・出力':type==='office'?'内勤を記録':type==='shift'?'自分のシフト':'記録を作成')+'を開きました。',cta('manual','手順を読む','',false))}
  if(type==='return'||type==='approve'){
-  if(!isDetail&&!chosen.size&&/先月|今月|11月|12月/.test(q)&&!exportMode&&activeList())showList({...defaultFilter(/先月|11月/.test(q)?11:12),status:'pending'});
   if(!activeList()&&!isDetail||exportMode)return say('提供記録一覧で対象を選んでから操作してください。',cta('ask','承認待ちを表示','未承認の記録を見せて'));
+  const period=requestedPeriod(q);
+  if(period){
+   const selection=isDetail?[get(detailId)]:picked();
+   if(selection.some(r=>!r||r.date<period.start||r.date>period.end))return say('指定期間と選択中の記録の日時が異なります。対象を選び直してください。');
+   if(!isDetail&&!chosen.size)showList({...period,status:'pending'});
+  }
   const rows=targetsFor(q);
   if(specified&&+specified[1]!==rows.length)return say('今の対象は'+rows.length+'件です。指定された件数と異なるため、一覧で対象を選び直してください。');
   if(!rows.length)return say('対象の承認待ち記録がありません。');
@@ -185,8 +200,7 @@ function answer(raw){
  const last=/先月|前の月|11月/.test(q),next=/今月|12月/.test(q);
  const f=last?defaultFilter(11):next?defaultFilter():{...filters};
  f.only=false;f.status='';f.gaps=false;f.clean=false;
- if(/今日|昨日/.test(q))f.end=f.start=q.includes('今日')?today:'2026-12-28';
- const date=q.match(/(1[12])(?:月|\/)(\d{1,2})日?/);if(date)f.end=f.start='2026-'+date[1]+'-'+pad(date[2]);
+ Object.assign(f,requestedPeriod(q)||{});
  if(/全員|全件|全体/.test(q)){f.client='';f.helper='';f.ai=false}
  const who=clients.find(n=>q.includes(n.split(' ')[0])),worker=helpers.find(n=>q.includes(n.split(' ')[0]));
  if(who)f.client=who;if(worker)f.helper=worker;
