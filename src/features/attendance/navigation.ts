@@ -50,7 +50,7 @@ export function attendanceNavigation(a: AttendanceAccess & { publishedTotal?: bo
 
 // Keep only known list filters while navigating within the selected workspace.
 // Never store free-text searches, recipient names, amounts or return URLs.
-export function listLocation(path: string, params: Pick<URLSearchParams, 'get'>) {
+export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> & Partial<Pick<URLSearchParams, 'getAll'>>) {
   if (path === destinations.payroll) return payrollHref(payrollLocation(params));
   const personal = path === destinations.self || path === destinations.personal;
   if (!personal && path !== destinations.work) return null;
@@ -61,7 +61,11 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'>)
     if (value && schema.safeParse(value).success) saved.set(key, value);
   }
   if (params.get('view') === 'list') saved.set('view', 'list');
-  if (personal) return saved.size ? destinations.self + '?' + saved : destinations.self;
+  if (personal) return saved.size ? path + '?' + saved : destinations.self;
+  const status = params.get('workStatus');
+  if (status && ['attention', 'pending', 'ready'].includes(status) && (params.getAll?.('workStatus').length ?? 1) === 1) {
+    saved.set('workStatus', status);
+  }
   const page = params.get('page');
   if (page && /^[1-9]\d{0,5}$/u.test(page) && Number(page) <= 100_000) saved.set('page', page);
   if (saved.has('staff') && validMonth(params.get('payrollMonth') ?? undefined)) {

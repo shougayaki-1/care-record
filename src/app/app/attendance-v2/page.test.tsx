@@ -118,6 +118,22 @@ describe('attendance entry and tabs', () => {
     expect(screen.queryByText('private')).toBeNull();
   });
 
+  it('retains an unsent personal correction after an unrelated payroll grant and clears it on revocation', async () => {
+    mock.path = destinations.personal;
+    mock.get.mockResolvedValueOnce(allow()).mockResolvedValueOnce(allow({ payroll_read: true }))
+      .mockResolvedValueOnce(allow({ own: false, payroll_read: true }));
+    render(<AttendanceMenuScope visible><AttendanceLayout><input aria-label="訂正理由" /></AttendanceLayout></AttendanceMenuScope>);
+    const input = await screen.findByLabelText('訂正理由') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '合成入力' } });
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByRole('link', { name: '給与管理' });
+    expect(screen.getByLabelText('訂正理由')).toBe(input);
+    expect(input.value).toBe('合成入力');
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText(/利用できません/);
+    expect(screen.queryByLabelText('訂正理由')).toBeNull();
+  });
+
   it('removes the old role and protected content on return after revocation', async () => {
     mock.get.mockResolvedValueOnce(allow({ payroll_manage: true })).mockResolvedValue(allow());
     mock.path = destinations.payroll;
@@ -148,7 +164,18 @@ describe('attendance entry and tabs', () => {
 
   it('retains only personal dates and presentation when returning to my attendance', () => {
     const params = new URLSearchParams('start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list&staff=39910000-8812-4bef-b000-0123456789ab&payrollMonth=2026-12&filter=name');
-    expect(listLocation(destinations.personal, params)).toBe(destinations.self+'?start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list');
+    expect(listLocation(destinations.personal, params)).toBe(destinations.personal+'?start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list');
+  });
+
+  it('keeps only one known management status without copying it to a personal day', () => {
+    for (const status of ['attention', 'pending', 'ready']) {
+      const params = new URLSearchParams({ workStatus: status, search: 'discard' });
+      expect(listLocation(destinations.work, params)).toBe(destinations.work + '?workStatus=' + status);
+      expect(listLocation(destinations.self, params)).toBe(destinations.self);
+      params.append('workStatus', status);
+      expect(listLocation(destinations.work, params)).toBe(destinations.work);
+    }
+    expect(listLocation(destinations.work, new URLSearchParams('workStatus=unknown'))).toBe(destinations.work);
   });
 
   it('never grants office settings to someone with read access', () => {

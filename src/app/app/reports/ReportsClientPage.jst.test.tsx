@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.loadPage.mockResolvedValue({ reports: [report], total: 1 });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('provided-record list date labels in JST', () => {
   it('returns from preview to the same row without a second read or a change to the bulk selection', async () => {
@@ -68,6 +68,22 @@ describe('provided-record list date labels in JST', () => {
     fireEvent.click(row);
     fireEvent.click(screen.getByRole('button', { name: '原本を開く' }));
     expect(mocks.push.mock.calls[0][0]).toContain('reportId=synthetic-report');
+  });
+
+  it('returns from an automatic preview to the current page when another row was open before paging', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width: 80rem'), addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    mocks.params = new URLSearchParams('recordStatus=approved');
+    mocks.loadPage.mockResolvedValueOnce({ reports: [report], total: 51 }).mockResolvedValueOnce({
+      reports: [{ ...report, id: 'next', clients: { ...report.clients, name: '次ページ' } }], total: 51,
+    });
+    render(<ReportsClientPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /合成利用者.*の概要/ }));
+    fireEvent.click(screen.getByRole('button', { name: '次へ' }));
+    const next = await screen.findByRole('button', { name: /次ページ.*の概要/ });
+    fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
+    expect(document.activeElement).toBe(next);
   });
 
   it.each(['list', 'export'] as const)('shows both sides of the JST year boundary in the %s view', async (view) => {
