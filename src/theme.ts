@@ -126,7 +126,12 @@ const theme = createTheme({
     },
     MuiFormControlLabel: { styleOverrides: { root: { minWidth: 0, overflowWrap: 'anywhere', [touchInput]: { minHeight: touch.button } } } },
     MuiTab: { styleOverrides: { root: { ...target, borderRadius: 0, padding: '8px 14px', fontSize: type.body, '&.Mui-focusVisible': { ...focus, outlineOffset: -3 } } } },
-    MuiTabs: { styleOverrides: { root: { minHeight: desktop.button }, indicator: { height: 3 } } },
+    MuiTabs: {
+      styleOverrides: {
+        root: { minHeight: desktop.button }, indicator: { height: 3 },
+        scrollButtons: { [touchInput]: { minWidth: touch.button, minHeight: touch.button } },
+      },
+    },
     MuiTextField: { defaultProps: { size: 'small', variant: 'outlined' } },
     MuiFormControl: { defaultProps: { size: 'small' }, styleOverrides: { root: { minWidth: 0, maxWidth: '100%' } } },
     MuiInputLabel: {

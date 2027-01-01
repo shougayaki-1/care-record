@@ -45,7 +45,7 @@ import { checkManagementPermission, type ManagementArea } from '@/utils/permissi
 import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 
 import { AttendanceMenuScope, useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
-import { AppButton } from '@/components/ui';
+import { AppButton, revealCurrentLink } from '@/components/ui';
 import { destinations, home } from '@/features/attendance/navigation';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 
@@ -76,7 +76,7 @@ function PeopleNavigation({ workspace, path }: { workspace: Workspace; path: str
   }}>
     {peopleViews.filter(view => checkManagementPermission(workspace.effectivePermissions, view.area)).map(view => {
       const active = path === view.href;
-      return <AppButton key={view.area} LinkComponent={Link} href={view.href} variant="text"
+      return <AppButton key={view.area} ref={active ? revealCurrentLink : undefined} LinkComponent={Link} href={view.href} variant="text"
         intent={active ? 'primary' : 'secondary'} aria-current={active ? 'page' : undefined}
         sx={{ borderRadius: 0, px: 1.5, minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap',
           borderBottom: 3, borderColor: active ? 'primary.main' : 'transparent' }}>
