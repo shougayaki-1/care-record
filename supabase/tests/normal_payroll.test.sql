@@ -414,6 +414,10 @@ end $$;
 select pg_temp.actor(5);
 select is(jsonb_array_length(public.read_payroll_statements(pg_temp.org(),null,false)),1,'only the explicitly published new revision');
 select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,detail,gross}','1400','linked recipient sees the corrected amount');
+select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,revision}','3',
+  'the first public edition keeps its actual statement revision after two private revisions');
+select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,difference}',null,
+  'a private predecessor is not used to calculate a public difference');
 select pg_temp.actor(1);
 
 -- One hour of actual work across two dates and two rates. The verified
@@ -510,6 +514,51 @@ select pg_temp.actor(1);
 select is(public.read_payroll_statements(null,null,true),'[]'::jsonb,'owner cannot open a former payee desk');
 select is((select jsonb_array_length(s#>'{former,receipts}') from jsonb_array_elements(public.read_payroll_terms(pg_temp.org())->'staff') s
  where (s->>'staffId')::uuid=pg_temp.staff(4)),3,'received contacts visible to authorized office administrator');
+-- The worker's last approved assignment alone is not evidence of
+-- termination. Only an approved end to its employment permits pro-rating.
+reset role;
+create function pg_temp.em(i int) returns uuid immutable strict language sql as $$
+  select ('36f00000-0000-4000-8000-00000000000'||i)::uuid
+$$;
+insert into public.staffs(id,organization_id,name) values(pg_temp.staff(0),pg_temp.org(),'締日前の退職');
+insert into private.attendance_v2_identity_employers values
+  (pg_temp.em(1),now()-interval '8 days',now()-interval '7 days',pg_temp.who(1),gen_random_uuid());
+insert into private.attendance_v2_identity_people values
+  (pg_temp.em(2),now()-interval '8 days',now()-interval '7 days',pg_temp.who(1),gen_random_uuid());
+insert into private.attendance_v2_identity_staff values
+  (pg_temp.em(3),pg_temp.em(1),pg_temp.em(2),now()-interval '8 days',now()-interval '7 days',pg_temp.who(1),gen_random_uuid());
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,
+  legacy_staff_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select kind,pg_temp.em(id),pg_temp.em(1),pg_temp.em(person),case when id=5 then pg_temp.org() end,
+  case when id=5 then pg_temp.staff(0) end,case when id=5 then pg_temp.em(4) end,
+  'approved',lo::date,hi::date,now()-interval '7 days',now()-interval '6 days',pg_temp.who(1),gen_random_uuid()
+from (values ('employer',1,null::int,'2026-01-01',null),('staff',3,3,'2026-01-01',null),
+  ('employment',4,3,'2026-12-12','2026-12-14'),('assignment',5,3,'2026-12-12','2026-12-13')
+) x(kind,id,person,lo,hi);
+create function pg_temp.last_pay() returns jsonb language sql as $$
+  select public.read_payroll_target(pg_temp.org(),pg_temp.staff(0),pg_temp.contract(0),'2026-11-16','2026-12-16')
+$$;
+create function pg_temp.last_op(verb text) returns text language sql as $$
+  select public.apply_payroll_operation(pg_temp.org(),pg_temp.staff(0),pg_temp.contract(0),'2026-11-16','2026-12-16',
+    verb,c->>'pin',(c#>>'{history,0,id}')::uuid,gen_random_uuid())->>'status' from pg_temp.last_pay() c
+$$;
+grant execute on function pg_temp.last_pay(),pg_temp.last_op(text) to authenticated;
+set local role authenticated;
+select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(0),null,null,'2026-12-12',null,pg_temp.policy(),null,
+  gen_random_uuid())->>'status','recorded','no artificial end date on pay terms');
+select is(pg_temp.last_pay()->>'reason','employer','lost assignment during continuing employment is ambiguous');
+reset role;
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,state,effective_from,effective_until,
+  registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,state,effective_from,'2026-12-13',now()-interval '2 days',now()-interval '1 day',
+  approved_by,gen_random_uuid(),version from private.attendance_v2_identity_revisions where entity_id=pg_temp.em(4);
+set local role authenticated;
+select is(pg_temp.close_days(0,'2026-12-12','2026-12-13','2026-12-12',false),'applied','only the confirmed employment is sealed');
+select is(pg_temp.last_pay()#>>'{detail,gross}','1600','unbounded terms with confirmed termination include only the last hour');
+select is(pg_temp.last_op('review'),'recorded','confirmed final employment can be reviewed');
+select is(pg_temp.last_op('finalize'),'recorded','confirmed final employment can be finalized');
+select is(pg_temp.last_pay()->>'state','finalized','the final pay can be reread');
+
 select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,false,false,true);
 select is(pg_temp.change_rate('1234'),'held','stop prevents edits');
 select is(pg_temp.detail()->>'reason','paused','paused register');
@@ -524,6 +573,6 @@ reset role;
 select is((select count(*)::int from private.attendance_v2_statement_events where stage='issue' and membership_id is not null),4,'issuance count stable');
 select ok((select bool_and(s.revision=1 and s.prior_id is null or s.revision>1 and s.prior_id is not null)
   from private.attendance_v2_statements s where s.staff_id=pg_temp.staff(1)),'immutable lineage');
-select is((select count(*)::int from public.audit_events where organization_id=pg_temp.org() and action_type='payroll.finalize'),7,'atomic finalization audit');
+select is((select count(*)::int from public.audit_events where organization_id=pg_temp.org() and action_type='payroll.finalize'),8,'atomic finalization audit');
 select * from finish();
 rollback;
