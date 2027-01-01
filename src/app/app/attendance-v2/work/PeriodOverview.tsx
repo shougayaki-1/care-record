@@ -80,7 +80,8 @@ function Selection({subject, options, operations, mode}:{
         getOptionValue={t=>t.id} getOptionLabel={t=>t.label} disabled={operations.disabled}/>
     </Box>
     {targets.length>100 && <Alert severity="warning">一度に処理できる件数は100件です。</Alert>}
-    {targets.length>0 && <AppTextField label={nonwork?'非勤務の理由（打刻がある場合は必須）':'差戻し理由（差戻しの場合のみ）'}
+    {targets.length>0 && <AppTextField label={nonwork?'非勤務の理由':'差戻し理由'}
+      helperText={nonwork?'打刻がある場合は必須です。':'差し戻す場合のみ入力してください。'}
       value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>}
     <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
       <AppButton disabled={disabled} onClick={()=>void submit(nonwork?'nonwork':'approve')}>

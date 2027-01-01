@@ -9,6 +9,8 @@ import { clock, clockSeconds } from '@/features/attendance/work/format';
 const orderLabels = {earlier:'自事業所より前',later:'自事業所より後',unknown:'未確認'};
 const statusLabels = {scheduled:'所定内',unscheduled:'所定外',unknown:'未確認'};
 const options = (labels: Record<string,string>) => Object.entries(labels).map(([value,label])=>({value,label}));
+const fieldPair = {direction:'row',useFlexGap:true,flexWrap:'wrap',spacing:'0.75rem',sx:{'& > *':{flex:'1 1 12rem'}}} as const;
+const selectSlots = {inputLabel:{shrink:true}};
 
 export function ExternalEvidence({items}:{items:ExternalInterval[]}) {
   if (!items.length) return <Typography variant="body2">他社勤務なし</Typography>;
@@ -42,23 +44,25 @@ export function ExternalForm({save,disabled,previous}:{
   function change(index:number,next:Partial<Line>) {
     setRows(rows.map((row,i)=>i===index?{...row,...next}:row));
   }
-  return <Stack spacing={1.5}>
+  return <Stack spacing="0.75rem">
     <Alert severity="info">他社の名称や給与額は入力しません。確認した時間は自事業所の実働に加算されません。</Alert>
-    <SelectField label="この日の他社勤務" required options={[{value:'none',label:'なし'},{value:'work',label:'あり'}]}
+    <SelectField label="この日の他社勤務" required slotProps={selectSlots} options={[{value:'none',label:'なし'},{value:'work',label:'あり'}]}
       value={mode} onChange={setMode}/>
     {mode==='work' && <>
-      {rows.map((r,i)=><Stack key={i} spacing={1}>
+      {rows.map((r,i)=><Stack key={i} spacing="0.75rem">
         <Typography variant="subtitle2">勤務区間 {i+1}</Typography>
-        <Stack direction={{xs:'column',md:'row'}} spacing={1}>
+        <Stack {...fieldPair}>
           <DateTimeField required kind="time" label="他社での開始" slotProps={{htmlInput:{step:1}}} value={r.start}
             onChange={e=>change(i,{start:e.target.value})}/>
           <DateTimeField required kind="time" label="他社での終了" slotProps={{htmlInput:{step:1}}}
             disabled={r.end==='24:00'} value={r.end==='24:00'?'00:00':r.end} onChange={e=>change(i,{end:e.target.value})}/>
         </Stack>
         <SwitchField label="終了は翌日0時" checked={r.end==='24:00'} onChange={e=>change(i,{end:e.target.checked?'24:00':''})}/>
-        <Stack direction={{xs:'column',md:'row'}} spacing={1}>
-          <SelectField required label="契約を結んだ順序" value={r.order} options={options(orderLabels)} onChange={order=>change(i,{order})}/>
-          <SelectField required label="所定時間の内外" value={r.status} options={options(statusLabels)} onChange={status=>change(i,{status})}/>
+        <Stack {...fieldPair}>
+          <SelectField required label="契約を結んだ順序" slotProps={selectSlots}
+            value={r.order} options={options(orderLabels)} onChange={order=>change(i,{order})}/>
+          <SelectField required label="所定時間の内外" slotProps={selectSlots}
+            value={r.status} options={options(statusLabels)} onChange={status=>change(i,{status})}/>
         </Stack>
         {rows.length>1 && <AppButton variant="text" onClick={()=>setRows(rows.filter((_,j)=>j!==i))}>この区間を外す</AppButton>}
       </Stack>)}

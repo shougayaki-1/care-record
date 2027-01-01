@@ -12,7 +12,6 @@ import { ClaimReview } from './ClaimReview';
 import { workSourceHref } from '@/features/attendance/work/sourceLocation';
 
 type Submit = (command: EventCommand) => Promise<boolean>;
-const row = {xs:'column',sm:'row'} as const;
 const kinds = {external:'他社勤務',work:'勤務補完',break:'休憩',subtract:'勤務の短縮',leave:'休暇',nonwork:'非勤務','clock-in':'出勤打刻','clock-out':'退勤打刻'};
 const states = {pending:'承認待ち',confirmed:'確認済み',remanded:'差戻し',cancelled:'取消済み'};
 const sourceStates = {pending:'承認待ち',approved:'承認済み',remanded:'差戻し',conflict:'要訂正'};
@@ -106,7 +105,7 @@ function Sources({day,staff,operations,enabled,returnHref,reviews,onSource}:{
 
 function SecondsFields({start,end,onStart,onEnd}:{start:string;end:string;onStart:(v:string)=>void;onEnd:(v:string)=>void}) {
   return <>
-    <Stack direction={row} spacing={1.5}>
+    <Stack direction="row" useFlexGap flexWrap="wrap" spacing="0.75rem" sx={{'& > *':{flex:'1 1 12rem'}}}>
       <DateTimeField kind="time" required label="開始時刻" value={start} slotProps={{htmlInput:{step:1}}}
         onChange={e=>onStart(e.target.value)}/>
       <DateTimeField kind="time" required label="終了時刻" disabled={end==='24:00'} value={end==='24:00'?'00:00':end}
@@ -174,7 +173,7 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
       : {}),
     ...(chooseDuty && duty==='separate' ? {separateDuty:true as const}:{}),
   });
-  return <Stack spacing={1.5}>
+  return <Stack spacing="0.75rem">
     <Typography variant="subtitle1" fontWeight={500}>{correctNonwork?'非勤務日の訂正申請':previous?'申請の訂正':'勤務の補完・訂正'}</Typography>
     {correctNonwork && <Alert severity="info">実際に勤務した時間を入力してください。承認されると非勤務の確定が取り消され、勤務に反映されます。</Alert>}
     {!previous && !correctNonwork && <SelectField label="補完・訂正内容" value={kind} options={manualOptions} onChange={setKind}/>}
@@ -187,12 +186,14 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
       }}>{clock(p.start)}の{kinds[p.kind]}を使う</AppButton>)}
     </Stack>}
     <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>
-    {chooseDuty && <SelectField label="前日の勤務との関係" value={duty} onChange={setDuty} options={[
+    {chooseDuty && <SelectField label="前日の勤務との関係" slotProps={{inputLabel:{shrink:true}}}
+      value={duty} onChange={setDuty} options={[
       {value:'continue',label:'前日から続く勤務'},
       {value:'separate',label:'別の勤務を開始'},
     ]}/>}
     {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
-    <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
+    <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)}
+      slotProps={{inputLabel:{shrink:true},htmlInput:{maxLength:500}}}/>
     <AppButton disabled={disabled || !reason.trim() || !(lo<hi) || Boolean(chooseDuty && !duty)} onClick={()=>void submit()}>
       {previous ? '訂正して再申請' : correctNonwork?'非勤務の訂正を申請':submitting?'勤務を申請':kind==='work'?'勤務を追加':'訂正を反映'}
     </AppButton>
@@ -306,7 +307,8 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
         {day.history.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled}/>)}
       </Stack>}
       {enabled && canConfirm && <Stack spacing={1}>
-        <AppTextField label="非勤務の理由（打刻がある場合は必須）" value={note} onChange={e=>setNote(e.target.value)}/>
+        <AppTextField label="非勤務の理由" helperText="打刻がある場合は必須です。"
+          value={note} onChange={e=>setNote(e.target.value)}/>
         <AppButton variant="outlined" disabled={disabled} onClick={()=>void save({verb:'submit',kind:'nonwork',reason:note})}>
           この日を非勤務にする
         </AppButton>
