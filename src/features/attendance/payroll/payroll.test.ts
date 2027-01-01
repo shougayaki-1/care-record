@@ -1,0 +1,114 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candidate/statement';
+import { decodePayrollFile } from './verifiedCsv';
+import { approvedForMonth, contractRange, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
+import { register, settings, target } from './schema';
+
+vi.mock('server-only', () => ({}));
+
+const pin = '8'.repeat(64);
+const staffId = randomUUID();
+const contractId = randomUUID();
+const statementId = randomUUID();
+const recordId = randomUUID();
+const period = { staffId, contractId, periodStart: '2026-12-16', periodEnd: '2027-01-16' };
+const detail = {
+  start: period.periodStart, end: period.periodEnd, seal: 2, calculation: 'multirate', rounding: 'none',
+  worked: 36_000, leave: 0, daily: 7200, weekly: 0, over60: 0, gross: 16800, lines: [
+    { label: '内勤', kind: 'base-pay', day: period.periodStart, unit: 'hour', quantity: 36000,
+      rate: '1600', supplied: false, units: '57600000000000000000000000' },
+    { label: '時間外', kind: 'statutory-premium', day: period.periodStart, unit: 'hour', quantity: 7200,
+      rate: '400', supplied: false, units: '2880000000000000000000000' },
+    { label: '旅費', kind: 'expense', day: period.periodStart, unit: 'metre', quantity: 1500,
+      rate: '0.02', supplied: false, units: '108000000000000000000000' },
+  ],
+};
+
+describe('normal payroll readback', () => {
+  it('checks the original integer units and keeps expense out of gross pay', () => {
+    expect(statementDetail.parse(detail)).toEqual(detail);
+    expect(statementDetail.safeParse({ ...detail, gross: 16830 }).success).toBe(false);
+    const segment = { ...detail.lines[0], until: '2026-12-31' };
+    expect(statementDetail.safeParse({ ...detail, lines: [segment, ...detail.lines.slice(1)] }).success).toBe(true);
+    expect(statementDetail.safeParse({ ...detail, lines: [{ ...segment, until: '2027-01-17' }, ...detail.lines.slice(1)] }).success).toBe(false);
+    const tampered = structuredClone(detail);
+    tampered.lines[2].units = '108000000000000000000001';
+    expect(statementDetail.safeParse(tampered).success).toBe(false);
+    expect(target.parse({ state: 'candidate', reason: null, history: [], pin, detail }).detail).toEqual(detail);
+  });
+
+  it('carries forward only an unambiguous approved period, never a verification hourly rate as monthly pay', () => {
+    const verified = { covered: false, from: '2026-12-16', until: '2027-01-16', source: 'internal', closingDay: 15,
+      unit: 'month', baseYen: null, premiumBasisYen: '1500' };
+    const staff = { staffId, name: 'テスト', groupName: null, employerKnown: true, archived: false,
+      from: null, until: null, terms: [], known: [verified] };
+    const inputs = settings.parse({ enabled: true, staff: [staff] }).staff[0].known!;
+    expect(approvedForMonth(inputs, '2027-01')).toEqual(verified);
+    expect(approvedForMonth(inputs, '2026-12')).toBeUndefined();
+    expect(approvedForMonth([{ ...inputs[0], covered: true }], '2027-01')).toBeUndefined();
+    expect(approvedForMonth([...inputs, ...inputs], '2027-01')).toBeUndefined();
+    expect(settings.safeParse({ enabled: true, staff: [{ ...staff, known: [{ ...verified, baseYen: '1500' }] }] }).success).toBe(false);
+  });
+
+  it('keeps a confirmed zero separate from a missing contract, including homonyms', () => {
+    const first = { staffId, name: 'テスト', groupName: null, state: 'held', reason: 'terms', canManage: true, canOpenWork: false };
+    const second = { ...first, ...period, staffId: randomUUID(), state: 'finalized', reason: null, confirmed: 0 };
+    const { rows } = register.parse({ enabled: true, rows: [first, second] });
+    expect(periodOf(rows[0])).toBeNull();
+    expect(contractRange(rows[0])).toBe('');
+    expect(contractRange({ ...rows[1], contractStart: '2026-12-28', contractEnd: '2027-01-16' }))
+      .toBe('契約の適用　2026-12-28 ～ 2027-01-15');
+    expect(rows[0].confirmed).toBeUndefined();
+    expect(rows[1].confirmed).toBe(0);
+    expect(yen(rows[1].confirmed!)).toBe('0円');
+    expect(rowKey(rows[0])).not.toBe(rowKey(rows[1]));
+    expect(personLabel(rows[0], rows)).not.toBe(personLabel(rows[1], rows));
+    expect(personLabel(rows[1], [rows[1]])).toBe('テスト');
+  });
+
+  it('labels actual inclusive payroll days for cross-year and leap-year periods', () => {
+    expect(dateRange(period.periodStart, period.periodEnd)).toBe('2026-12-16 ～ 2027-01-15');
+    expect(shiftDay('2028-03-01', -1)).toBe('2028-02-29');
+    expect(validMonth('2026-13')).toBe(false);
+    expect(difference(400)).toBe('+400円');
+    expect(difference(-1200)).toBe('-1,200円');
+  });
+});
+
+const digest = (row: string) => createHash('sha256').update(row).digest('hex');
+const initial = {
+  status: 'download', pin, statementId, recordId, sealVersion: 2,
+  amount: { grossYen: 16800, workedSeconds: 36000, dailySeconds: 7200, additionalWeeklySeconds: 0, over60Seconds: 0 },
+};
+const initialRow = ['ordinary-calculation-nonpayment-v2', recordId, 2, 36000, 7200, 16800].join(',');
+const download = { ...initial, outputPin: digest(initialRow), document: {
+  documentKind: 'ordinary-calculation-nonpayment-v2', recordId, sealVersion: 2,
+  workedSeconds: 36000, overtimeSeconds: 7200, grossYen: 16800,
+} };
+
+describe('immutable CSV download', () => {
+  it('only renders the exact bound document, preserving id and byte order', () => {
+    const first = decodePayrollFile(statementId, download);
+    expect(first).toEqual({ status: 'download', recordId,
+      csv: 'document_kind,record_id,seal_version,worked_seconds,overtime_seconds,gross_yen\r\n' + initialRow + '\r\n' });
+    expect(decodePayrollFile(statementId, { ...download, pin: 'f'.repeat(64) })).toEqual(first);
+    expect(decodePayrollFile(randomUUID(), download)).toBeNull();
+    expect(decodePayrollFile(statementId, { ...download, outputPin: pin })).toBeNull();
+    expect(decodePayrollFile(statementId, { ...download, recordId: randomUUID() })).toBeNull();
+    expect(decodePayrollFile(statementId, { ...download, sealVersion: 3 })).toBeNull();
+    expect(decodePayrollFile(statementId, { ...download, document: { ...download.document, worker: 'NG' } })).toBeNull();
+  });
+
+  it('retains both record ids and signed differences without an extra gross row', () => {
+    const previous = randomUUID();
+    const row = ['ordinary-adjustment-nonpayment-v1', previous, recordId, -900, -300].join(',');
+    const raw = { ...initial, outputPin: digest(row), document: {
+      documentKind: 'ordinary-adjustment-nonpayment-v1', priorRecordId: previous, revisedRecordId: recordId,
+      workedSecondsDifference: -900, grossYenDifference: -300,
+    } };
+    expect(decodePayrollFile(statementId, raw)?.csv)
+      .toBe('document_kind,prior_record_id,revised_record_id,worked_seconds_difference,gross_yen_difference\r\n' + row + '\r\n');
+    expect(decodePayrollFile(statementId, { ...raw, document: { ...raw.document, grossYenDifference: 300 } })).toBeNull();
+  });
+});
