@@ -168,7 +168,7 @@ begin
   return jsonb_build_object('eligible',eligible,'payrollEligible',eligible and not coalesce(a.payroll_excluded,false),
     'employerId',employer,'workerId',worker,'from',lo,'until',hi,'employmentId',a.employment_id,
     'version',concat_ws('/',coalesce(a.version,0),coalesce(assignment_version,0),coalesce(employer::text,'-')),
-    'groupId',a.group_id,'groupName',g);
+    'assignmentVersion',assignment_version,'groupId',a.group_id,'groupName',g);
 end $$;
 
 -- Authorization changes and ordinary owner transfers use the same order:
@@ -631,8 +631,9 @@ begin
     and not (prior.recipient_id is null and s.user_id is not null and exists(
       select from private.attendance_account_bindings b
       where (b.organization_id,b.staff_id,b.version,b.user_id)=(p_org,p_staff,binding,s.user_id)
-        and b.initial_assignment and daterange(prior.starts_on,prior.ends_before,'[)')
-          @> (b.recorded_at at time zone 'Asia/Tokyo')::date
+        -- The corrected interval is authoritative. A mistaken earlier
+        -- termination must not permanently disqualify a verified first link.
+        and b.initial_assignment
         and daterange(p_starts_on,p_ends_before,'[)') @> (b.recorded_at at time zone 'Asia/Tokyo')::date));
   if keep_recipient and prior.ends_before<=today and (p_ends_before is null or p_ends_before>today)
     and prior.recipient_id is not null and s.user_id is not null then

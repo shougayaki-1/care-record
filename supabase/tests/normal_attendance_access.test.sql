@@ -107,6 +107,24 @@ update public.organization_members set role='owner' where id=pg_temp.member(4);
 update public.organization_members set role='member' where id=pg_temp.member(4);
 select is(private.attendance_can(pg_temp.org(),pg_temp.staff(2),'internal_approve'),false,'owner demotion never restores a former grant');
 select pg_temp.actor(1);
+savepoint corrected_end;
+-- Synthetic initial owner-verified link during the previous week.
+insert into private.attendance_account_bindings(organization_id,staff_id,user_id,initial_assignment,recorded_by,recorded_at)
+ values(pg_temp.org(),pg_temp.staff(2),pg_temp.who(2),true,pg_temp.who(1),now()-interval '7 days');
+select set_config('test.past_version',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),0,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(2)),
+  pg_temp.today()-30,pg_temp.today()-7,null,false,false,false,false)::text,true);
+select is((select recipient_id from private.attendance_employments(pg_temp.org(),pg_temp.staff(2))),null::uuid,
+  'an initially backdated employment cannot attach a later link');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.past_version')::bigint,
+  (select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(2)),
+  pg_temp.today()-30,pg_temp.today()-6,null,false,false,false,false);
+select is((select recipient_id from private.attendance_employments(pg_temp.org(),pg_temp.staff(2))),pg_temp.who(2),
+  'correcting the final day restores the verified first assignment inside that employment');
+select pg_temp.actor(2);
+select ok(private.attendance_former(pg_temp.org(),pg_temp.staff(2),pg_temp.who(2)),
+  'the corrected recipient can use the ordinary former window');
+rollback to corrected_end;
 savepoint late_assignment;
 select set_config('test.known_period',public.set_attendance_staff(pg_temp.org(),pg_temp.staff(4),0,0,pg_temp.today()-60,null,
   null,false,false,false,false)::text,true);
