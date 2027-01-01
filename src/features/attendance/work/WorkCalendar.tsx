@@ -135,7 +135,7 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         gridColumnStart: index === 0 ? new Date(date).getUTCDay() + 1 : undefined,
         flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start',
         p: 0.5, minWidth: 44, minHeight: 72, fontWeight: 400, textAlign: 'left',
-        whiteSpace: 'normal', overflowWrap: 'anywhere', borderRadius: 0, lineHeight: 1.35,
+        whiteSpace: 'normal', overflowWrap: 'anywhere', borderRadius: 0, lineHeight: 1.35, boxShadow: 'none',
         borderRight: 1, borderBottom: 1, borderColor: 'divider',
         color: 'text.primary', bgcolor: 'background.paper',
         '&:hover': { bgcolor: 'background.default' },
@@ -224,7 +224,7 @@ export function WorkCalendar({ days, start, end, focus, today, view, onDay, onVi
       <Stack direction="row" role="group" aria-label="勤務の表示方法" useFlexGap flexWrap="wrap">
         {(['calendar', 'list'] as const).map(choice => <AppButton key={choice} variant="outlined"
           intent="secondary" aria-pressed={choice === view} onClick={() => { if (choice !== view) onView(choice); }}
-          sx={{ '&[aria-pressed=true]': { bgcolor: 'action.selected', color: 'primary.dark', borderBottom: 3 } }}>
+          sx={{ '&[aria-pressed=true]': { bgcolor: 'action.selected', color: 'primary.dark' } }}>
           {choice === 'calendar' ? 'カレンダー' : '一覧'}
         </AppButton>)}
       </Stack>

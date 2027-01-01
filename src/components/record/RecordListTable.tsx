@@ -58,12 +58,13 @@ export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '�
   const client = (row: RecordListRow) => onPreview ? (
     <AppButton variant="text" onClick={() => onPreview(row.id)} data-record-preview={row.id}
       aria-label={row.client + ' ' + row.start + 'の概要'} aria-pressed={previewId === row.id}
-      sx={{ textAlign: 'start', justifyContent: 'flex-start', fontSize: '1rem', px: 0.5 }}>
+      sx={{ textAlign: 'start', justifyContent: 'flex-start', fontSize: '0.875rem', fontWeight: 500, color: 'text.primary', px: 1,
+        '&[aria-pressed=true]:not(.Mui-disabled)': { boxShadow: 'none', bgcolor: 'transparent', fontWeight: 600 } }}>
       {row.client}
     </AppButton>
   ) : row.client;
   const status = (row: RecordListRow) => (
-    <Typography variant="body2" component="span" color={row.statusColor === 'error' ? 'error' : 'text.primary'}>
+    <Typography variant="body2" component="span" color={row.statusColor === 'error' ? 'error' : 'text.secondary'}>
       {row.status}
     </Typography>
   );

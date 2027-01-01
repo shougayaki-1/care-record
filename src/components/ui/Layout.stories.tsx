@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, waitFor, within } from 'storybook/test';
 import { Alert, Stack } from '@mui/material';
 import { AppButton } from './AppButton';
+import { designTokens } from '@/theme';
 import { EmptyState, PageBody, PageHeader, PageLayout, PageSection, PageToolbar, ScrollableActions, StatusChip, revealCurrentLink } from './Layout';
 
 const LayoutShowcase = () => (
@@ -61,5 +62,6 @@ export const CurrentView: StoryObj<typeof meta> = {
       });
     }
     await expect(current).not.toHaveFocus();
+    await expect(current).toHaveStyle({ borderRadius: designTokens.radius.capsule, backgroundColor: designTokens.brand.light });
   },
 };

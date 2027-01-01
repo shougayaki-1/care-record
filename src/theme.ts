@@ -16,16 +16,17 @@ declare module '@mui/material/styles' {
 }
 
 export const designTokens = {
-  brand: { main: brandColor, light: '#E8EEFC', dark: '#1B44A3', contrastText: '#FFFFFF' },
-  text: { primary: '#202124', secondary: '#5F6368' },
-  surface: { canvas: '#F6F7F9', paper: '#FFFFFF' },
-  border: { divider: '#DADCE0', input: '#80868B' },
+  brand: { main: brandColor, light: '#E0E9FD', dark: '#1B44A3', contrastText: '#FFFFFF' },
+  text: { primary: '#202124', secondary: '#60646D' },
+  surface: { canvas: '#F6F8FC', paper: '#FFFFFF', muted: '#E9EFF8', hover: '#F4F7FC', tableHeader: '#F9FAFC' },
+  border: { divider: '#DFE3EB', row: '#E9ECF2', input: '#80868B' },
   status: { error: '#B3261E', warning: '#805500', dangerSurface: '#FFF5F5', warningSurface: '#FFF8E1', aiHighlight: '#FFFDE7' },
-  radius: { control: 4, field: 6, card: 8, dialog: 12 },
+  // Capsule is a CSS length, not a MUI sx multiplier. Structural surfaces stay flat.
+  radius: { control: 0, field: 0, card: 0, dialog: 0, capsule: '999px' },
   spacing: 8,
-  type: { body: '1rem', supporting: '0.875rem', section: '1.125rem', page: '1.625rem' },
-  desktop: { button: 36, input: 40, row: 40, doubleRow: 56 },
-  touch: { button: 44, input: 44, row: 48, doubleRow: 64 },
+  type: { body: '0.9375rem', supporting: '0.875rem', section: '1.0625rem', page: '1.55rem' },
+  desktop: { button: 40, input: 40, row: 52, doubleRow: 58 },
+  touch: { button: 48, input: 48, row: 56, doubleRow: 64 },
   shadow: { floating: '0 8px 32px rgba(30, 42, 70, 0.12)' },
 } as const;
 
@@ -37,9 +38,9 @@ const target = {
   [touchInput]: { minHeight: touch.button, minWidth: touch.button },
 };
 const selected = {
-  color: brand.dark, backgroundColor: brand.light, boxShadow: `inset 0 -3px ${brand.main}`,
+  color: brand.dark, backgroundColor: brand.light, boxShadow: `inset 0 0 0 1px ${brand.main}`,
   '&:hover': { backgroundColor: brand.light },
-  '@media (forced-colors: active)': { borderBottom: '3px solid Highlight' },
+  '@media (forced-colors: active)': { outline: '2px solid Highlight', outlineOffset: -2 },
 };
 
 const theme = createTheme({
@@ -54,25 +55,25 @@ const theme = createTheme({
     error: { main: status.error, light: status.dangerSurface, contrastText: surface.paper },
     warning: { main: status.warning, light: status.warningSurface, contrastText: surface.paper },
     background: {
-      default: surface.canvas, paper: surface.paper, subtle: surface.canvas, muted: surface.canvas,
+      default: surface.canvas, paper: surface.paper, subtle: surface.hover, muted: surface.muted,
       tint: brand.light, danger: status.dangerSurface, warning: status.warningSurface,
       success: surface.canvas, aiHighlight: status.aiHighlight,
     },
-    action: { active: text.secondary, hover: surface.canvas, selected: brand.light },
+    action: { active: text.secondary, hover: surface.hover, selected: brand.light },
     divider: border.divider,
     text,
   },
   shape: { borderRadius: radius.control },
   typography: {
-    fontFamily: 'Roboto, "Hiragino Sans", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif',
     fontWeightBold: 600,
-    h4: { fontSize: type.page, fontWeight: 600, lineHeight: 1.35 },
-    h5: { fontSize: type.page, fontWeight: 500, lineHeight: 1.35 },
+    h4: { fontSize: type.page, fontWeight: 500, lineHeight: 1.42, letterSpacing: '-0.025em' },
+    h5: { fontSize: type.page, fontWeight: 500, lineHeight: 1.42, letterSpacing: '-0.02em' },
     h6: { fontSize: type.section, fontWeight: 500, lineHeight: 1.4 },
     subtitle1: { fontWeight: 500 },
-    body1: { fontSize: type.body },
-    body2: { fontSize: type.supporting },
-    caption: { fontSize: type.supporting, lineHeight: 1.5 },
+    body1: { fontSize: type.body, lineHeight: 1.6 },
+    body2: { fontSize: type.supporting, lineHeight: 1.55 },
+    caption: { fontSize: '0.8125rem', lineHeight: 1.5 },
     button: { fontWeight: 500, textTransform: 'none', lineHeight: 1.5 },
   },
   components: {
@@ -88,10 +89,10 @@ const theme = createTheme({
       defaultProps: { disableElevation: true },
       styleOverrides: {
         root: {
-          ...target, borderRadius: radius.control, paddingInline: 12, maxWidth: '100%',
+          ...target, borderRadius: radius.capsule, paddingInline: 16, maxWidth: '100%',
           overflowWrap: 'anywhere', textAlign: 'center',
           '&:focus-visible, &.Mui-focusVisible': focus,
-          '&[aria-pressed="true"]:not(.Mui-disabled)': selected,
+          '&[aria-pressed="true"]:not(.Mui-disabled), &[aria-current="page"]:not(.Mui-disabled)': selected,
           '&.Mui-disabled': { color: text.secondary, borderColor: border.divider, backgroundColor: surface.canvas },
           variants: [
             { props: { variant: 'contained', color: 'primary' }, style: { '&:hover': { backgroundColor: brand.dark } } },
@@ -100,14 +101,14 @@ const theme = createTheme({
             } },
             { props: { variant: 'outlined', color: 'secondary' }, style: { color: text.primary } },
             { props: { variant: 'text' }, style: {
-              paddingInline: 8, '&:hover': { textDecoration: 'underline', backgroundColor: surface.canvas },
+              paddingInline: 12, '&:hover': { backgroundColor: surface.hover },
             } },
             { props: { size: 'small' }, style: { fontSize: type.supporting } },
           ],
         },
       },
     },
-    MuiIconButton: { styleOverrides: { root: { ...target, padding: 6 } } },
+    MuiIconButton: { styleOverrides: { root: { ...target, borderRadius: '50%', padding: 6 } } },
     MuiCheckbox: { styleOverrides: { root: { ...target, padding: 6 } } },
     MuiRadio: { styleOverrides: { root: { ...target, padding: 6 } } },
     MuiSwitch: {
@@ -125,10 +126,10 @@ const theme = createTheme({
       },
     },
     MuiFormControlLabel: { styleOverrides: { root: { minWidth: 0, overflowWrap: 'anywhere', [touchInput]: { minHeight: touch.button } } } },
-    MuiTab: { styleOverrides: { root: { ...target, borderRadius: 0, padding: '8px 14px', fontSize: type.body, '&.Mui-focusVisible': { ...focus, outlineOffset: -3 } } } },
+    MuiTab: { styleOverrides: { root: { ...target, minHeight: 48, borderRadius: 0, padding: '10px 18px', fontSize: type.supporting, color: text.secondary, '&.Mui-focusVisible': { ...focus, outlineOffset: -3 } } } },
     MuiTabs: {
       styleOverrides: {
-        root: { minHeight: desktop.button }, indicator: { height: 3 },
+        root: { minHeight: 48 }, indicator: { height: 3, borderRadius: '3px 3px 0 0' },
         scrollButtons: { [touchInput]: { minWidth: touch.button, minHeight: touch.button } },
       },
     },
@@ -136,8 +137,8 @@ const theme = createTheme({
     MuiFormControl: { defaultProps: { size: 'small' }, styleOverrides: { root: { minWidth: 0, maxWidth: '100%' } } },
     MuiInputLabel: {
       styleOverrides: { outlined: {
-        '&.MuiInputLabel-shrink': { transform: 'translate(14px, -0.55em) scale(0.75)' },
-        '&.MuiInputLabel-shrink.Mui-focused': { backgroundColor: surface.paper },
+        '&.MuiInputLabel-sizeSmall:not(.MuiInputLabel-shrink)': { transform: 'translate(18px, 9px) scale(1)' },
+        '&.MuiInputLabel-shrink': { transform: 'translate(20px, -0.55em) scale(0.75)', backgroundColor: surface.paper },
       } },
     },
     MuiSelect: {
@@ -163,19 +164,20 @@ const theme = createTheme({
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
-          minHeight: desktop.input, borderRadius: radius.field, backgroundColor: surface.paper,
+          minHeight: desktop.input, borderRadius: radius.capsule, backgroundColor: surface.paper,
+          '&.MuiInputBase-multiline': { borderRadius: radius.field },
           [touchInput]: { minHeight: touch.input },
           '&:has(:focus-visible)': focus,
           '& > input:focus-visible, & > textarea:focus-visible': { outline: 'none' },
         },
         input: {
-          minWidth: 0,
+          minWidth: 0, paddingInline: 18,
           '&:is(input):not(.MuiAutocomplete-input)': {
             boxSizing: 'border-box', height: 'auto', minHeight: desktop.input,
             [touchInput]: { minHeight: touch.input },
           },
         },
-        notchedOutline: { borderColor: border.input },
+        notchedOutline: { borderColor: border.input, paddingInline: 14 },
       },
     },
     MuiPaper: {
@@ -199,7 +201,7 @@ const theme = createTheme({
     MuiChip: {
       defaultProps: { size: 'small' },
       styleOverrides: {
-        root: { borderRadius: radius.control, fontSize: type.supporting, fontWeight: 400 },
+        root: { borderRadius: radius.capsule, fontSize: type.supporting, fontWeight: 400 },
         clickable: target,
         deletable: { minHeight: desktop.button, [touchInput]: { minHeight: touch.button } },
         label: { minWidth: 0, overflowWrap: 'anywhere', lineBreak: 'anywhere' },
@@ -212,11 +214,11 @@ const theme = createTheme({
         action: { maxWidth: '100%', paddingLeft: 4, marginRight: 0 },
       },
     },
-    MuiTableHead: { styleOverrides: { root: { backgroundColor: surface.canvas } } },
+    MuiTableHead: { styleOverrides: { root: { backgroundColor: surface.tableHeader } } },
     MuiTableCell: {
       styleOverrides: {
-        root: { padding: '2px 12px', borderColor: border.divider, fontSize: type.supporting },
-        head: { color: text.secondary, fontWeight: 500, height: desktop.button },
+        root: { padding: '6px 14px', borderColor: border.row, fontSize: type.supporting, lineHeight: 1.45 },
+        head: { color: text.secondary, fontWeight: 500, fontSize: '0.8125rem', height: desktop.button },
         body: { height: desktop.row, [touchInput]: { height: touch.row } },
         alignRight: { fontVariantNumeric: 'tabular-nums' },
       },
@@ -224,6 +226,7 @@ const theme = createTheme({
     MuiTableRow: {
       styleOverrides: { root: {
         '&[data-lines="2"]': { height: desktop.doubleRow, [touchInput]: { height: touch.doubleRow } },
+        '&.MuiTableRow-hover:hover': { backgroundColor: surface.hover },
         '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: brand.light },
         '&.Mui-selected > :first-of-type': { boxShadow: `inset 3px 0 ${brand.main}` },
       } },
@@ -231,7 +234,7 @@ const theme = createTheme({
     MuiTableContainer: { styleOverrides: { root: { backgroundColor: surface.paper, boxShadow: 'none', borderRadius: 0 } } },
     MuiAppBar: {
       defaultProps: { elevation: 0, color: 'inherit' },
-      styleOverrides: { root: { backgroundColor: surface.paper, color: text.primary, borderBottom: `1px solid ${border.divider}` } },
+      styleOverrides: { root: { backgroundColor: surface.canvas, color: text.primary, borderBottom: `1px solid ${border.divider}` } },
     },
   },
 });

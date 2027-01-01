@@ -118,14 +118,13 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
   return <Permission.Provider value={data}>
     <Stack sx={{ minWidth: 0, minHeight: 0, height: '100%', width: '100%', bgcolor: 'background.paper' }}>
       {tabs.length > 0 && <Box component="nav" aria-label="勤怠・給与のメニュー"
-        sx={{ display: { xs: 'flex', md: 'none' }, overflowX: 'auto', gap: 0.5, px: 1,
+        sx={{ display: { xs: 'flex', md: 'none' }, overflowX: 'auto', gap: 0.5, px: 1.5, py: 0.75,
           borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         {tabs.map(tab => {
           const active = path === tab.href || path.startsWith(tab.href + '/');
           return <AppButton LinkComponent={Link} key={tab.href} ref={active ? revealCurrentLink : undefined} href={lists[tab.href] ?? tab.href}
             aria-current={active ? 'page' : undefined} variant="text" intent="secondary"
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', minHeight: 44, borderRadius: 0, borderBottom: 3,
-              borderColor: active ? 'primary.main' : 'transparent', color: active ? 'primary.dark' : 'text.secondary' }}>
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap', minHeight: 44, bgcolor: active ? 'background.tint' : 'transparent', color: active ? 'primary.dark' : 'text.secondary' }}>
             {tab.label}
           </AppButton>;
         })}
