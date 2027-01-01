@@ -469,7 +469,7 @@ declare
  prior_event uuid; sources jsonb; prior_scope jsonb; current_scope jsonb; shortened boolean;
 begin
  select exists(select from private.attendance_live_events(p_org,p_staff,p_day-1) e
-    where e.kind in ('subtract','break') and e.state='confirmed' and e.credited @> 86399) into shortened;
+    where e.kind='subtract' and e.state='confirmed' and e.credited @> 86399) into shortened;
  if not shortened then
    select e.event_id into prior_event from private.attendance_live_events(p_org,p_staff,p_day-1) e
      where e.kind='work' and e.state='confirmed' and e.credited @> 86399 order by e.revision desc limit 1;
@@ -477,7 +477,7 @@ begin
  select jsonb_agg(s.version_pin order by s.version_pin) into sources
    from private.attendance_source_rows(p_org,p_staff,p_day-1) s
    where s.state='approved' and s.ends=86400
-     and case when s.finish then not p_transfer else not shortened and not (s.breaks @> 86399) end;
+     and case when s.finish then not p_transfer else not shortened end;
  if prior_event is null and sources is null then return null; end if;
  prior_scope:=private.attendance_staff_scope(p_org,p_staff,p_day-1);
  if prior_scope->>'eligible' is distinct from 'true' then return null; end if;
@@ -628,7 +628,12 @@ begin
  elapsed:=private.attendance_duration(worked);
  if p_validate_transfer and transfer_pins is not null then
    transfer_pin:=private.attendance_transfer_pin(p_org,p_staff,p_day);
-   if transfer_pin is null or transfer_pins is distinct from array[transfer_pin] or not (worked @> 0) then
+   -- A rest spanning midnight reduces payable time without changing the
+   -- declared duty. A correction moving the start past midnight does not.
+   if transfer_pin is null or transfer_pins is distinct from array[transfer_pin]
+     or not (manual_carry @> 0) or exists (
+       select from private.attendance_live_events(p_org,p_staff,p_day) e
+       where e.kind='subtract' and e.state='confirmed' and e.credited @> 0) then
      continuity_conflict:=true;
    end if;
  end if;
