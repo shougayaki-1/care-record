@@ -8,7 +8,15 @@ import { attendanceError, readAttendanceAccess } from '@/features/attendance/acc
 import { attendanceSettings, settingChange, type SettingChange } from '@/features/attendance/settings';
 
 export async function getAttendanceAccess(organizationId: string) {
-  return withActionResult('getAttendanceAccess', () => readAttendanceAccess(organizationId));
+  return withActionResult('getAttendanceAccess', async () => {
+    const access = await readAttendanceAccess(organizationId);
+    // A published aggregate can have a different audience from the roster.
+    // An unavailable historical release never disables ordinary attendance.
+    const client = await createSessionClient();
+    const publishedTotal = await Promise.resolve(client.rpc('has_attendance_total_access', { p_org: organizationId }))
+      .then(({ data, error }) => !error && data === true, () => false);
+    return { ...access, publishedTotal };
+  });
 }
 
 async function loadSettings(organizationId: string) {

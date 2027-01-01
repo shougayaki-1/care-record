@@ -26,7 +26,7 @@ test('attendance connector exposes only explicitly approved projections', async 
   let handle;
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
   Object.defineProperty(globalThis, 'Deno', { configurable: true, value: {
-    env: { get: key => key === 'CARE_RECORD_ATTENDANCE_V2_ENABLED' ? 'true' : 'https://fixture.invalid' },
+    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return 'https://fixture.invalid'; } },
     serve: handler => { assert.equal(handle, undefined); handle = handler; },
   } });
   t.after(() => {

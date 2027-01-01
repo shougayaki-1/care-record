@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to public, extensions;
-select plan(35);
+select plan(41);
 
 create function pg_temp.vi(i int) returns uuid language sql immutable
 as $$select ('15100000-7800-4000-8000-'||pg_catalog.lpad(i::text,12,'0'))::uuid$$;
@@ -174,16 +174,16 @@ select ok((select count(*)=4 and bool_and(relrowsecurity and relforcerowsecurity
  where oid in ('private.attendance_v2_total_artifacts'::regclass,'private.attendance_v2_total_releases'::regclass,
  'private.attendance_v2_total_stops'::regclass,'private.attendance_v2_total_authorities'::regclass)),'forced RLS');
 create function pg_temp.total(i integer,ch text) returns jsonb language sql volatile as $$
- select public.read_attendance_v2_group_total(pg_temp.vi(1),pg_temp.vi(i),ch)
+ select public.read_attendance_group_total(pg_temp.vi(1),pg_temp.vi(i),ch)
 $$;
-select ok(public.has_attendance_v2_total_access(:'office'),'authorized form without a list');
+select ok(public.has_attendance_total_access(:'office'),'authorized form without a list');
 select is(pg_temp.total(600,'cache'),null::jsonb,'no cache fallback to current');
 select is(pg_temp.total(600,'export'),null::jsonb,'no export fallback to current');
 select is(pg_temp.total(600,'mcp'),null::jsonb,'no MCP from a web session');
 select is(pg_temp.total(600,'job'),null::jsonb,'a recalculation job cannot disclose anything');
-select is(public.read_attendance_v2_group_total(pg_temp.vi(2),pg_temp.vi(600),'api'),null::jsonb,'different organization');
+select is(public.read_attendance_group_total(pg_temp.vi(2),pg_temp.vi(600),'api'),null::jsonb,'different organization');
 select pg_temp.vactor(13) as other_session \gset
-select ok(not public.has_attendance_v2_total_access(:'office'),'membership does not expose the form');
+select ok(not public.has_attendance_total_access(:'office'),'membership does not expose the form');
 select is(pg_temp.total(600,'web'),null::jsonb,'ordinary membership confers no total');
 select pg_temp.vactor(11) as original_session \gset
 select private.attendance_v2_prepare_total(g.grant_version,kind) from private.attendance_v2_total_authorities g
@@ -235,5 +235,40 @@ select ok(:'after_change_5'::boolean,'reopened source stops cached reading');
 select ok(:'after_change_6'::boolean,'reopened source is not treated as zero');
 select ok(:'after_change_7'::boolean,'A38 a pay-only change does not mutate attendance');
 select ok(:'after_change_8'::boolean,'time re-evaluation holds the prior downloadable version');
+-- Exercise the registered MCP RPC under the real OAuth role. A grant for
+-- one release and channel must not disclose another release or payroll.
+grant execute on function pg_temp.vi(int) to mcp_import;
+grant usage on schema extensions to mcp_import;
+grant execute on all functions in schema extensions to mcp_import;
+select gen_random_uuid() as client,gen_random_uuid() as sid,gen_random_uuid() as permit \gset
+insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method)
+ values(:'client','dynamic','http://localhost/callback','authorization_code','public','none');
+insert into auth.oauth_consents(id,user_id,client_id,scopes) values(gen_random_uuid(),:'operator',:'client','openid');
+insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verified_at)
+ select user_id,client_id,granted_at,clock_timestamp() from auth.oauth_consents where client_id=:'client';
+insert into auth.sessions(id,user_id,oauth_client_id,created_at) values(:'sid',:'operator',:'client',clock_timestamp());
+insert into private.attendance_v2_mcp_permits
+ (permit_id,organization_id,actor_id,membership_id,membership_role,client_id,session_id,consent_at,purpose,
+ resource_id,mode_version,grant_version,actor_consent_id,authority_id,approved_by,expires_at)
+select :'permit',:'office',:'operator',m.id,m.role::text,:'client',:'sid',c.granted_at,'aggregate',
+ :'release_id',pg_temp.vmode(),:'grant_version',gen_random_uuid(),gen_random_uuid(),pg_temp.vi(12),clock_timestamp()+interval '10 minutes'
+ from public.organization_members m join auth.oauth_consents c using(user_id)
+ where m.organization_id=:'office' and c.client_id=:'client';
+set local role authenticated;
+select is(public.attendance_connector_choices(:'office',:'permit','confirm'),'{"state":"confirmed"}'::jsonb,
+ 'individual consent for the reviewed aggregate');
+set local role mcp_import;
+select set_config('request.jwt.claims',jsonb_build_object('sub',:'operator','role','mcp_import','exp',4102444800,
+  'client_id',:'client','session_id',:'sid')::text,true) as token_context \gset
+select is(public.read_mcp_attendance_review(:'office','aggregate',:'release_id'),'{"totalSeconds":75600}'::jsonb,
+ 'approved aggregate has exactly one field and no roster or payroll');
+select is(public.read_mcp_attendance_review(:'office','own-payroll',:'release_id'),null::jsonb,'no payroll expansion');
+select is(public.read_mcp_attendance_review(pg_temp.vi(2),'aggregate',:'release_id'),null::jsonb,'no cross-office aggregate');
+select is(public.read_mcp_attendance_review(:'office','aggregate',pg_temp.vi(601)),null::jsonb,'no different resource');
+reset role;
+insert into private.attendance_v2_total_stops(grant_version,basis_id) values(:'grant_version',gen_random_uuid());
+set local role mcp_import;
+select is(public.read_mcp_attendance_review(:'office','aggregate',:'release_id'),null::jsonb,'source revocation invalidates even a confirmed permit');
+reset role;
 select * from finish();
 rollback;

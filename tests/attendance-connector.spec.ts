@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import { generateUser, setupNewOrg } from './helpers';
 import { localAttendanceFixture } from './localAttendanceFixture';
 
-test.skip(process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED !== 'true', '専用の勤怠V2試験のみ');
 test('外部連携は対象資料ごとに本人の明示同意が必要で停止後は復活しない', async ({ page }) => {
   test.slow();
   const owner = generateUser();

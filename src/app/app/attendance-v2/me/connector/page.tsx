@@ -31,7 +31,7 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
       <PageBody>
         <PageHeader title="外部連携の確認" description="この事業所で許可された資料ごとに、外部サービスからの照会を管理します。" />
         <Stack spacing={2}>
-          <AppButton variant="text" href="/app/attendance-v2/me">マイ勤怠に戻る</AppButton>
+          <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
           {retry && <Alert severity="warning">変更結果を確認できませんでした。現在の許可状況を確認してください。</Alert>}
           {choices.length === 0 ? <Typography>現在、照会できる資料や確認待ちの許可はありません。</Typography> : (
             <Alert severity="info">接続先と資料が一致することを確かめてください。許可すると期限内は繰り返し照会できます。停止後に再開するには新しい許可が必要です。</Alert>

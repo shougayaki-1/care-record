@@ -15,7 +15,7 @@ insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verif
 insert into auth.sessions(id,user_id,oauth_client_id,created_at) values ('17200000-0000-4000-8000-000000000005','17200000-0000-4000-8000-000000000001','17200000-0000-4000-8000-000000000003',now());
 select '17200000-0000-4000-8000-000000000002' as office,'17200000-0000-4000-8000-000000000001' as operator \gset
 insert into public.profiles(id,name,last_organization_id) values(:'operator','Synthetic',:'office') on conflict(id) do update set last_organization_id=excluded.last_organization_id;
-select plan(16);
+select plan(18);
 select ok((select count(*)=3 and bool_and(relrowsecurity and relforcerowsecurity) from pg_class where oid in
  ('private.attendance_v2_mcp_permits'::regclass,'private.attendance_v2_mcp_stops'::regclass,
  'private.attendance_v2_mcp_confirmations'::regclass)),'all decision data is behind forced RLS');
@@ -24,7 +24,7 @@ select ok(not exists(select from (values('anon'),('authenticated'),('mcp_import'
  ('private.attendance_v2_mcp_stops')) d(t)
  where has_table_privilege(n,t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')),'no direct access');
 select ok(not exists(select from (values('anon'),('authenticated'),('mcp_import'),('service_role')) r(n)
- where has_function_privilege(n,'public.attendance_v2_connector_choices(uuid,uuid,text)','execute')<>(n='authenticated')
+ where has_function_privilege(n,'public.attendance_connector_choices(uuid,uuid,text)','execute')<>(n='authenticated')
  or has_function_privilege(n,'public.read_mcp_attendance_review(uuid,text,uuid)','execute')<>(n='mcp_import')),
  'separate user and connector channels');
 insert into private.attendance_v2_office_controls(organization_id,mode) values(:'office','formal');
@@ -49,10 +49,10 @@ insert into public.user_session_activity(session_hash,auth_session_id,user_id,la
  values('connector-owner','connector-owner',:'operator',now(),now()+interval '1 hour') on conflict do nothing;
 set local role authenticated;
 select set_config('request.jwt.claims',jsonb_build_object('sub',:'operator','role','authenticated','session_id','connector-owner')::text,true) as fixture_claims \gset
-select is(public.attendance_v2_connector_choices(:'office',null,'list')->0->'confirmed','false'::jsonb,'independent consent defaults off');
-select is(public.attendance_v2_connector_choices(gen_random_uuid(),:'permit_id','confirm'),null::jsonb,'office is bound');
-select is(public.attendance_v2_connector_choices(:'office',:'permit_id','confirm'),'{"state":"confirmed"}'::jsonb,'owner opts in');
-select is(public.attendance_v2_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'no second decision on retry');
+select is(public.attendance_connector_choices(:'office',null,'list')->0->'confirmed','false'::jsonb,'independent consent defaults off');
+select is(public.attendance_connector_choices(gen_random_uuid(),:'permit_id','confirm'),null::jsonb,'office is bound');
+select is(public.attendance_connector_choices(:'office',:'permit_id','confirm'),'{"state":"confirmed"}'::jsonb,'owner opts in');
+select is(public.attendance_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'no second decision on retry');
 set local role mcp_import;
 select set_config('request.jwt.claims','{"sub":"17200000-0000-4000-8000-000000000001","role":"mcp_import","exp":4102444800,"client_id":"17200000-0000-4000-8000-000000000003","session_id":"17200000-0000-4000-8000-000000000005"}',true) as fixture_claims \gset
 select is(public.read_mcp_attendance_review(:'office',:'action',:'release_id'),null::jsonb,'no publication or provider');
@@ -61,8 +61,14 @@ insert into public.user_session_activity(session_hash,auth_session_id,user_id,la
  values('connector-owner','connector-owner',:'operator',now(),now()+interval '1 hour') on conflict do nothing;
 set local role authenticated;
 select set_config('request.jwt.claims',jsonb_build_object('sub',:'operator','role','authenticated','session_id','connector-owner')::text,true) as fixture_claims \gset
-select is(public.attendance_v2_connector_choices(:'office',:'permit_id','stop'),'{"state":"stopped"}'::jsonb,'person stops permission');
-select is(public.attendance_v2_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'cannot revive stopped permission');
+reset role;
+insert into private.attendance_office_settings(organization_id,enabled,manual_approval,recorded_by)
+ values(:'office',false,true,:'operator');
+set local role authenticated;
+select is(public.attendance_connector_choices(:'office',null,'list'),'[]'::jsonb,'stopped office cannot accept another invitation');
+select is(public.attendance_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'stopped office cannot confirm a permit');
+select is(public.attendance_connector_choices(:'office',:'permit_id','stop'),'{"state":"stopped"}'::jsonb,'person stops permission');
+select is(public.attendance_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'cannot revive stopped permission');
 reset role;
 select throws_ok('update private.attendance_v2_mcp_confirmations set confirmed_at=now()','55000',
  'attendance privilege evidence is append-only','consent is immutable');

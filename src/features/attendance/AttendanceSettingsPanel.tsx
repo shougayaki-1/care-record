@@ -180,7 +180,10 @@ function StaffPanel(props: Editor) {
   </Stack>;
 }
 
-export function AttendanceSettingsPanel({ organizationId, section }: { organizationId: string; section: Section }) {
+export function AttendanceSettingsPanel({ organizationId, section, onOfficeChanged }: {
+  organizationId: string; section: Section;
+  onOfficeChanged?: (enabled: boolean, manualApproval: boolean) => void;
+}) {
   const { data, setData, error, loading, refetch } = useFetchData<AttendanceSettings | null>(
     () => readActionResult(getAttendanceSettings(organizationId)), null, true, undefined, organizationId,
   );
@@ -198,6 +201,7 @@ export function AttendanceSettingsPanel({ organizationId, section }: { organizat
       const actual = await readActionResult(saveAttendanceSetting(organizationId, change));
       if (session.aborted) return false;
       setData(actual);
+      if (change.kind === 'office') onOfficeChanged?.(actual.office.enabled, actual.office.manualApproval);
       setNotice('保存後の内容を読み込みました。');
       return true;
     } catch (e) {

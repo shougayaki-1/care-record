@@ -1,6 +1,5 @@
 'use client';
 
-import { useOperationScope } from './OperationScope';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -41,7 +40,6 @@ const MicrosoftLogo = () => (
 type UserIdentity = { provider: string; };
 
 export default function ProfilePage() {
-    const { operations: operationOrgId, attendance: attendanceOrgId } = useOperationScope();
     const { currentOrg, loading: wsLoading } = useWorkspace();
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -206,18 +204,14 @@ export default function ProfilePage() {
                     {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
 
                     <Stack spacing={3}>
-                        {attendanceOrgId && currentOrg?.id === attendanceOrgId && (
-                            <AppButton variant="outlined" href="/app/attendance-v2">勤怠・給与</AppButton>
-                        )}
-                        {operationOrgId && currentOrg?.id === operationOrgId && (
-                            <AppButton variant="outlined" href="/app/attendance-v2/admin/formal-mode">
-                                勤怠の利用設定
-                            </AppButton>
+                        {currentOrg && (
+                            <AppButton variant="outlined" href="/app/attendance-v2">勤怠・給与を開く</AppButton>
                         )}
                         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
                             <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリとの接続</Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>このアカウントで許可したAIアプリを確認・解除できます。</Typography>
                             <Button component={Link} href="/app/ai-connections" variant="outlined" startIcon={<LinkIcon />}>接続を管理</Button>
+                            {currentOrg && <AppButton variant="text" href="/app/attendance-v2/me/connector">勤怠・給与の外部連携を確認・停止</AppButton>}
                         </Box>
                         <Box sx={{ p: { xs: 2, sm: 4 }, borderRadius: 1, textAlign: 'center' }}>
                             <Box position="relative" display="inline-block" mb={2}>
