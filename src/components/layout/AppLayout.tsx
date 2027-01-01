@@ -7,7 +7,7 @@ import { RecordMenuGuardContext, createRecordMenuGuard } from '@/context/RecordM
 import {
   Box, CircularProgress, Avatar, Tooltip, IconButton, Divider, List, ListItem, ListItemButton,
   ListItemIcon, ListItemText, Typography, Drawer, useMediaQuery, Collapse, Badge,
-  Alert, AppBar, Toolbar, Button, Menu, MenuItem, Autocomplete, TextField, InputAdornment
+  Alert, AppBar, Toolbar, Button, Menu, MenuItem, Autocomplete, InputAdornment
 } from '@/components/ui/mui';
 import { useTheme } from '@mui/material/styles';
 import { designTokens } from '@/theme';
@@ -48,7 +48,7 @@ import { checkManagementPermission, type ManagementArea } from '@/utils/permissi
 import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 
 import { AttendanceMenuScope, useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
-import { AppButton, revealCurrentLink } from '@/components/ui';
+import { AppButton, AppTextField, revealCurrentLink } from '@/components/ui';
 import { destinations, home } from '@/features/attendance/navigation';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 
@@ -407,7 +407,8 @@ const TopAppBar = React.memo(function TopAppBar({
   );
 });
 
-type MenuEntry = { label: string; icon: React.ReactNode; path: string };
+type MenuEntry = { label: string; icon: React.ReactNode; path: string; target?: '_blank' };
+const manualEntry: MenuEntry = { label: 'マニュアル', icon: <MenuBookIcon fontSize="small" />, path: '/manual', target: '_blank' };
 type MenuGroup = { title: string; entries: MenuEntry[]; expandable?: boolean };
 
 // Both the drawer and the search use exactly the same existing menu decisions.
@@ -468,7 +469,7 @@ function authorizedMenu(currentOrg: Workspace, attendance: ReturnType<typeof use
     ...(canViewAuditLogs ? [entry('ログ', <ListAltIcon fontSize="small" />, '/app/logs')] : []),
     ...(canViewBackup ? [entry('バックアップ閲覧', <BackupIcon fontSize="small" />, '/app/backup')] : []),
   ] });
-  return { groups, peopleHref };
+  return { groups, peopleHref, footer: manualEntry };
 }
 
 function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: {
@@ -479,8 +480,9 @@ function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: 
   const recordGuard = React.useContext(RecordMenuGuardContext);
   const [query, setQuery] = useState('');
   if (!currentOrg || workspaceSelectionPending) return null;
-  const { groups } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
-  const options = groups.flatMap(group => group.entries.map(item => ({ ...item, group: group.title })));
+  const { groups, footer } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
+  const options = [...groups.flatMap(group => group.entries.map(item => ({ ...item, group: group.title }))),
+    { ...footer, group: 'ヘルプ' }];
   return <Autocomplete
     value={null}
     inputValue={query}
@@ -496,7 +498,8 @@ function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: 
     onChange={(_, item) => {
       if (item && options.some(option => option.path === item.path)) {
         const path = attendance?.lists[item.path] ?? item.path;
-        if (!recordGuard?.shouldBlock(path)) router.push(path);
+        if (item.target === '_blank') window.open(path, '_blank', 'noopener,noreferrer');
+        else if (!recordGuard?.shouldBlock(path)) router.push(path);
         setQuery('');
       }
     }}
@@ -509,7 +512,7 @@ function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: 
       '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'divider' },
       '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: 'primary.main' },
     }}
-    renderInput={params => <TextField {...params} placeholder="メニューを検索"
+    renderInput={params => <AppTextField {...params} placeholder="メニューを検索"
       slotProps={{
         htmlInput: { ...params.inputProps, 'aria-label': 'メニューを検索' },
         input: { ...params.InputProps, startAdornment: <InputAdornment position="start">
@@ -564,7 +567,7 @@ const NavDrawer = React.memo(function NavDrawer({
     else if (searchParams.get('status') === 'unapproved') activeHref = '/app/reports?status=unapproved';
   }
 
-  const { groups, peopleHref } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
+  const { groups, peopleHref, footer } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
   if (peopleHref && (pathname.startsWith('/app/staff') || pathname.startsWith('/app/accounts')
     || pathname === '/app/settings/roles')) activeHref = peopleHref;
 
@@ -580,7 +583,10 @@ const NavDrawer = React.memo(function NavDrawer({
     minHeight: 41, '@media (any-pointer: coarse), (hover: none)': { minHeight: 48 },
     color: active ? 'primary.dark' : 'text.secondary',
     bgcolor: active ? 'background.tint' : 'transparent',
-    '@media (forced-colors: active)': active ? { outline: '2px solid Highlight', outlineOffset: -2 } : {},
+    '@media (forced-colors: active)': active ? {
+      '&::after': { content: '""', position: 'absolute', inset: 2,
+        border: '2px solid Highlight', borderRadius: 'inherit', pointerEvents: 'none' },
+    } : {},
     '&:hover': { bgcolor: active ? 'background.tint' : 'background.muted' },
     '& .MuiListItemIcon-root': {
       color: active ? 'primary.main' : 'text.secondary', minWidth: sidebarOpen ? 30 : 0,
@@ -643,17 +649,17 @@ const NavDrawer = React.memo(function NavDrawer({
       <Box sx={{ borderTop: '1px solid', borderColor: 'divider', p: 1 }}>
         <List disablePadding>
           <ListItem disablePadding>
-            <Tooltip title={sidebarOpen ? '' : 'マニュアル'} placement="right" arrow>
+            <Tooltip title={sidebarOpen ? '' : footer.label} placement="right" arrow>
               <ListItemButton
                 component="a"
-                aria-label="マニュアル"
-                href="/manual"
-                target="_blank"
+                aria-label={footer.label}
+                href={footer.path}
+                target={footer.target}
                 rel="noreferrer"
                 sx={itemStyle(false)}
               >
-                <ListItemIcon><MenuBookIcon fontSize="small" /></ListItemIcon>
-                <ListItemText primary="マニュアル" {...textProps} />
+                <ListItemIcon>{footer.icon}</ListItemIcon>
+                <ListItemText primary={footer.label} {...textProps} />
               </ListItemButton>
             </Tooltip>
           </ListItem>

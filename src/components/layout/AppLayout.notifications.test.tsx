@@ -505,6 +505,19 @@ describe('workspace drawer navigation', () => {
     expect(screen.queryByRole('combobox', { name: 'メニューを検索' })).toBeNull();
   });
 
+  it('includes the existing manual destination and opens it in a separate tab', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      const user = userEvent.setup();
+      render(application());
+      const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+      await user.type(search, 'マニュアル');
+      await user.click(await screen.findByRole('option', { name: 'マニュアル' }));
+      expect(open).toHaveBeenCalledWith('/manual', '_blank', 'noopener,noreferrer');
+      expect(state.routerPush).not.toHaveBeenCalled();
+    } finally { open.mockRestore(); }
+  });
+
   it('does not identify a shift-specific list as a drawer mode', async () => {
     state.query = 'shiftId=fixture&period=current_month&status=unapproved';
     render(application());

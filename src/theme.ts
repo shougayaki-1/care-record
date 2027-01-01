@@ -40,7 +40,11 @@ const target = {
 const selected = {
   color: brand.dark, backgroundColor: brand.light, boxShadow: `inset 0 0 0 1px ${brand.main}`,
   '&:hover': { backgroundColor: brand.light },
-  '@media (forced-colors: active)': { outline: '2px solid Highlight', outlineOffset: -2 },
+  '@media (forced-colors: active)': {
+    // Keep the outer outline exclusively for keyboard focus.
+    '&::after': { content: '""', position: 'absolute', inset: 2,
+      border: '2px solid Highlight', borderRadius: 'inherit', pointerEvents: 'none' },
+  },
 };
 
 const theme = createTheme({
