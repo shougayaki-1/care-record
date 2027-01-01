@@ -351,7 +351,7 @@ export default function StaffPage() {
                                                 <Tooltip title="アーカイブ（退職）"><IconButton aria-label={staff.name + 'をアーカイブ（退職）'} size="small" color="warning" onClick={() => handleArchive(staff.id, staff.name)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
                                             </>
                                         )}
-                                        <Tooltip title="削除"><IconButton size="small" color="error" onClick={() => handleDelete(staff.id, staff.name)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+                                        <Tooltip title="削除"><IconButton size="small" color="error" aria-label={`${staff.name}を名簿から削除`} onClick={() => handleDelete(staff.id, staff.name)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
                                     </Stack>
                                 </Stack>
                             </Box>
@@ -434,7 +434,7 @@ export default function StaffPage() {
                                                         <Tooltip title="アーカイブ（退職）"><IconButton aria-label={staff.name + 'をアーカイブ（退職）'} size="small" color="warning" onClick={() => handleArchive(staff.id, staff.name)}><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
                                                     </>
                                                 )}
-                                                <Tooltip title="削除"><IconButton size="small" color="error" onClick={() => handleDelete(staff.id, staff.name)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
+                                                <Tooltip title="削除"><IconButton size="small" color="error" aria-label={`${staff.name}を名簿から削除`} onClick={() => handleDelete(staff.id, staff.name)}><DeleteIcon fontSize="small" /></IconButton></Tooltip>
                                             </Stack>
                                         </TableCell>
                                     </TableRow>

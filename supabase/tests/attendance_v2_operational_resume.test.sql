@@ -356,16 +356,43 @@ select h.active_result_version,c.case_id,c.organization_id,c.employer_id,c.offic
     from generate_series(1,h.period_end_exclusive-c.period_start) g(i)),now()
 from c join private.attendance_v2_close_heads h on (h.organization_id,h.staff_id,h.close_kind,h.period_start)
   =(c.organization_id,c.worker_id,'attendance',c.period_start);
+select pg_temp.oactor(15);
+select is(public.read_attendance_own_closes(pg_temp.ov(1))->'entries',
+  jsonb_build_array(jsonb_build_object('month',pg_temp.month_start(),'reopened',false)),
+  'current signed full-month own authority can still see a retained receipt');
+select pg_temp.oactor(14);
 select is(pg_temp.prepare('stop'),'confirmed','normal stop independently authorized');
 select is(pg_temp.step('apply'),'applied','normal stop applied');
 select is(pg_temp.inbox()->>'mode','normal-stop','normal stop reread');
 select is(private.attendance_v2_formal_start(pg_temp.ov(1),current_setting('test.operation.epoch')::bigint),null::date,
  'prior generation is no longer eligible');
 select is(public.read_attendance_v2_stopped_history(pg_temp.ov(1)),null::jsonb,'operator does not inherit own-month permission');
+select throws_ok($$select public.read_attendance_own_closes(pg_temp.ov(1))$$,'42501','attendance_denied',
+  'the operator does not inherit the worker’s roster identity');
 select pg_temp.oactor(15);
 select is(public.read_attendance_v2_stopped_history(pg_temp.ov(1)),
   jsonb_build_array(jsonb_build_object('month',pg_temp.month_start(),'reopened',false)),
   'only the previously closed own month is disclosed while normally stopped');
+select set_config('test.own.org',pg_temp.ov(1)::text,true);
+select set_config('test.own.month',pg_temp.month_start()::text,true);
+set local role authenticated;
+select is(public.read_attendance_own_closes(current_setting('test.own.org')::uuid),
+  jsonb_build_object('before',null,'entries',jsonb_build_array(
+    jsonb_build_object('month',current_setting('test.own.month'),'reopened',false))),
+  'my attendance reads the same stopped month without old RPC privileges or worker identifiers');
+reset role;
+create function pg_temp.reopen_history() returns jsonb language plpgsql as $$
+declare result jsonb;
+begin
+  begin
+    update private.attendance_v2_close_heads set state='reopened',active_result_version=null
+      where (organization_id,staff_id,close_kind,period_start)=(pg_temp.ov(1),pg_temp.ov(55),'attendance',pg_temp.month_start());
+    result:=public.read_attendance_own_closes(pg_temp.ov(1));
+    raise exception using errcode='P0285';
+  exception when sqlstate 'P0285' then null; end;
+  return result;
+end $$;
+select is(pg_temp.reopen_history()#>>'{entries,0,reopened}','true','my attendance preserves the reopening of the stopped month');
 select is(private.attendance_v2_recalc_step(pg_temp.job(),'claim',null,null,300000)->>'status','unavailable',
  'normal stop blocks claims');
 select is(pg_temp.prepare('emergency'),'confirmed','escalation independently authorized');
@@ -373,6 +400,7 @@ select is(pg_temp.step('apply'),'applied','emergency stop applied');
 select is(pg_temp.inbox()->>'mode','emergency-stop','emergency stop reread');
 select pg_temp.oactor(15);
 select is(public.read_attendance_v2_stopped_history(pg_temp.ov(1)),null::jsonb,'emergency blocks own history');
+select is(public.read_attendance_own_closes(pg_temp.ov(1))->'entries','[]'::jsonb,'emergency still suppresses the old month in my attendance');
 select is(pg_temp.intake(pg_temp.ov(1),'resume',pg_temp.od()),null::uuid,'cannot reset start day to restart');
 select is(pg_temp.prepare('resume'),'confirmed','resume decision binds closed head, current grants and unfinished job');
 select private.attendance_v2_capture_dependency_change('office-source',pg_temp.ov(203)::text,pg_temp.ov(1),

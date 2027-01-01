@@ -11,6 +11,14 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
   try {
     const admin = await ownerContext.newPage();
     await setupNewOrg(admin, owner);
+    const unused = generateUser().name;
+    await registerStaff(admin, unused);
+    await admin.getByRole('button', { name: unused + 'を名簿から削除' }).click();
+    await admin.getByRole('button', { name: '削除する', exact: true }).click();
+    await expect(admin.getByText('削除しました', { exact: true })).toBeVisible();
+    await admin.reload();
+    await expect(admin.getByText('現場スタッフ名簿')).toBeVisible();
+    await expect(admin.getByText(unused, { exact: true })).toHaveCount(0);
     await registerStaff(admin, employee.name);
     await clickMenu(admin, 'アカウント・権限管理');
     await expect(admin.getByRole('main').getByText(owner.email, { exact: true }).filter({ visible: true })).toBeVisible();

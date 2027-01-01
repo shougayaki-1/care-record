@@ -4480,6 +4480,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_own_closes: {
+        Args: { p_before?: string; p_org: string }
+        Returns: Json
+      }
       read_attendance_recalculation: {
         Args: {
           p_day?: string
@@ -5586,6 +5590,14 @@ export type Database = {
           p_sync_status: string
         }
         Returns: number
+      }
+      soft_delete_staff_authorized: {
+        Args: {
+          p_organization_id: string
+          p_reason: string
+          p_staff_id: string
+        }
+        Returns: undefined
       }
       start_attendance_v2_office_source_offer: {
         Args: { p_offer_id: string; p_organization_id: string }

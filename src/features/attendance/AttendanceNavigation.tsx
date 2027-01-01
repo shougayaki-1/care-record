@@ -11,6 +11,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { attendanceNavigation, destinations, home, listLocation } from './navigation';
+import { OwnClosureHistory } from './OwnClosureHistory';
 import type { AttendanceAccess } from './settings';
 
 const Permission = createContext<AttendanceAccess | null>(null);
@@ -103,7 +104,8 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
 
 export function AttendanceEntry() {
   const permissions = useAttendancePermission();
-  const { landing } = attendanceNavigation(permissions);
+  const landing = !permissions.enabled && permissions.own && permissions.staffId
+    ? destinations.self : attendanceNavigation(permissions).landing;
   const router = useRouter();
   useEffect(() => {
     if (landing && landing !== home) router.replace(landing);
@@ -121,10 +123,13 @@ export function AttendanceEntry() {
 }
 
 export function MyAttendance() {
+  const { enabled, staffId } = useAttendancePermission();
+  const history = <OwnClosureHistory key={staffId} />;
   return <PageLayout>
     <PageBody maxWidth="md">
       <PageHeader title="マイ勤怠" />
       <Stack spacing={2}>
+        {!enabled && history}
         <SectionCard>
           <Stack spacing={2}>
             <Typography component="h2" variant="h6">勤務と申請</Typography>
@@ -141,6 +146,7 @@ export function MyAttendance() {
             <AppButton LinkComponent={Link} variant="text" href={destinations.connector}>外部連携の確認・停止</AppButton>
           </Stack>
         </SectionCard>
+        {enabled && history}
       </Stack>
     </PageBody>
   </PageLayout>;

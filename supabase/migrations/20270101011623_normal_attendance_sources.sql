@@ -466,18 +466,26 @@ end $$;
 create function private.attendance_previous_duty(p_org uuid,p_staff uuid,p_day date,p_transfer boolean default false)
 returns jsonb language plpgsql stable security invoker set search_path='' as $$
 declare
- prior_event uuid; sources jsonb; prior_scope jsonb; current_scope jsonb; shortened boolean;
+ prior_event uuid; sources jsonb; prior_scope jsonb; current_scope jsonb;
+ rests int4multirange; shortened int4multirange;
 begin
- select exists(select from private.attendance_live_events(p_org,p_staff,p_day-1) e
-    where e.kind='subtract' and e.state='confirmed' and e.credited @> 86399) into shortened;
- if not shortened then
-   select e.event_id into prior_event from private.attendance_live_events(p_org,p_staff,p_day-1) e
-     where e.kind='work' and e.state='confirmed' and e.credited @> 86399 order by e.revision desc limit 1;
- end if;
+ -- The relevant boundary is the final non-rest second, which may be
+ -- earlier than 23:59:59. A shortening next to a break changes that end.
+ -- An entirely resting interval has no end to link. Ordinary equality
+ -- excludes NULL on either side, even when both ranges are empty.
+ select coalesce(range_agg(e.credited) filter(where e.kind='break'),'{}'::int4multirange),
+   coalesce(range_agg(e.credited) filter(where e.kind='subtract'),'{}'::int4multirange)
+   into rests,shortened from private.attendance_live_events(p_org,p_staff,p_day-1) e where e.state='confirmed';
+ select e.event_id into prior_event from private.attendance_live_events(p_org,p_staff,p_day-1) e
+   where e.kind='work' and e.state='confirmed' and e.credited @> 86399
+     and upper(e.credited-rests)=upper(e.credited-rests-shortened)
+   order by e.revision desc limit 1;
  select jsonb_agg(s.version_pin order by s.version_pin) into sources
    from private.attendance_source_rows(p_org,p_staff,p_day-1) s
    where s.state='approved' and s.ends=86400
-     and case when s.finish then not p_transfer else not shortened end;
+     and case when s.finish then not p_transfer else
+       upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests)=
+       upper(int4multirange(int4range(s.starts,s.ends))-s.breaks-rests-shortened) end;
  if prior_event is null and sources is null then return null; end if;
  prior_scope:=private.attendance_staff_scope(p_org,p_staff,p_day-1);
  if prior_scope->>'eligible' is distinct from 'true' then return null; end if;
@@ -552,7 +560,7 @@ declare
  prior_leave jsonb; leave_seconds integer; elapsed integer; count_visits integer; result jsonb;
  carried int4multirange; next_duty int4multirange; schedule_pin text;
  external_day jsonb; manual_carry int4multirange; continuity_pins text[]; continuity_conflict boolean;
- transfer_pins text[]; transfer_pin text;
+ transfer_pins text[]; transfer_pin text; rests int4multirange;
 begin
  -- An office confirming itself as sole employer is a payroll setting. It
  -- must not invalidate a local work seal. Keep eligibility on this date
@@ -597,6 +605,7 @@ begin
  select coalesce(jsonb_agg(e.event_id order by e.revision),'[]'::jsonb),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind='work'),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind in ('subtract','break')),'{}'::int4multirange),
+   coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind='break'),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind='leave'),'{}'::int4multirange),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and (e.continuity_pin is not null or e.cross_midnight)),
      '{}'::int4multirange),
@@ -609,7 +618,7 @@ begin
    coalesce(sum(e.leave_seconds) filter(where e.state='confirmed'),0)::int,
    private.attendance_v2_month_close_hash(jsonb_build_array(source_pin,
      jsonb_agg(e.event_id order by e.revision) filter(where e.state='confirmed' and e.kind='work')))
- into versions,additions,deductions,absence,manual_carry,continuity_pins,transfer_pins,waiting,nonwork,off_day,leave_conflict,leave_seconds,adjustment_pin
+ into versions,additions,deductions,rests,absence,manual_carry,continuity_pins,transfer_pins,waiting,nonwork,off_day,leave_conflict,leave_seconds,adjustment_pin
  from live e;
  if continuity_pins is not null then
    continuity_conflict:=continuity_pins is distinct from array[private.attendance_previous_duty(p_org,p_staff,p_day)->>'pin'];
@@ -626,14 +635,16 @@ begin
    worked:=worked-deductions;
  end if;
  elapsed:=private.attendance_duration(worked);
+ -- Compare the whole continuing duty, including an approved original,
+ -- to its first non-rest second. A supplement taken entirely as rest
+ -- leaves the original intact. Subtracting a boundary interval does not.
+ if (continuity_pins is not null or (p_validate_transfer and transfer_pins is not null))
+    and lower(carried-rests) is distinct from lower(carried*worked) then
+   continuity_conflict:=true;
+ end if;
  if p_validate_transfer and transfer_pins is not null then
    transfer_pin:=private.attendance_transfer_pin(p_org,p_staff,p_day);
-   -- A rest spanning midnight reduces payable time without changing the
-   -- declared duty. A correction moving the start past midnight does not.
-   if transfer_pin is null or transfer_pins is distinct from array[transfer_pin]
-     or not (manual_carry @> 0) or exists (
-       select from private.attendance_live_events(p_org,p_staff,p_day) e
-       where e.kind='subtract' and e.state='confirmed' and e.credited @> 0) then
+   if transfer_pin is null or transfer_pins is distinct from array[transfer_pin] or not (manual_carry @> 0) then
      continuity_conflict:=true;
    end if;
  end if;
