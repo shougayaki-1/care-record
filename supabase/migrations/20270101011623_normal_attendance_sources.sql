@@ -481,7 +481,10 @@ begin
  source_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,
    (select jsonb_agg(v-'claim_id'-'claim_state' order by v->>'kind',v->>'source_id')
     from jsonb_array_elements(origins) v where v->>'state'='approved')));
- schedule_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,plans::text));
+ -- Both the assigned interval and its holiday classification are eligibility
+ -- inputs to leave. Changing either must re-open just that application.
+ schedule_pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,
+    plans::text,rules->'statutory'));
  with live as materialized (select * from private.attendance_live_events(p_org,p_staff,p_day))
  select coalesce(jsonb_agg(e.event_id order by e.revision),'[]'::jsonb),
    coalesce(range_agg(e.credited) filter(where e.state='confirmed' and e.kind='work'),'{}'::int4multirange),

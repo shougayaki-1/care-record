@@ -258,10 +258,30 @@ select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','approve',
 select is(pg_temp.day('2026-10-19')#>>'{lots,0,remaining}','480','one day consumed from actual grant');
 select is(pg_temp.day('2026-10-19')->>'paidLeaveSeconds','28800','scheduled seconds are paid separately');
 select is(pg_temp.day('2026-10-19')->>'workedSeconds','0','absence is not work');
+select is(pg_temp.seal('2026-10-19','2026-10-20')->>'status','applied','approved scheduled leave can be sealed');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',true,'reason','calendar correction'))->>'status','applied','the leave date becomes a statutory holiday');
+select is(pg_temp.day('2026-10-19')->>'reason','leave_conflict','corrected holiday requires leave recheck');
+select is(pg_temp.seal('2026-10-19','2026-10-20',21,'changed calendar')->>'reason','leave_conflict',
+ 'the affected period cannot be resealed with stale leave');
+select is(pg_temp.day('2026-10-19',23)->>'holiday','false','another staff calendar stays usable');
 select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','cancel','reason','withdrawal',
  'eventId',pg_temp.day('2026-10-19')#>>'{history,0,id}'))->>'state','cancelled','leave cancellation is an appended decision');
 select is(pg_temp.day('2026-10-19')#>>'{lots,0,remaining}','960','exact balance restoration');
 select is(pg_temp.day('2026-10-19')->>'paidLeaveSeconds','0','reversal reflected in attendance');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',false,'reason','ordinary designation'))->>'status','applied','record the corrected calendar explicitly');
+select is(pg_temp.day('2026-10-19')->>'reason','planned','verified reversal does not infer no work from a plan');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','submit','kind','leave','unit','am',
+  'leaveId',pg_temp.day('2026-10-19',21,true)#>>'{lots,0,id}'),21,true)->>'state','pending','a half day is requested');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',true,'reason','different calendar'))->>'status','applied','holiday changed before approval');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','approve',
+ 'eventId',pg_temp.day('2026-10-19')#>>'{pending,0}'))->>'reason','schedule_changed','a pending leave cannot use an old calendar');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','remand','reason','calendar changed',
+ 'eventId',pg_temp.day('2026-10-19')#>>'{pending,0}'))->>'state','remanded','updated leave facts can be requested');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
+ 'statutory',false,'reason','calendar confirmed'))->>'status','applied','the regular workday is confirmed');
 reset role;
 
 -- A full calendar close independent of payroll, then an immutable correction.
