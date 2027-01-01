@@ -69,9 +69,14 @@ function Register({ org }: { org: string }) {
   const [results, setResults] = useState<Record<string, Notice>>({});
   const [busy, setBusy] = useState(false);
   const confirm = useConfirm();
-  // useRecordQuery subscribes by loader identity.
-  const load = useCallback(() => readActionResult(getPayrollRegister(org, month)), [org, month]);
-  const query = useRecordQuery<PayrollRegister | null>({
+  // Attach the manual reload to the accepted snapshot. Read-only rows lack
+  // an evidence pin, and even an unchanged total can have a new breakdown.
+  const viewerReload = useRef(0);
+  const load = useCallback(async () => {
+    const reload = viewerReload.current;
+    return { ...await readActionResult(getPayrollRegister(org, month)), reload };
+  }, [org, month]);
+  const query = useRecordQuery<(PayrollRegister & { reload: number }) | null>({
     organizationId: org, queryKey: 'payroll-' + month, empty: null, load, onError: renderQueryError,
   });
   const rows = query.data?.rows ?? [];
@@ -134,10 +139,12 @@ function Register({ org }: { org: string }) {
 
   function close() {
     const key = current ? scope.row : undefined;
+    const origin = document.activeElement;
     setFinalized(undefined);
     window.history.replaceState(null, '', payrollHref({ ...scope, page, row: undefined, statement: undefined, day: undefined }));
     requestAnimationFrame(() => {
-      if (body.current) body.current.scrollTop = listPosition.current;
+      if (!body.current || (document.activeElement !== document.body && document.activeElement !== origin)) return;
+      body.current.scrollTop = listPosition.current;
       focusRow(key);
     });
   }
@@ -261,11 +268,14 @@ function Register({ org }: { org: string }) {
       {row.reason && row.reason !== 'terms' && <Typography variant="body2" color="text.secondary">{heldMessage(row.reason)}</Typography>}
     </Stack>;
   }
+  function amount(label: string, gross: number) {
+    return <Typography>{label} <Box component="span" sx={{ display: 'inline-block', maxWidth: '100%' }}>{yen(gross)}</Box></Typography>;
+  }
   function amounts(row: Row) {
     return <Stack sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
       {row.calculated != null && (row.calculated !== row.confirmed || row.state === 'candidate' || row.state === 'reviewed')
-        && <Typography>計算 {yen(row.calculated)}</Typography>}
-      {row.confirmed != null && <Typography>確定 {yen(row.confirmed)}</Typography>}
+        && amount('計算', row.calculated)}
+      {row.confirmed != null && amount('確定', row.confirmed)}
       {row.calculated == null && row.confirmed == null && <Typography variant="body2" color="text.secondary">未計算</Typography>}
     </Stack>;
   }
@@ -308,7 +318,10 @@ function Register({ org }: { org: string }) {
         } }} onChange={e => {
           if (validMonth(e.target.value)) changeScope({ month: e.target.value, filter: 'all' });
         }} />
-      <AppButton variant="outlined" disabled={locked} onClick={query.refresh}>一覧を再読</AppButton>
+      <AppButton variant="outlined" disabled={locked} onClick={() => {
+        if (active && !active.canManage) viewerReload.current++;
+        void query.refresh();
+      }}>一覧を再読</AppButton>
     </Stack>} />
     <Box sx={{ display: 'grid', minWidth: 0, gap: 2, gridTemplateColumns: 'minmax(0,1fr)',
       ...(active && { [parallel]: { gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' } }) }}>
@@ -375,7 +388,7 @@ function Register({ org }: { org: string }) {
       </Stack>
       {active && <Box sx={{ minWidth: 0, [parallel]: { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
         {index < 0 && <Alert severity="info" sx={{ mb: 1 }}>選択した給与は、現在の状態の絞り込みに含まれません。</Alert>}
-        <PayrollTarget org={org} key={rowKey(active)} row={active} label={personLabel(active, rows)}
+        <PayrollTarget org={org} key={rowKey(active)} row={active} label={personLabel(active, rows)} viewerReload={query.data?.reload}
           scope={{ ...scope, page }} contractLabel={contractLabel(active)} receipt={receipt} locked={locked} setBusy={setBusy} close={close}
           onChanged={async id => {
             if (id) setFinalized({ row: rowKey(active), previous: scope.statement, receipt: id });

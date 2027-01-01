@@ -15,7 +15,7 @@ import {
 import { LoadState, renderQueryError } from '@/features/attendance/payroll/workspace';
 
 type Props = {
-  org: string; row: Row; label: string; contractLabel: string; scope: PayrollLocation; receipt?: string;
+  org: string; row: Row; viewerReload?: number; label: string; contractLabel: string; scope: PayrollLocation; receipt?: string;
   locked: boolean; setBusy: (busy: boolean) => void; close: () => void; onChanged: (receipt?: string) => Promise<void>;
 };
 type Result = PayrollOutcome | { status: 'download'; csv: string; recordId: string };
@@ -32,7 +32,7 @@ function saveFile(csv: string, recordId: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PayrollTarget({ org, row, label, contractLabel, scope, receipt, locked: registerLocked, setBusy, close, onChanged }: Props) {
+export function PayrollTarget({ org, row, viewerReload, label, contractLabel, scope, receipt, locked: registerLocked, setBusy, close, onChanged }: Props) {
   const { month } = scope;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -48,7 +48,7 @@ export function PayrollTarget({ org, row, label, contractLabel, scope, receipt, 
     return readActionResult(getPayrollTarget(org, { staffId, contractId, periodStart, periodEnd }));
   }, [org, staffId, contractId, periodStart, periodEnd]);
   const query = useRecordQuery<Target | null>({
-    organizationId: org, queryKey: [rowKey(row), row.pin, row.state, row.canManage, row.canOpenWork].join('/'),
+    organizationId: org, queryKey: [rowKey(row), row.canManage ? row.pin : viewerReload, row.state, row.canManage, row.canOpenWork].join('/'),
     empty: null, load, onError: renderQueryError,
   });
   const latest = query.data?.history[0];

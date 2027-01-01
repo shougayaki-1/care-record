@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { payrollHref, payrollLocation, periodKey } from '@/features/attendance/payroll/location';
 import { rowKey } from '@/features/attendance/payroll/presentation';
+import { yenScale } from '@/features/attendance/payroll/money';
 import type { Row } from '@/features/attendance/payroll/schema';
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { PayrollRegisterPage } from './PayrollRegisterPage';
@@ -78,8 +79,8 @@ describe('給与台帳と勤務原本', () => {
     expect(parse(link).pathname).toBe('/app/attendance-v2/settings/payroll');
     expect(parse(link).searchParams.get('staff')).toBe(missing.staffId);
     expect(payrollLocation(parse(link).searchParams)).toEqual({ ...scope, row: rowKey(missing) });
-    expect(screen.getByText('計算 0円')).toBeTruthy();
-    expect(screen.getByText('確定 2,400円')).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '計算 0円' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '確定 2,400円' })).toBeTruthy();
     expect(within(screen.getByRole('table')).getByText('給与条件未設定')).toBeTruthy();
     expect(mock.target).not.toHaveBeenCalled();
     expect(mock.work).not.toHaveBeenCalled();
@@ -90,7 +91,7 @@ describe('給与台帳と勤務原本', () => {
     render(<PayrollRegisterPage />);
     const link = await screen.findByRole('link', { name: '給与条件を設定' });
     expect(payrollLocation(parse(link).searchParams)).toEqual({ ...scope, row: rowKey(missing), status: 'missing' });
-    expect(screen.queryByText('確定 2,400円')).toBeNull();
+    expect(screen.queryByRole('cell', { name: '確定 2,400円' })).toBeNull();
     expect(mock.target).not.toHaveBeenCalled();
   });
 
@@ -124,11 +125,23 @@ describe('給与台帳と勤務原本', () => {
     go(back!);
     const returned = render(<PayrollRegisterPage />);
     const group = await screen.findByRole('group', { name: '2027-01-05の原本' });
-    expect(document.activeElement).toBe(group);
+    await waitFor(() => expect(document.activeElement).toBe(group));
     expect(mock.target).toHaveBeenLastCalledWith('one', period);
     fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
     returned.rerender(<PayrollRegisterPage />);
     await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('button', { name: '計算・履歴' })[1]));
+  });
+
+  it('leaves focus on a newly chosen link when the detail closes', async () => {
+    go(payrollHref({ ...locationForRow, filter: 'all' }));
+    const view = render(<PayrollRegisterPage />);
+    await screen.findByRole('button', { name: '本人に公開' });
+    fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
+    view.rerender(<PayrollRegisterPage />);
+    const next = screen.getByRole('link', { name: '給与条件を設定' });
+    next.focus();
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    expect(document.activeElement).toBe(next);
   });
 
   it.each([['missing row', [other]], ['changed revision', [other, { ...row, statementId: recordId }]]])(
@@ -138,7 +151,7 @@ describe('給与台帳と勤務原本', () => {
       const view = render(<PayrollRegisterPage />);
       expect(await screen.findByText(/対象を選び直し/)).toBeTruthy();
       const heading = screen.getByRole('heading', { name: /^給与一覧/ });
-      expect(document.activeElement).toBe(heading);
+      await waitFor(() => expect(document.activeElement).toBe(heading));
       const clear = screen.getByRole('button', { name: '解除' });
       clear.focus();
       fireEvent.click(clear);
@@ -154,7 +167,7 @@ describe('給与台帳と勤務原本', () => {
     mock.register.mockResolvedValue(ok({ enabled: true, rows: [{ ...row, staffId: missing.staffId }] }));
     render(<PayrollRegisterPage />);
     const heading = await screen.findByRole('heading', { name: /^給与一覧.*0件/ });
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(mock.target).not.toHaveBeenCalled();
   });
 
@@ -286,6 +299,63 @@ describe('給与の一括選択と再読', () => {
     expect(submit()).toBeNull();
   });
 
+  it('updates the unpinned viewer’s total and lines, discarding a late read of the same amount', async () => {
+    const viewer: Row = { ...candidate, state: 'candidate', canManage: false, canOpenWork: false, pin: null };
+    const read = (gross: number, label: string) => ok({
+      ...reviewed, state: 'candidate', canManage: false, canOpenWork: false, pin: undefined,
+      detail: { ...detail, gross, lines: [{ kind: 'base', label, units: String(BigInt(gross) * yenScale),
+        unit: 'hour', quantity: 7200, rate: null }] },
+    });
+    let finish!: () => void;
+    go(payrollHref({ ...scope, row: rowKey(viewer) }));
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [viewer] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [{ ...viewer, calculated: 2700 }] }));
+    mock.target.mockResolvedValueOnce(read(2400, '旧内訳'))
+      .mockReturnValueOnce(new Promise(done => { finish = () => done(read(2700, '途中の内訳')); }))
+      .mockResolvedValue(read(2700, '新内訳'));
+    render(<PayrollRegisterPage />);
+    await screen.findByRole('heading', { name: /控除前の総支給額.*2,400円/ });
+    expect(screen.getByText(/旧内訳.*2,400円/)).toBeTruthy();
+    refresh();
+    await within(screen.getByRole('table', { hidden: true })).findByText('2,700円');
+    expect(screen.queryAllByText(/2,400円|旧内訳/)).toHaveLength(0);
+    await waitFor(() => expect(mock.target).toHaveBeenCalledTimes(2));
+    refresh();
+    await screen.findByRole('heading', { name: /控除前の総支給額.*2,700円/ });
+    await act(async () => finish());
+    expect(screen.getByText(/新内訳.*2,700円/)).toBeTruthy();
+    expect(screen.queryByText(/途中の内訳/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /計算結果を確認|給与を確定|本人に公開|CSV/ })).toBeNull();
+    expect(mock.target).toHaveBeenCalledTimes(3);
+    expect(mock.work).not.toHaveBeenCalled();
+  });
+
+  it('keeps unsaved inputs and avoids a redundant read when the manager’s evidence pin is unchanged', async () => {
+    go(payrollHref({ ...scope, row: rowKey(candidate) }));
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [candidate] }));
+    mock.target.mockResolvedValue(ok({ ...reviewed, external: true, basisPin: 'c'.repeat(64) }));
+    render(<PayrollRegisterPage />);
+    const field = await screen.findByLabelText(/確認した根拠の参照番号/);
+    fireEvent.change(field, { target: { value: '合成参照番号' } });
+    refresh();
+    await waitFor(() => expect((screen.getByRole('button', { name: '一覧を再読' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByDisplayValue('合成参照番号')).toBe(field);
+    expect(mock.register).toHaveBeenCalledTimes(2);
+    expect(mock.target).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read a replacement statement when the register changes during a manual reload', async () => {
+    go(payrollHref(locationForRow));
+    mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [row] }))
+      .mockResolvedValue(ok({ enabled: true, rows: [revised] }));
+    render(<PayrollRegisterPage />);
+    await screen.findByRole('button', { name: '本人に公開' });
+    refresh();
+    await screen.findByText(/対象を選び直し/);
+    expect(screen.queryByRole('button', { name: '本人に公開' })).toBeNull();
+    expect(mock.target).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes the open detail when a new calculation replaces the reviewed candidate on the same row', async () => {
     const pin = 'b'.repeat(64);
     go(payrollHref({ ...scope, row: rowKey(candidate) }));
@@ -299,6 +369,7 @@ describe('給与の一括選択と再読', () => {
     await screen.findByRole('heading', { name: /控除前の総支給額.*2,700円/ });
     expect(screen.queryByRole('button', { name: '給与を確定' })).toBeNull();
     expect(screen.getByRole('button', { name: '計算結果を確認' })).toBeTruthy();
+    expect(mock.target).toHaveBeenCalledTimes(2);
     expect(mock.apply).not.toHaveBeenCalled();
   });
 
@@ -326,7 +397,7 @@ describe('給与の一括選択と再読', () => {
     fireEvent.click(submit()!);
     mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [revised] }));
     fireEvent.focus(window);
-    await screen.findByText('確定 2,700円');
+    await screen.findByRole('cell', { name: '確定 2,700円' });
     await act(async () => resolve(true));
     expect(mock.apply).not.toHaveBeenCalled();
     expect(screen.queryByRole('checkbox', { checked: true })).toBeNull();
