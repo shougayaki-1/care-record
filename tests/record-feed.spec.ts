@@ -48,21 +48,23 @@ test('通常・内勤・AI承認の保存結果が重複なく本人の履歴へ
   releaseInternal();
   await expect(internal).toBeHidden();
   await expect(page.getByText('Feed内勤会議', { exact: true })).toHaveCount(1);
-  if (process.env.CARE_RECORD_ATTENDANCE_V2_ENABLED === 'true') {
+  {
     const project = process.env.E2E_LOCAL_PROJECT ?? '';
     if (!/^care-record-e2e-[0-9a-f]{10}$/.test(project) || process.env.E2E_TEST_ENV !== 'true' ||
         process.env.APP_ENV !== 'test' || new URL(process.env.E2E_SUPABASE_TARGET_URL!).hostname !== '127.0.0.1' ||
         !/^Org [a-f0-9]{8}$/.test(user.orgName)) throw new Error('Disposable project required');
     // The only business record comes from the ordinary form above. Read the
-    // minimal derived candidate twice, without creating a duty or an approval.
+    // pending original twice. No work is credited before ordinary approval.
     const result = execFileSync('docker', ['exec', '-i', 'supabase_db_' + project, 'psql', '-XqAt', '-U', 'postgres',
       '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-v', 'org=' + user.orgName, '-v', 'day=' + today], {
-      input: `select private.attendance_v2_internal_day(r.organization_id,r.staff_id,:'day',clock_timestamp())->'intervals'
+      input: `select jsonb_build_array(d->>'reason',d->'internalSeconds',d#>'{sources,0,starts}',d#>'{sources,0,ends}')
         from public.internal_work_records r join public.organizations o on o.id=r.organization_id
-        cross join generate_series(1,2) where o.name=:'org' and r.title='Feed内勤会議';`,
+        cross join lateral private.attendance_day(r.organization_id,r.staff_id,:'day'::date) d
+        where o.name=:'org' and r.title='Feed内勤会議';
+        \\g`,
       encoding: 'utf8', timeout: 20000, stdio: ['pipe','pipe','pipe'],
     });
-    const expected = [{ startSecond: 36000, endSecond: 39600, declaredSeconds: 3600 }];
+    const expected = ['pending', 0, 36000, 39600];
     expect(result.trim().split('\n').map(value => JSON.parse(value))).toEqual([expected, expected]);
   }
 

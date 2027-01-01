@@ -155,6 +155,16 @@ jobs:
         run: sed -i "s/^project_id = .*/project_id = \"care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}\"/" supabase/config.toml
       - name: Start local Supabase and apply every migration
         run: supabase db start
+      - name: Check the previous Web contracts, then upgrade a published and corrected payroll
+        env:
+          APP_ENV: test
+        run: |
+          container="supabase_db_care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
+          supabase db reset --local --version 20261231062239
+          supabase test db --local "$PWD/supabase/transition-tests/previous"
+          node scripts/db/check-attendance-transition.mjs "$container" before
+          supabase migration up --local
+          node scripts/db/check-attendance-transition.mjs "$container" after
       - name: Rebuild from an empty database while pulling Postgres Meta
         run: bash scripts/ci/reset-and-pull-meta.sh
       - name: Verify generated database types are current
