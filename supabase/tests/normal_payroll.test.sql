@@ -272,6 +272,19 @@ select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') i
 select (public.read_mcp_attendance_review(:'office','own-payroll',gen_random_uuid()) is null) as different_statement \gset
 set local role authenticated;
 select pg_temp.actor(1);
+savepoint disable_connector;
+select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,false,true,true);
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is null) as disabled_read \gset
+set local role authenticated;
+select pg_temp.actor(1);
+select (public.attendance_connector_choices(:'office',null,'list') @> jsonb_build_array(jsonb_build_object(
+ 'id',:'consent_permit','confirmed',true,'stopOnly',true))) as stop_visible \gset
+select (public.attendance_connector_choices(:'office',:'consent_permit','stop')='{"state":"stopped"}'::jsonb)
+ as stopped \gset
+select (public.attendance_connector_choices(:'office',null,'list')='[]'::jsonb) as stop_removed \gset
+rollback to disable_connector;
 select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,true,true,true);
 set local role mcp_import;
 select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
@@ -282,6 +295,8 @@ select ok(:'no_acceptance'::boolean,'MCP still requires personal consent');
 select ok(:'accepted'::boolean,'current recipient consents to one statement');
 select ok(:'gross_only'::boolean,'the real connector releases only the published gross');
 select ok(:'different_statement'::boolean,'current permit is not a list or a blanket grant');
+select ok(:'disabled_read'::boolean and :'stop_visible'::boolean,'stopped office blocks release and preserves withdrawal');
+select ok(:'stopped'::boolean and :'stop_removed'::boolean,'stopping a confirmed release is effective during suspension');
 select ok(:'prior_generation'::boolean,'office policy generation invalidates old consent');
 
 select set_config('test.issue1',pg_temp.detail()#>>'{history,0,issueId}',true);

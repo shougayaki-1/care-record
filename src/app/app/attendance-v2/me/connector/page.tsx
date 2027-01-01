@@ -34,18 +34,23 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
           <AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton>
           {retry && <Alert severity="warning">変更結果を確認できませんでした。現在の許可状況を確認してください。</Alert>}
           {choices.length === 0 ? <Typography>現在、照会できる資料や確認待ちの許可はありません。</Typography> : (
-            <Alert severity="info">接続先と資料が一致することを確かめてください。許可すると期限内は繰り返し照会できます。停止後に再開するには新しい許可が必要です。</Alert>
+            <Alert severity="info">
+              {choices.every(row => row.stopOnly)
+                ? '現在、外部から照会できる資料はありません。以前に許可した照会を停止できます。'
+                : '接続先と資料が一致することを確かめてください。許可すると期限内は繰り返し照会できます。'}
+              停止後に再開するには新しい許可が必要です。
+            </Alert>
           )}
           {choices.map(row => (
             <SectionCard key={row.id} component="section">
               <Stack component="form" action={decide} spacing={1} sx={{ overflowWrap: 'anywhere' }}>
                 <Typography variant="h6" component="h2">{labels[row.purpose]}</Typography>
-                <Typography>{row.confirmed ? '許可済み' : '未許可'}　期限（日本時間） {jst.format(new Date(row.expires))}</Typography>
+                <Typography>{row.stopOnly ? '照会不可（許可の停止のみ可能）' : row.confirmed ? '許可済み' : '未許可'}　期限（日本時間） {jst.format(new Date(row.expires))}</Typography>
                 <Typography variant="body2">接続先ID　{row.connector}</Typography>
                 <Typography variant="body2">資料ID　{row.resource}</Typography>
                 <input type="hidden" name="permit" value={row.id} />
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  {!row.confirmed && <AppButton type="submit" name="choice" value="confirm">この資料の照会を許可する</AppButton>}
+                  {!row.confirmed && !row.stopOnly && <AppButton type="submit" name="choice" value="confirm">この資料の照会を許可する</AppButton>}
                   <AppButton type="submit" name="choice" value="stop" variant="outlined">
                     {row.confirmed ? '照会を停止する' : '許可しない'}
                   </AppButton>

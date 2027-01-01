@@ -7,7 +7,7 @@ import { sanitizeDbError, withSafeError } from '@/utils/errors';
 import { readSelfAttendanceActiveWorkspace } from '../readSelfAttendanceWorkspace';
 
 const invitation = z.strictObject({
-  id: z.uuid(), resource: z.uuid(), connector: z.uuid(), confirmed: z.boolean(),
+  id: z.uuid(), resource: z.uuid(), connector: z.uuid(), confirmed: z.boolean(), stopOnly: z.boolean().optional(),
   purpose: z.enum(['own-payroll', 'rate-proposal', 'aggregate', 'leave-plan', 'shift-alternative']),
   expires: z.iso.datetime({ offset: true }),
 });

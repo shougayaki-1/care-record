@@ -65,7 +65,8 @@ reset role;
 insert into private.attendance_office_settings(organization_id,enabled,manual_approval,recorded_by)
  values(:'office',false,true,:'operator');
 set local role authenticated;
-select is(public.attendance_connector_choices(:'office',null,'list'),'[]'::jsonb,'stopped office cannot accept another invitation');
+select is(public.attendance_connector_choices(:'office',null,'list')#>>'{0,stopOnly}','true',
+  'stopped office keeps the confirmed consent visible for withdrawal only');
 select is(public.attendance_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'stopped office cannot confirm a permit');
 select is(public.attendance_connector_choices(:'office',:'permit_id','stop'),'{"state":"stopped"}'::jsonb,'person stops permission');
 select is(public.attendance_connector_choices(:'office',:'permit_id','confirm'),null::jsonb,'cannot revive stopped permission');

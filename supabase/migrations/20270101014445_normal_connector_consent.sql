@@ -9,7 +9,7 @@ alter table private.attendance_v2_mcp_permits
   alter column mode_version drop not null,
   add constraint attendance_connector_evidence check (
     (mode_version is not null and release_event_id is null and office_version is null)
-    or (purpose='own-payroll' and mode_version is null and release_event_id is not null and office_version is not null)
+    or (mode_version is null and office_version is not null and (purpose='own-payroll')=(release_event_id is not null))
   );
 
 create function private.attendance_connector_current(p private.attendance_v2_mcp_permits)
@@ -17,15 +17,24 @@ returns boolean language plpgsql volatile security invoker set search_path='' as
 begin
   if not private.attendance_enabled(p.organization_id)
     or not private.attendance_active_member(p.organization_id,p.actor_id) then return false; end if;
-  if p.release_event_id is null then
+  if p.mode_version is not null then
     -- Only the original, immutable releases may still use the old reader.
     perform 1 from private.attendance_v2_office_controls v where v.organization_id=p.organization_id
       and v.mode='formal' and v.state_version=p.mode_version for share;
     return found;
   end if;
-  if p.purpose<>'own-payroll' or p.office_version is distinct from (
+  if p.office_version is distinct from (
     select version from private.attendance_office_settings where organization_id=p.organization_id
-    order by version desc limit 1) then return false; end if;
+    order by version desc limit 1) or not exists(select from private.attendance_office_settings
+      where version=p.office_version and recorded_at<=p.recorded_at)
+    or exists(select from private.attendance_account_access a
+      where (a.organization_id,a.membership_id,a.user_id)=(p.organization_id,p.membership_id,p.actor_id)
+       and a.recorded_at>p.recorded_at) then return false;end if;
+  if p.purpose<>'own-payroll' then
+    -- The private source reader also checks the separate grant, its
+    -- recipient and expiry. No total is reserved by viewing a consent.
+    return private.attendance_disclosure(p,false) is not null;
+  end if;
   perform 1 from private.attendance_v2_statements d
     join private.attendance_v2_statement_events r on (r.statement_id,r.candidate_id)=(d.statement_id,d.candidate_id)
     join public.staffs s on (s.organization_id,s.id)=(d.organization_id,d.staff_id)
@@ -52,7 +61,7 @@ create function public.attendance_connector_choices(p_org uuid,p_permit uuid,p_c
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
  actor uuid:=auth.uid(); p private.attendance_v2_mcp_permits%rowtype;
- confirmed boolean; response jsonb:='[]'::jsonb;
+ confirmed boolean; available boolean; response jsonb:='[]'::jsonb;
 begin
  if actor is null or auth.role() is distinct from 'authenticated' or auth.jwt() ? 'client_id'
    or current_setting('transaction_isolation')<>'read committed' or private.is_session_active() is not true
@@ -68,7 +77,6 @@ begin
    join public.organization_members m on (m.id,m.user_id,m.organization_id)=(a.membership_id,a.actor_id,a.organization_id)
    where (a.organization_id,a.actor_id)=(p_org,actor) and (p_permit is null or a.permit_id=p_permit)
     and a.recorded_at<=clock_timestamp() and a.expires_at>clock_timestamp()
-    and (p_choice='stop' or m.role::text=a.membership_role)
     and not exists(select from private.attendance_v2_mcp_stops where permit_id=a.permit_id)
    order by a.recorded_at,a.permit_id for update of a
  loop
@@ -77,8 +85,15 @@ begin
      insert into private.attendance_v2_mcp_stops(permit_id,basis_id) values(p.permit_id,gen_random_uuid());
      return '{"state":"stopped"}'::jsonb;
    end if;
-   if private.attendance_connector_current(p) is not true then continue;end if;
-   perform 1 from auth.oauth_consents c
+   -- A suspended office or a stale grant may never authorize a read or a
+   -- new confirmation. Keep the existing decision visible only to its
+   -- original member so they can stop it without a live OAuth session.
+   confirmed:=exists(select from private.attendance_v2_mcp_confirmations
+      where (permit_id,consent_id)=(p.permit_id,p.actor_consent_id));
+   available:=exists(select from public.organization_members m where m.id=p.membership_id
+     and m.role::text=p.membership_role) and private.attendance_connector_current(p) is true;
+   if available then
+     perform 1 from auth.oauth_consents c
      join auth.sessions s on (s.user_id,s.oauth_client_id)=(c.user_id,c.client_id)
      join private.mcp_reauth_proofs r on (r.user_id,r.client_id,r.consent_granted_at)=(c.user_id,c.client_id,c.granted_at)
      where (c.user_id,c.client_id,c.granted_at,s.id)=(actor,p.client_id,p.consent_at,p.session_id)
@@ -86,9 +101,9 @@ begin
        and (s.not_after is null or s.not_after>clock_timestamp())
        and r.verified_at<=clock_timestamp() and r.verified_at+interval '30 days'>clock_timestamp()
      for share of c,s,r;
-   if not found then continue;end if;
-   confirmed:=exists(select from private.attendance_v2_mcp_confirmations
-      where (permit_id,consent_id)=(p.permit_id,p.actor_consent_id));
+     available:=found;
+   end if;
+   if not available and (not confirmed or p_choice<>'list') then continue;end if;
    if p_choice='confirm' then
      if confirmed or p.expires_at<=clock_timestamp() or private.is_session_active() is not true then return null;end if;
      insert into private.attendance_v2_mcp_confirmations(permit_id,consent_id) values(p.permit_id,p.actor_consent_id);
@@ -97,7 +112,8 @@ begin
      return '{"state":"confirmed"}'::jsonb;
    end if;
    response:=response||jsonb_build_array(jsonb_build_object('id',p.permit_id,'resource',p.resource_id,
-     'connector',p.client_id,'purpose',p.purpose,'expires',p.expires_at,'confirmed',confirmed));
+     'connector',p.client_id,'purpose',p.purpose,'expires',p.expires_at,'confirmed',confirmed,
+     'stopOnly',not available));
  end loop;
  if p_choice='list' and private.is_session_active() then return response;end if;
  return null;
@@ -133,8 +149,10 @@ begin
      for share of a,c;
      if found and private.attendance_connector_current(p) is true
        and not exists(select from private.attendance_v2_mcp_stops where permit_id=p.permit_id) then
-       if p.release_event_id is null then
+       if p.mode_version is not null then
          response:=private.attendance_v2_connector_read(p);
+       elsif p.purpose<>'own-payroll' then
+         response:=private.attendance_disclosure(p,true);
        else
          select jsonb_build_object('grossYen',d.snapshot#>'{detail,gross}') into response
          from private.attendance_v2_statements d where d.statement_id=p.resource_id and d.organization_id=org;
