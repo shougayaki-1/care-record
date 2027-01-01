@@ -35,8 +35,18 @@ describe('former payee without an inquiry desk or current membership', () => {
     expect(html).not.toContain('<form');
   });
 
-  it('does not open the route without permission for a statement or a desk', async () => {
+  it('returns only a neutral explanation when the signed-in reader has no available documents', async () => {
     db.rpc.mockResolvedValue({ data: [] });
+    const html = renderToStaticMarkup(await FormerPage());
+    expect(html).toContain('現在このアカウントで確認できる明細はありません');
+    expect(html).not.toContain('published-salary-');
+    expect(html).not.toContain(statement.office);
+    expect(html).not.toContain('<form');
+  });
+
+  it('does not open the route or query any office when the session cannot be verified', async () => {
+    db.auth.mockRejectedValue(new Error('session unavailable'));
     await expect(FormerPage()).rejects.toThrow('not available');
+    expect(db.rpc).not.toHaveBeenCalled();
   });
 });
