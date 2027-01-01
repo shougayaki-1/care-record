@@ -131,7 +131,7 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
             '& .fc-button': {
                 minWidth: 36,
                 minHeight: 36,
-                '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 },
+                '@media (any-pointer: coarse), (hover: none)': { minWidth: 44, minHeight: 44 },
                 borderRadius: `${theme.shape.borderRadius}px !important`,
                 px: '8px !important',
                 textTransform: 'none',
@@ -179,7 +179,7 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 borderRadius: 1,
                 border: '1px solid transparent',
                 py: '3px', px: { xs: '2px', md: '6px' },
-                '@media (pointer: coarse)': { minHeight: 44 },
+                '@media (any-pointer: coarse), (hover: none)': { minHeight: 44 },
                 marginTop: '3px',
                 cursor: 'pointer',
                 boxShadow: 'none',
