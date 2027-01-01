@@ -29,8 +29,7 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
   await test.step('名簿と勤務規則を設定し、勤務時間を締める', async () => {
     await setupNewOrg(page, owner);
     await registerStaff(page, owner.name, owner.email);
-    await clickMenu(page, '勤怠・給与');
-    await settings.click();
+    await clickMenu(page, '勤怠・給与設定');
     await page.getByRole('link', { name: '所属・在籍期間と勤怠の対象' }).click();
     await page.getByRole('combobox', { name: '職員', exact: true }).click();
     await page.getByRole('option', { name: owner.name, exact: true }).click();
@@ -60,7 +59,7 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
     await expect(stop).toBeVisible();
     await page.goto('/app/record');
     await expect(page.getByRole('button', { name: owner.orgName })).toBeVisible({ timeout: 30_000 });
-    await clickMenu(page, '勤怠・給与');
+    await clickMenu(page, 'マイ勤怠');
     await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/me');
     await expect(stop).toBeVisible();
     await verify();

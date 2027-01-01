@@ -16,7 +16,7 @@ const colorByIntent: Record<ButtonIntent, ButtonProps['color']> = {
   secondary: 'secondary',
   danger: 'error',
   warning: 'warning',
-  success: 'success',
+  success: 'primary',
 };
 
 export function AppButton({
@@ -25,7 +25,7 @@ export function AppButton({
   disabled,
   children,
   startIcon,
-  variant = 'contained',
+  variant = intent === 'secondary' ? 'outlined' : 'contained',
   ...props
 }: AppButtonProps) {
   return (

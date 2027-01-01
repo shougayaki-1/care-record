@@ -60,7 +60,7 @@ test('内勤の作成のみを付与した本人が登録し、履歴を開か�
 
     await page.reload();
     await checkCreateOnly(page);
-    await clickMenu(page, '勤怠・給与');
+    await clickMenu(page, 'マイ勤怠');
     await page.getByRole('link', { name: '自分の勤務', exact: true }).click();
     await page.getByLabel('期間開始', { exact: true }).fill(day);
     await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);

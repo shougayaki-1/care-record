@@ -8,7 +8,10 @@ const cuts = [
   { value: '0', label: '月末' },
   ...Array.from({ length: 30 }, (_, i) => ({ value: String(i + 1), label: i + 1 + '日' })),
 ];
-const pair = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(0,1fr) minmax(0,1fr)' }, gap: 2 };
+const pair = {
+  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))',
+  columnGap: 2, rowGap: 'max(16px, 0.75rem)',
+};
 const premiumLabels = ['時間外', '月60時間超', '法定休日', '深夜'];
 const floors = [2500, 5000, 3500, 2500];
 const units = [
@@ -26,7 +29,7 @@ function Decimal({ name, label, initial, required, places = 18 }: {
   name: string; label: string; initial?: string | null; required?: boolean; places?: number;
 }) {
   return <AppTextField label={label} name={name} defaultValue={initial ?? ''} required={required}
-    slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 28,
+    slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal', maxLength: 28,
       pattern: '(0|[1-9][0-9]{0,8})(\\.[0-9]{1,' + places + '})?',
       title: '半角数字で入力してください。小数点以下は' + places + '桁までです。' } }} />;
 }
@@ -119,7 +122,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
   }
 
   return <form onSubmit={submit}>
-    <Box component="fieldset" disabled={disabled} sx={{ m: 0, p: 0, border: 0, minWidth: 0 }}>
+    <Box component="fieldset" disabled={disabled} sx={{ m: 0, p: 0, border: 0, minWidth: 0, maxWidth: '54rem' }}>
       <Stack spacing={2}>
         <SectionCard><Stack spacing={2}>
           <Typography variant="h6" component="h2">{person.name}の給与条件</Typography>

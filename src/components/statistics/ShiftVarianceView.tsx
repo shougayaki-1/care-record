@@ -1,12 +1,9 @@
 'use client';
 
 import React from 'react';
-import { Button } from '@/components/ui/mui';
-import { AppButton } from '@/components/ui';
+import { AppButton, DataTable } from '@/components/ui';
 import type { ShiftVarianceRow } from '@/utils/statisticsAggregation';
-import { Box, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
-import EditNoteIcon from '@mui/icons-material/EditNote';
-import EventNoteIcon from '@mui/icons-material/EventNote';
+import { Box, Stack, Typography } from '@/components/ui/mui';
 import { formatDetailDateTime } from './formatDetailDateTime';
 
 type Props = {
@@ -17,214 +14,78 @@ type Props = {
   onNavigate: (href: string) => void;
 };
 
-export const ShiftVarianceView = React.memo(function ShiftVarianceView({ shiftVarianceRows, shiftVarianceTotals, getRecordHref, getShiftHref, onNavigate }: Props) {
-  return (
-    <>
-      <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, bgcolor: 'background.tint', borderBottom: '1px solid', borderColor: 'divider' }}>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
-              <Typography variant="subtitle2" fontWeight="bold">シフト差異合計</Typography>
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                  <Chip size="small" color="default" variant="outlined" label={`予定 ${shiftVarianceTotals.plannedH.toFixed(1)}h`} />
-                  <Chip size="small" color="primary" label={`実績 ${shiftVarianceTotals.actualH.toFixed(1)}h`} />
-                  <Chip
-                      size="small"
-                      color={Math.abs(shiftVarianceTotals.actualH - shiftVarianceTotals.plannedH) >= 0.1 ? 'warning' : 'default'}
-                      variant="outlined"
-                      label={`差異 ${(shiftVarianceTotals.actualH - shiftVarianceTotals.plannedH) >= 0 ? '+' : ''}${(shiftVarianceTotals.actualH - shiftVarianceTotals.plannedH).toFixed(1)}h`}
-                  />
-              </Stack>
-          </Stack>
-      </Box>
-      <TableContainer sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto' }}>
-          <Table size="small">
-              <TableHead sx={{ bgcolor: 'background.tint' }}>
-                  <TableRow>
-                      <TableCell sx={{ fontWeight: 'bold' }}>シフト日時</TableCell>
-                      <TableCell sx={{ fontWeight: 'bold' }}>利用者名</TableCell>
-                      <TableCell sx={{ fontWeight: 'bold' }}>担当職員</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>予定(h)</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>実績(h)</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>差異(h)</TableCell>
-                      <TableCell sx={{ fontWeight: 'bold' }}>操作</TableCell>
-                  </TableRow>
-              </TableHead>
-              <TableBody>
-                  {shiftVarianceRows.length === 0 ? (
-                      <TableRow><TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>データがありません</TableCell></TableRow>
-                  ) : shiftVarianceRows.map(row => {
-                      const startStr = formatDetailDateTime(row.startAt);
-                      const endStr = row.endAt ? formatDetailDateTime(row.endAt) : null;
-                      const recordHref = getRecordHref(row);
-                      const shiftHref = getShiftHref(row);
-                      return (
-                          <TableRow
-                              key={row.id}
-                              hover={Boolean(recordHref)}
-                              onClick={() => {
-                                  if (recordHref) onNavigate(recordHref);
-                              }}
-                              sx={{ cursor: recordHref ? 'pointer' : 'default' }}
-                          >
-                              <TableCell>
-                                  <Stack direction="row" spacing={1} alignItems="center">
-                                      <Typography variant="body2">{endStr ? `${startStr} - ${endStr}` : startStr}</Typography>
-                                      {row.isUnplanned && <Chip label={row.isLegacyReport ? '大枠記録' : '予定なし'} size="small" color="default" variant="outlined" />}
-                                      {row.isMonthClipped && <Chip label="月内分" size="small" variant="outlined" />}
-                                  </Stack>
-                              </TableCell>
-                              <TableCell>{row.clientName}</TableCell>
-                              <TableCell>
-                                  <Stack spacing={0.5}>
-                                      <Typography variant="body2">{row.staffNames}</Typography>
-                                      <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-                                          {row.hasStaffMismatch && <Chip label={`担当不一致 実績: ${row.actualStaffNames}`} size="small" color="warning" variant="outlined" />}
-                                          {row.hasServiceTypeMismatch && <Chip label={`サービス不一致 実績: ${row.actualServiceTypeName}`} size="small" color="warning" variant="outlined" />}
-                                          {row.isLegacyReport && <Chip label="大枠記録" size="small" color="default" variant="outlined" />}
-                                      </Stack>
-                                  </Stack>
-                              </TableCell>
-                              <TableCell align="right">{row.plannedH != null ? row.plannedH.toFixed(1) : '—'}</TableCell>
-                              <TableCell align="right">{row.actualH != null ? row.actualH.toFixed(1) : '—'}</TableCell>
-                              <TableCell align="right" sx={{ color: row.diffH != null && row.diffH < -0.1 ? 'error.main' : 'inherit', fontWeight: row.diffH != null && row.diffH < -0.1 ? 'bold' : 'normal' }}>
-                                  {row.diffH != null ? (row.diffH >= 0 ? '+' : '') + row.diffH.toFixed(1) : '—'}
-                              </TableCell>
-                              <TableCell>
-                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
-                                      {recordHref ? (
-                                          <AppButton
-                                              size="small"
-                                              variant={row.reportId ? 'outlined' : 'contained'}
-                                              startIcon={<EditNoteIcon />}
-                                              href={recordHref}
-                                              component="a"
-                                              onClick={(event) => {
-                                                  event.stopPropagation();
-                                                  if (!row.reportId || event.defaultPrevented || event.button !== 0
-                                                      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                                                  event.preventDefault();
-                                                  onNavigate(recordHref);
-                                              }}
-                                          >
-                                              {row.reportId ? '実績確認' : '実績作成'}
-                                          </AppButton>
-                                      ) : (
-                                          <Chip label="実績なし" size="small" color="warning" variant="outlined" />
-                                      )}
-                                      {shiftHref && (
-                                          <Button
-                                              size="small"
-                                              variant="outlined"
-                                              color="inherit"
-                                              startIcon={<EventNoteIcon />}
-                                              href={shiftHref}
-                                              component="a"
-                                              onClick={(event) => event.stopPropagation()}
-                                          >
-                                              シフト確認
-                                          </Button>
-                                      )}
-                                  </Stack>
-                              </TableCell>
-                          </TableRow>
-                      );
-                  })}
-              </TableBody>
-          </Table>
-      </TableContainer>
-      <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' }, p: 1.5 }}>
-          {shiftVarianceRows.length === 0 ? (
-              <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>データがありません</Box>
-          ) : shiftVarianceRows.map(row => {
-              const startStr = formatDetailDateTime(row.startAt);
-              const endStr = row.endAt ? formatDetailDateTime(row.endAt) : null;
-              const recordHref = getRecordHref(row);
-              const shiftHref = getShiftHref(row);
-              return (
-                  <Box
-                      key={row.id}
-                      onClick={() => {
-                          if (recordHref) onNavigate(recordHref);
-                      }}
-                      sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', cursor: recordHref ? 'pointer' : 'default' }}
-                  >
-                      <Stack spacing={1.25}>
-                          <Box>
-                              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                                  <Typography variant="caption" color="text.secondary">{endStr ? `${startStr} - ${endStr}` : startStr}</Typography>
-                                      {row.isUnplanned && <Chip label={row.isLegacyReport ? '大枠記録' : '予定なし'} size="small" color="default" variant="outlined" />}
-                                      {row.isMonthClipped && <Chip label="月内分" size="small" variant="outlined" />}
-                                      {row.hasStaffMismatch && <Chip label="担当不一致" size="small" color="warning" variant="outlined" />}
-                                      {row.hasServiceTypeMismatch && <Chip label="サービス不一致" size="small" color="warning" variant="outlined" />}
-                                  </Stack>
-                                  <Typography fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{row.clientName}</Typography>
-                                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{row.staffNames}</Typography>
-                                  {row.hasStaffMismatch && (
-                                      <Typography variant="caption" color="warning.main" sx={{ overflowWrap: 'anywhere' }}>
-                                          実績担当: {row.actualStaffNames}
-                                      </Typography>
-                                  )}
-                                  {row.hasServiceTypeMismatch && (
-                                      <Typography variant="caption" color="warning.main" sx={{ overflowWrap: 'anywhere' }}>
-                                          実績サービス: {row.actualServiceTypeName}
-                                      </Typography>
-                                  )}
-                          </Box>
-                          <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={1}>
-                              <Box>
-                                  <Typography variant="caption" color="text.secondary">予定</Typography>
-                                  <Typography fontWeight="bold">{row.plannedH != null ? `${row.plannedH.toFixed(1)}h` : '—'}</Typography>
-                              </Box>
-                              <Box>
-                                  <Typography variant="caption" color="text.secondary">実績</Typography>
-                                  <Typography fontWeight="bold">{row.actualH != null ? `${row.actualH.toFixed(1)}h` : '—'}</Typography>
-                              </Box>
-                              <Box>
-                                  <Typography variant="caption" color="text.secondary">差異</Typography>
-                                  <Typography color={row.diffH != null && row.diffH < -0.1 ? 'error.main' : 'text.primary'} fontWeight={row.diffH != null && row.diffH < -0.1 ? 'bold' : 'normal'}>
-                                      {row.diffH != null ? `${row.diffH >= 0 ? '+' : ''}${row.diffH.toFixed(1)}h` : '—'}
-                                  </Typography>
-                              </Box>
-                          </Box>
-                          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                              {recordHref ? (
-                                  <AppButton
-                                      size="small"
-                                      variant={row.reportId ? 'outlined' : 'contained'}
-                                      startIcon={<EditNoteIcon />}
-                                      href={recordHref}
-                                      component="a"
-                                      onClick={(event) => {
-                                          event.stopPropagation();
-                                          if (!row.reportId || event.defaultPrevented || event.button !== 0
-                                              || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                                          event.preventDefault();
-                                          onNavigate(recordHref);
-                                      }}
-                                  >
-                                      {row.reportId ? '実績確認' : '実績作成'}
-                                  </AppButton>
-                              ) : (
-                                  <Chip label="実績なし" size="small" color="warning" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
-                              )}
-                              {shiftHref && (
-                                  <Button
-                                      size="small"
-                                      variant="outlined"
-                                      color="inherit"
-                                      startIcon={<EventNoteIcon />}
-                                      href={shiftHref}
-                                      component="a"
-                                      onClick={(event) => event.stopPropagation()}
-                                  >
-                                      シフト確認
-                                  </Button>
-                              )}
-                          </Stack>
-                      </Stack>
-                  </Box>
-              );
-          })}
-      </Stack>
-    </>
-  );
+function hours(value: number | null, signed = false) {
+  return value === null ? '—' : (signed && value >= 0 ? '+' : '') + value.toFixed(1);
+}
+
+function dates(row: ShiftVarianceRow) {
+  const start = formatDetailDateTime(row.startAt);
+  return <Stack>
+    <Typography variant="body2">{row.endAt ? start + ' - ' + formatDetailDateTime(row.endAt) : start}</Typography>
+    {row.isLegacyReport && <Typography variant="body2" color="text.secondary">大枠記録</Typography>}
+    {row.isUnplanned && !row.isLegacyReport && <Typography variant="body2" color="text.secondary">予定なし</Typography>}
+    {row.isMonthClipped && <Typography variant="body2" color="text.secondary">月内分</Typography>}
+  </Stack>;
+}
+
+function staff(row: ShiftVarianceRow) {
+  return <Stack>
+    <Typography variant="body2">{row.staffNames}</Typography>
+    {row.hasStaffMismatch && <Typography variant="body2" color="warning.main">担当不一致　実績 {row.actualStaffNames}</Typography>}
+    {row.hasServiceTypeMismatch && <Typography variant="body2" color="warning.main">サービス不一致　実績 {row.actualServiceTypeName}</Typography>}
+  </Stack>;
+}
+
+export const ShiftVarianceView = React.memo(function ShiftVarianceView({
+  shiftVarianceRows, shiftVarianceTotals, getRecordHref, getShiftHref, onNavigate,
+}: Props) {
+  const { plannedH, actualH } = shiftVarianceTotals;
+  function actions(row: ShiftVarianceRow) {
+    const recordHref = getRecordHref(row);
+    const shiftHref = getShiftHref(row);
+    const context = row.clientName + '　' + formatDetailDateTime(row.startAt);
+    return <Stack direction="row" gap={0.75} flexWrap="wrap">
+      {recordHref ? <AppButton variant="outlined" href={recordHref} aria-description={context} onClick={event => {
+        event.stopPropagation();
+        if (!row.reportId || event.defaultPrevented || event.button !== 0
+          || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        onNavigate(recordHref);
+      }}>{row.reportId ? '実績確認' : '実績作成'}</AppButton> : <Typography variant="body2">実績なし</Typography>}
+      {shiftHref && <AppButton variant="text" href={shiftHref} aria-description={context}
+        onClick={event => event.stopPropagation()}>シフト確認</AppButton>}
+    </Stack>;
+  }
+  return <Box sx={{ fontVariantNumeric: 'tabular-nums', minWidth: 0, overflowWrap: 'anywhere' }}>
+    <Stack direction="row" gap={2} flexWrap="wrap" alignItems="center" mb={2}>
+      <Typography component="h2" variant="h6">シフト差異合計</Typography>
+      <Typography>予定 {hours(plannedH)}h</Typography>
+      <Typography>実績 {hours(actualH)}h</Typography>
+      <Typography>差異 {hours(actualH - plannedH, true)}h</Typography>
+    </Stack>
+    <DataTable rows={shiftVarianceRows} getRowKey={row => row.id} aria-label="シフト差異"
+      emptyTitle="データがありません" minWidth={760} mobileBreakpoint="md"
+      onRowClick={row => {
+        const href = getRecordHref(row);
+        if (href) onNavigate(href);
+      }} columns={[
+        { key: 'date', header: 'シフト日時', render: dates },
+        { key: 'client', header: '利用者名', render: row => row.clientName },
+        { key: 'staff', header: '担当職員', render: staff },
+        { key: 'planned', header: '予定 (h)', align: 'right', render: row => hours(row.plannedH) },
+        { key: 'actual', header: '実績 (h)', align: 'right', render: row => hours(row.actualH) },
+        { key: 'diff', header: '差異 (h)', align: 'right', render: row => hours(row.diffH, true) },
+        { key: 'actions', header: '操作', render: actions },
+      ]} mobileCardRender={row => <Stack spacing={1}>
+        {dates(row)}
+        <Typography>{row.clientName}</Typography>
+        {staff(row)}
+        <Stack direction="row" gap={1.5} flexWrap="wrap">
+          <Typography>予定 (h)　{hours(row.plannedH)}</Typography>
+          <Typography>実績 (h)　{hours(row.actualH)}</Typography>
+          <Typography>差異 (h)　{hours(row.diffH, true)}</Typography>
+        </Stack>
+        {actions(row)}
+      </Stack>} />
+  </Box>;
 });

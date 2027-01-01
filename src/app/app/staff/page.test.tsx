@@ -4,15 +4,28 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
+import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
 const state = vi.hoisted(() => ({
   organization: { id: 'synthetic-organization' },
+  owner: false, permitted: true, readAccess: vi.fn(), payroll: vi.fn(), settings: vi.fn(), work: vi.fn(),
   mobile: false,
   toast: vi.fn(), confirm: vi.fn(), read: vi.fn(), presets: vi.fn(),
   move: vi.fn(), save: vi.fn(), archive: vi.fn(), remove: vi.fn(),
 }));
 vi.mock('@mui/material/useMediaQuery', () => ({ default: () => state.mobile }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.organization, loading: false }) }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
+  currentOrg: { ...state.organization, role: state.owner ? 'owner' : 'member',
+    effectivePermissions: state.owner ? FULL_PERMISSIONS : {
+      ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, staffs: state.permitted },
+    } },
+  loading: false, status: 'ready', userId: 'actor',
+}) }));
+vi.mock('@/app/actions/attendanceSettings', () => ({
+  getAttendanceAccess: state.readAccess, getAttendanceSettings: state.settings,
+}));
+vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.payroll }));
+vi.mock('@/app/actions/attendanceWork', () => ({ readWorkSettings: state.work }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
 vi.mock('@/app/actions/staffs', () => ({
@@ -46,10 +59,62 @@ beforeEach(() => {
   vi.resetAllMocks();
   state.organization = { id: 'synthetic-organization' };
   state.mobile = false;
+  state.owner = false;
+  state.permitted = true;
+  state.readAccess.mockResolvedValue({ ok: true, data: {} });
   state.read.mockResolvedValue(empty);
   state.presets.mockResolvedValue({ ok: true, data: [] });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
+
+const unlinked = { id: 'p1', name: '甲', positions: ['介護'], user_id: null, archived_at: null };
+it('loads the actual terms editor in two actions, without preloading other staff settings', async () => {
+  state.owner = true;
+  state.read.mockResolvedValueOnce({ data: [unlinked], error: null });
+  state.payroll.mockResolvedValue({ ok: true, data: { enabled: true, staff: [
+    { staffId: 'p1', name: '甲', employerKnown: true, terms: [] },
+    { staffId: 'p2', name: '乙', employerKnown: true, terms: [] },
+  ] } });
+  render(view());
+  fireEvent.click(await screen.findByRole('button', { name: '甲の職員詳細' }));
+  expect(state.payroll).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab', { name: '雇用契約・給与条件' }));
+  expect(await screen.findByRole('button', { name: '給与条件を保存' })).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: '職員' })).toBeNull();
+  expect(state.payroll).toHaveBeenCalledExactlyOnceWith(state.organization.id);
+  expect(state.settings).not.toHaveBeenCalled();
+  expect(state.work).not.toHaveBeenCalled();
+});
+
+it('retains the filter and keyboard position without reading pay or owner-only fields for a roster editor', async () => {
+  state.read.mockResolvedValueOnce({ data: [unlinked], error: null });
+  render(view());
+  const input = await screen.findByRole('searchbox');
+  fireEvent.change(input, { target: { value: '介護' } });
+  const row = screen.getByRole('button', { name: '甲の職員詳細' });
+  fireEvent.click(row);
+  await waitFor(() => expect(state.readAccess).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('tab', { name: /給与|在籍/ })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'アカウント・権限' }));
+  expect(screen.getByText('名簿との紐付けなし')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'アカウントを招待' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
+  expect(document.activeElement).toBe(row);
+  expect((input as HTMLInputElement).value).toBe('介護');
+  expect(state.payroll).not.toHaveBeenCalled();
+  expect(state.settings).not.toHaveBeenCalled();
+});
+
+it('does not mount the roster at all after permission loss', () => {
+  state.permitted = false;
+  render(view());
+  expect(screen.getByRole('alert').textContent).toContain('職員名簿を表示できません');
+  expect(state.read).not.toHaveBeenCalled();
+  expect(state.readAccess).not.toHaveBeenCalled();
+});
 
 it.each([false, true])('shows a safe directory error instead of an empty state, then retries the same read (mobile=%s)', async (mobile) => {
   state.mobile = mobile;
@@ -133,6 +198,7 @@ it.each([true, false])('names each staff move and locks the order until saved (m
   state.move.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(view());
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  fireEvent.click(screen.getByRole('button', { name: '名簿の管理' }));
   await screen.findByRole('button', { name: '甲（1行目）を上へ' });
   expect(button('甲（1行目）を上へ').disabled).toBe(true);
   expect(button('乙（3行目）を下へ').disabled).toBe(true);
@@ -155,6 +221,7 @@ it.each([true, false])('disables both moves for one row (mobile=%s)', async mobi
   state.mobile = mobile;
   state.read.mockResolvedValueOnce({ data: [{ id: '1', name: '甲', positions: [] }], error: null });
   render(view());
+  fireEvent.click(screen.getByRole('button', { name: '名簿の管理' }));
   const moves = await screen.findAllByRole('button', { name: /甲（1行目）を[上下]へ/ });
   expect(moves).toHaveLength(2);
   expect(moves.every(button => button.hasAttribute('disabled'))).toBe(true);

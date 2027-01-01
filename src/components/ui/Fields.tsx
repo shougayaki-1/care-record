@@ -63,11 +63,22 @@ export type SelectFieldProps<T extends string | number> = Omit<TextFieldProps, '
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   menuItemProps?: MenuItemProps;
+  native?: boolean;
 };
 
-export function SelectField<T extends string | number>({ options, onChange, menuItemProps, ...props }: SelectFieldProps<T>) {
+export function SelectField<T extends string | number>({ options, onChange, menuItemProps, native, slotProps, ...props }: SelectFieldProps<T>) {
+  if (native) {
+    return <TextField select fullWidth {...props}
+      slotProps={{ ...slotProps, select: { ...slotProps?.select, native: true }, inputLabel: { shrink: true, ...slotProps?.inputLabel } }}
+      onChange={event => {
+        const option = options.find(item => String(item.value) === event.target.value);
+        if (option && !option.disabled) onChange(option.value);
+      }}>
+      {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+    </TextField>;
+  }
   return (
-    <TextField select fullWidth {...props} onChange={(event) => onChange(event.target.value as T)}>
+    <TextField select fullWidth slotProps={slotProps} {...props} onChange={(event) => onChange(event.target.value as T)}>
       {options.map((option) => (
         <MenuItem {...menuItemProps} key={option.value} value={option.value} disabled={option.disabled}>
           {option.label}

@@ -14,7 +14,7 @@ function formatMinutes(minutes: number): string {
 export function OvertimeReferenceValues({ values }: { values: OvertimeReferenceMinutes }) {
   return (
     <Stack spacing={0.25} sx={{ mt: 1, minWidth: 0, borderTop: 1, borderColor: 'divider', pt: 0.5 }}>
-      <Typography variant="caption" color="text.secondary">参考値（合算不可）</Typography>
+      <Typography variant="body2" color="text.secondary">参考値（合算不可）</Typography>
       <Typography variant="body2">
         日次のみ：予定{formatMinutes(values.daily.planned)} ／ 実績{formatMinutes(values.daily.actual)}
       </Typography>
@@ -33,15 +33,15 @@ export function OvertimeReferenceSummary({
   totals: ReadonlyMap<string, OvertimeReferenceMinutes>;
 }) {
   return (
-    <Box component="section" aria-label="時間外の参考集計" sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
-      <Typography variant="subtitle2" fontWeight="bold">時間外の参考集計</Typography>
+    <Box component="section" aria-label="時間外の参考集計" sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+      <Typography variant="subtitle2" fontWeight={500}>時間外の参考集計</Typography>
       <Typography variant="body2" color="text.secondary">{OVERTIME_REFERENCE_NOTICE}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 1, sm: 2 }} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
         {premiumTypes.map(type => {
           const values = totals.get(type.id);
           return values ? (
             <Box key={type.id}>
-              <Typography variant="body2" fontWeight="bold">{type.name}</Typography>
+              <Typography variant="body2" fontWeight={500}>{type.name}</Typography>
               {type.overtime_daily_threshold_hours != null && type.overtime_weekly_threshold_hours != null && (
                 <Typography variant="body2" color="text.secondary">
                   設定値：1日{type.overtime_daily_threshold_hours}時間 ／ 1週{type.overtime_weekly_threshold_hours}時間

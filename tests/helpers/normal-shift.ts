@@ -15,7 +15,7 @@ export async function select(page: Page, field: Locator, name: string | RegExp) 
 // initial balance, approval, payroll or role fixture is preloaded into the DB.
 export async function addShift(admin: Page, employee: { name: string }, day: string, endTime: string) {
   await clickMenu(admin, '事業所設定');
-  await admin.getByRole('tab', { name: '勤務・記録ルール' }).click();
+  await admin.getByRole('tab', { name: '記録・統計' }).click();
   await admin.getByRole('heading', { name: 'サービス種別', exact: true }).locator('..')
     .getByRole('button', { name: '種別を追加', exact: true }).click();
   const add = admin.getByRole('dialog', { name: 'サービス種別を追加' });
@@ -39,8 +39,7 @@ export async function addShift(admin: Page, employee: { name: string }, day: str
 
 export async function openMine(page: Page, name: string, day: string) {
   const end = dateShift(day, 1);
-  await clickMenu(page, '勤怠・給与');
-  await page.getByRole('link', { name: 'マイ勤怠', exact: true }).click();
+  await clickMenu(page, 'マイ勤怠');
   await page.getByRole('link', { name: '自分の勤務', exact: true }).click();
   await page.getByLabel('期間開始', { exact: true }).fill(day);
   await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);

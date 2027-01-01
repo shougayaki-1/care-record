@@ -231,6 +231,7 @@ export async function getInternalWorkPageData(
   startAt: string,
   endAt: string,
   staffId?: string | null,
+  source?: { id: string; own: boolean },
 ): Promise<ActionResult<{ viewScope: RecordScope; records: InternalWorkRecord[]; staffOptions: InternalWorkStaffOption[] }>> {
   return withActionResult('getInternalWorkPageData', async () => {
     const user = await getAuthedUser();
@@ -244,11 +245,18 @@ export async function getInternalWorkPageData(
       throw new ExpectedActionError('FORBIDDEN', '内勤実績を閲覧する権限がありません');
     }
 
-    const targetStaffId = view.scope === 'all' ? (staffId || null) : view.ownStaffId;
+    // A source link narrows this same authorized read. A personal link
+    // stays personal even for an actor with access to the entire office.
+    if (source !== undefined && !z.strictObject({ id: z.uuid(), own: z.boolean() }).safeParse(source).success) {
+      throw new ExpectedActionError('VALIDATION_ERROR', '内勤原本の指定を確認してください。');
+    }
+    const own = view.scope === 'assigned' || source?.own;
+    const targetStaffId = own ? view.ownStaffId : (staffId || null);
     const [records, staffOptions] = await Promise.all([
       (async (): Promise<InternalWorkRecord[]> => {
         // Recording can be granted independently of access to any source history.
-        if (view.scope === 'none' || (view.scope === 'assigned' && !targetStaffId)) return [];
+        if (view.scope === 'none' || (own && !targetStaffId)) return [];
+        if (source && staffId && staffId !== targetStaffId) return [];
         if (targetStaffId) await assertStaffInOrg(organizationId, targetStaffId);
 
         const sessionClient = await createSessionClient();
@@ -261,6 +269,7 @@ export async function getInternalWorkPageData(
           .lte('start_at', endAt);
 
         if (targetStaffId) query = query.eq('staff_id', targetStaffId);
+        if (source) query = query.eq('id', source.id);
 
         const { data, error } = await query.order('start_at', { ascending: false }).order('id');
 
@@ -268,7 +277,7 @@ export async function getInternalWorkPageData(
         return (data ?? []) as unknown as InternalWorkRecord[];
       })(),
       (async (): Promise<InternalWorkStaffOption[]> => {
-        if (create.scope === 'none') return [];
+        if (source || create.scope === 'none') return [];
 
         const sessionClient = await createSessionClient();
         let query = sessionClient

@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { workDuration } from '@/features/attendance-v2/payroll-trial/payrollPresentation';
@@ -14,16 +15,20 @@ function exact(units: bigint) {
   return number.format(units / a) + ' ÷ ' + number.format(yenScale / a) + '円';
 }
 
-export function StatementBreakdown({ detail }: { detail: StatementDetail }) {
+export function StatementBreakdown({ detail, summarized = false, disclosure }: {
+  detail: StatementDetail; summarized?: boolean;
+  disclosure?: (key: string) => Pick<ComponentProps<'details'>, 'open' | 'onToggle'>;
+}) {
   const costs = detail.lines.filter(x => x.kind === 'expense').reduce((sum, line) => sum + BigInt(line.units), BigInt(0));
-  return <PageSection component="section"><Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
-    <Typography component="h2" variant="h6">控除前の総支給額　{number.format(detail.gross)}円</Typography>
-    <Typography>{dateRange(detail.start, detail.end)}　勤怠締め版 {detail.seal}</Typography>
+  return <PageSection component="section"><Stack spacing={1} sx={{ overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>
+    {!summarized && <Typography component="h3" variant="h6">控除前の総支給額　{number.format(detail.gross)}円</Typography>}
+    <Typography variant="body2" color="text.secondary">{!summarized && dateRange(detail.start, detail.end) + '　'}勤怠締め版 {detail.seal}</Typography>
     <Typography>実働 {workDuration(detail.worked)}（うち時間外 {workDuration(detail.daily + detail.weekly)}）</Typography>
     {detail.leave > 0 && <Typography>有給扱いの休暇 {workDuration(detail.leave)}。実働には含めません。</Typography>}
     {costs > BigInt(0) && <Typography>別途精算する経費　{exact(costs)}</Typography>}
     <Typography variant="body2">{detail.rounding === 'none' ? '金額の丸めなし' : '全項目を合計してから円未満を切り上げ'}。内訳は丸め前の金額です。</Typography>
-    {detail.lines.map((line, index) => <details key={index}>
+    {detail.lines.map((line, index) => <details key={index}
+      {...disclosure?.([index, line.kind, line.day, line.until, line.unit, line.label].join('/'))}>
       <summary>{line.kind === 'expense' ? '経費　' : ''}{line.label}　{exact(BigInt(line.units))}</summary>
       <Typography variant="body2">{line.day && (line.until ? dateRange(line.day, line.until) : line.day) + '　'}
         {line.supplied ? '確認済みの金額' : line.quantity !== null &&

@@ -132,7 +132,21 @@ afterEach(() => {
 });
 
 describe('statistics CSV UI snapshot', () => {
-    it('labels premium hours in totals and both detail layouts without changing the exported columns', async () => {
+    it('filters visible rows only and keeps the selected month and CSV snapshot independent of search', async () => {
+        mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A'));
+        render(<StatisticsPage />);
+        const search = await screen.findByRole('searchbox', { name: '職員を検索' });
+        fireEvent.change(search, { target: { value: '該当なし' } });
+        expect(screen.getByText('検索に一致する対象がありません')).toBeTruthy();
+        expect(screen.queryByRole('region', { name: '予実の内訳' })).toBeNull();
+        expect(screen.getByText('予定 2.00h')).toBeTruthy();
+        expect(window.location.search).not.toContain(encodeURIComponent('該当なし'));
+        clickExport();
+        expect(await bytes(files[0].blob)).toBe(expectedCsv('職員A'));
+        expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
+    });
+
+    it('labels premium hours in totals and the responsive table without changing the exported columns', async () => {
         const reply = fixture('職員A', '利用者A');
         if (!reply.ok) throw new Error('Invalid statistics fixture');
         reply.data.premiumTypes = [{
@@ -147,7 +161,7 @@ describe('statistics CSV UI snapshot', () => {
         render(<StatisticsPage />);
         await screen.findAllByText('職員A');
         for (const text of ['予定 1.0h', '実績 0.0h', '差異 -1.0h']) {
-            expect(screen.getAllByText(text)).toHaveLength(3);
+            expect(screen.getAllByText(text)).toHaveLength(2);
         }
         await waitFor(() => expect(exportButton().disabled).toBe(false));
         clickExport();
@@ -307,7 +321,7 @@ describe('statistics CSV UI snapshot', () => {
         await screen.findByText('予定 4.00h');
         for (const [index, segment] of ['seg-a', 'seg-b'].entries()) {
             const names = await screen.findAllByText(`同名（同名 ${index + 1}）`);
-            expect(names).toHaveLength(2); // Both table and compact card.
+            expect(names).toHaveLength(1); // One responsive row.
             const cell = names.find(node => node.closest('td'))!.closest('td')!;
             fireEvent.click(within(cell).getByRole('button', { name: `担当明細を開く：同名（同名 ${index + 1}）` }));
             const detailLinks = await screen.findAllByRole('link', { name: /^実績作成：/ });
@@ -341,8 +355,9 @@ describe('statistics CSV UI snapshot', () => {
 
         fireEvent.click(toggle);
         expect(await screen.findByText(/予定を確認できないシフトが1件/)).toBeTruthy();
-        expect(screen.getAllByText('保留')).toHaveLength(2);
-        expect(screen.getAllByText('確認済職員')).toHaveLength(2);
+        expect(within(screen.getByRole('table')).getByText('保留')).toBeTruthy();
+        expect(within(screen.getByRole('region', { name: '予実の内訳' })).getByText('保留')).toBeTruthy();
+        expect(screen.getAllByText('確認済職員')).toHaveLength(1);
         expect(screen.getByText('予定 2.00h（確認済み分）')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
 

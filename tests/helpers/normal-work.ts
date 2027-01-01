@@ -7,7 +7,7 @@ export type WorkCase = {name: string; start: string; end: string; day: string};
 
 async function enter(page: Page, link: '勤怠管理'|'勤怠・給与設定') {
   if (!new URL(page.url()).pathname.startsWith('/app/attendance-v2')) {
-    await clickMenu(page,'勤怠・給与');
+    return clickMenu(page,link);
   }
   await page.getByRole('link',{name:link,exact:true}).click();
 }
@@ -123,15 +123,14 @@ export async function exerciseNonworkCorrection(admin: Page, employee: Page, c: 
   for (const page of [admin,employee]) {
     if (new URL(page.url()).pathname!=='/app/record') await page.goto('/app/record');
     await expect(page.getByRole('button',{name:'メニューを開く'}).or(
-      page.getByRole('link',{name:'勤怠・給与',exact:true})).first()).toBeVisible(wait);
+      page.getByRole('link',{name:/^(マイ勤怠|勤怠管理)$/})).first()).toBeVisible(wait);
   }
   await openWork(admin,c);
   await expect(day(admin,'未確認')).toBeVisible(wait);
   await admin.getByRole('button',{name:'この日を非勤務にする',exact:true}).click();
   await expect(day(admin,'非勤務')).toBeVisible(wait);
 
-  await clickMenu(employee,'勤怠・給与');
-  await employee.getByRole('link',{name:'マイ勤怠',exact:true}).click();
+  await clickMenu(employee,'マイ勤怠');
   await employee.getByRole('link',{name:'自分の勤務',exact:true}).click();
   await employee.getByLabel('期間開始',{exact:true}).fill(c.start);
   await employee.getByLabel('期間終了（当日を含む）',{exact:true}).fill(dateShift(c.end,-1));

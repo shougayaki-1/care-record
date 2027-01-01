@@ -11,9 +11,10 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
 
   const openPicker = () => {
     const input = inputRef.current;
-    if (!input) return;
-    if (typeof input.showPicker === 'function') input.showPicker();
-    else input.focus();
+    if (!input || input.disabled || input.readOnly) return;
+    if (typeof input.showPicker !== 'function') { input.focus(); return; }
+    try { input.showPicker(); }
+    catch { input.focus(); }
   };
 
   return (
@@ -23,9 +24,12 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
       inputRef={inputRef}
       onClick={(event) => {
         props.onClick?.(event);
-        openPicker();
+        if (!event.defaultPrevented) openPicker();
       }}
-      sx={{ bgcolor: 'background.paper', ...sx }}
+      sx={[{
+        bgcolor: 'background.paper',
+        '& input::-webkit-calendar-picker-indicator': { display: 'none' },
+      }, ...(Array.isArray(sx) ? sx : [sx])]}
       slotProps={{
         ...slotProps,
         inputLabel: { shrink: true, ...slotProps?.inputLabel },
@@ -34,6 +38,7 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
           endAdornment: (
             <InputAdornment position="end">
               <IconButton
+                disabled={props.disabled}
                 edge="end"
                 size="small"
                 aria-label="対象月をカレンダーから選択"

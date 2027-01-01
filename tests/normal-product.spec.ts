@@ -12,9 +12,9 @@ const end = '2026-12-16';
 async function enter(page: Page, user: User, section: 'work' | 'me') {
   await logout(page);
   await login(page, user.email, user.password);
-  await clickMenu(page, '勤怠・給与');
+  await clickMenu(page, section === 'me' ? 'マイ勤怠' : '勤怠管理');
   await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/' + section);
-  await expect(page.getByRole('navigation', { name: '勤怠・給与のメニュー' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: /^(業務メニュー|勤怠・給与のメニュー)$/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
@@ -96,6 +96,7 @@ test('通常ログインから提供・内勤・実給与期の締め、明細�
     });
     await test.step('原本と確定明細がある職員はアーカイブへ案内し、本人の明細を保つ', async () => {
       await clickMenu(admin, 'スタッフ(名簿)管理');
+      await admin.getByRole('button', { name: employee.name + 'の職員詳細' }).click();
       const remove = admin.getByRole('button', { name: employee.name + 'を名簿から削除' });
       await remove.click();
       await admin.getByRole('button', { name: '削除する', exact: true }).click();

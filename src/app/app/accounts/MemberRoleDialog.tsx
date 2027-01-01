@@ -1,8 +1,8 @@
 'use client';
 import { useId, useState } from 'react';
-import { Box, Typography, Chip, Divider } from '@/components/ui/mui';
+import { Box, Typography, Divider } from '@/components/ui/mui';
 import { AppButton, AppDialog } from '@/components/ui';
-import { useTheme } from '@mui/material/styles';
+import { RoleChoices } from './RoleChoices';
 import { useToast } from '@/components/ui/ToastProvider';
 import { updateMemberRoles } from '@/app/actions/accounts';
 import { readActionResult } from '@/utils/actionResult';
@@ -12,7 +12,6 @@ import type { AccountProfile, OrgRoleOption } from './types';
 type Props = { orgId: string; selectedAccount: AccountProfile; currentUserId: string; availableRoles: OrgRoleOption[]; isOwner: boolean; onClose: () => void; onSuccess: () => Promise<void> };
 export function MemberRoleDialog({ orgId, selectedAccount, currentUserId, availableRoles, isOwner, onClose, onSuccess }: Props) {
   const { showToast } = useToast();
-  const theme = useTheme();
   const roleRestrictionId = useId();
   const [editOrgRoleIds, setEditOrgRoleIds] = useState(selectedAccount.roles.map(role => role.id));
   const { busy, run } = useAccountOperation();
@@ -42,31 +41,8 @@ export function MemberRoleDialog({ orgId, selectedAccount, currentUserId, availa
             <>
               <Divider sx={{ my: 2 }} />
               <Typography variant="subtitle2" mb={1}>割り当てるロール</Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {availableRoles.map((role) => {
-                  const selected = editOrgRoleIds.includes(role.id);
-                  const locked = role.is_dangerous && !isOwner;
-                  return (
-                    <Chip
-                      key={role.id}
-                      label={role.name}
-                      disabled={locked || busy}
-                      aria-describedby={locked ? roleRestrictionId : undefined}
-                      onClick={() => {
-                        if (locked) return;
-                        if (selected) setEditOrgRoleIds(prev => prev.filter(id => id !== role.id));
-                        else setEditOrgRoleIds(prev => [...prev, role.id]);
-                      }}
-                      variant={selected ? 'filled' : 'outlined'}
-                      sx={{
-                        borderColor: role.color ?? undefined,
-                        color: selected ? theme.palette.getContrastText(role.color ?? theme.palette.primary.main) : (role.color ?? undefined),
-                        bgcolor: selected ? (role.color ?? undefined) : undefined,
-                      }}
-                    />
-                  );
-                })}
-              </Box>
+              <RoleChoices roles={availableRoles} owner={isOwner} busy={busy} restrictionId={roleRestrictionId}
+                      selected={editOrgRoleIds} onChange={setEditOrgRoleIds} />
             </>
           )}
         </Box>

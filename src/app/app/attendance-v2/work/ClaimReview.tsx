@@ -41,17 +41,20 @@ export function ClaimReview({source,day,staff,operations,enabled}:{
   const pin = day.pin;
   return <details open={stale || claim.state==='pending' || claim.state==='conflict'}>
     <summary>提供と請求の照合　{labels[claim.state]}</summary>
-    <Stack spacing={1.5}>
+    <Stack spacing="0.75rem">
       {!stale && claim.billed != null && <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>
         承認済み請求 {duration(claim.billed)}　事業所負担 {duration(claim.burden)}　{claim.reason}
       </Typography>}
       {enabled && <>
         <Typography variant="body2">提供記録全体の承認済みの根拠を記録します。事業所負担は実働に含まれます。請求や外部送信は行いません。</Typography>
-        <AppTextField required label="承認済み請求時間（分）" helperText="秒を含む場合は「分:秒」"
+        <AppTextField required label="承認済み請求時間" helperText="分で入力。秒を含む場合は「分:秒」"
+          slotProps={{inputLabel:{shrink:true}}}
           value={billed} onChange={e=>setBilled(e.target.value)}/>
-        <AppTextField label="確認済み事業所負担（分）" value={burden} onChange={e=>setBurden(e.target.value)}/>
+        <AppTextField label="確認済み事業所負担" helperText="分で入力" slotProps={{inputLabel:{shrink:true}}}
+          value={burden} onChange={e=>setBurden(e.target.value)}/>
         {expense>0 && <AppTextField required label="事業所負担の理由" value={reason}
-          onChange={e=>setReason(e.target.value)} helperText="個人名や利用者情報は入力しないでください" slotProps={{htmlInput:{maxLength:240}}}/>}
+          onChange={e=>setReason(e.target.value)} helperText="個人名や利用者情報は入力しないでください"
+          slotProps={{inputLabel:{shrink:true},htmlInput:{maxLength:240}}}/>}
         <AppButton variant="outlined" disabled={operations.disabled || !valid}
           onClick={()=>void operations.run([{label:staff.name+'　請求照合',
             mutation:{operation:'claim',staff:staff.id,date:day.workDate,pin,report,request:crypto.randomUUID(),

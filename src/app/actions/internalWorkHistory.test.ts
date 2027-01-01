@@ -161,3 +161,38 @@ describe('内勤の作成と履歴の権限', () => {
     });
   });
 });
+
+describe('内勤原本の選択', () => {
+  const source = { id: '28800000-0000-4000-8000-000000000123', own: false };
+  it('既存の事業所・月範囲・職員条件に正式なIDを加え、作成候補や代わりの原本を取得しない', async () => {
+    const result = await readActionResult(getInternalWorkPageData('org-1', 'from', 'until', 'other-staff', source));
+    expect(result).toEqual({ viewScope: 'all', records: [], staffOptions: [] });
+    expect(state.queries.find(q => q.table === 'internal_work_records')?.filters).toEqual({
+      organization_id: 'org-1', deleted_at: null, staff_id: 'other-staff', id: source.id,
+      'gte:end_at': 'from', 'lte:start_at': 'until',
+    });
+    expect(state.queries.some(q => q.table === 'staffs' && 'archived_at' in q.filters)).toBe(false);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it('管理者がマイ勤怠から開いても本人に限定する', async () => {
+    await readActionResult(getInternalWorkPageData('org-1', 'from', 'until', null, { ...source, own: true }));
+    expect(state.queries.find(q => q.table === 'internal_work_records')?.filters).toMatchObject({
+      organization_id: 'org-1', staff_id: 'own-staff', id: source.id,
+    });
+  });
+
+  it('閲覧範囲が失効した場合や指定不正の場合は原本の照会自体を行わない', async () => {
+    state.role = 'member';
+    state.view = 'assigned';
+    const load = (id: string) => getInternalWorkPageData('org-1', 'from', 'until', 'other-staff', { ...source, id });
+    await expect(load('')).resolves.toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    expect((await readActionResult(load(source.id))).records).toEqual([]);
+    state.staffId = null;
+    expect((await readActionResult(load(source.id))).records).toEqual([]);
+    state.view = 'none';
+    await expect(load(source.id)).resolves.toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    expect(state.queries.some(q => q.table === 'internal_work_records')).toBe(false);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+});

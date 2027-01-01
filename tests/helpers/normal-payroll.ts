@@ -1,3 +1,4 @@
+import { clickMenu } from '../helpers';
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 
@@ -24,11 +25,7 @@ function lastDay(c: PayrollCase) {
 
 async function navigate(page: Page, ...labels: string[]) {
   if (!new URL(page.url()).pathname.startsWith('/app/attendance-v2')) {
-    const menu = page.getByRole('button', { name: 'メニューを開く' });
-    const entry = page.getByRole('link', { name: '勤怠・給与', exact: true });
-    await expect(menu.or(entry).first()).toBeVisible(wait);
-    if (await menu.isVisible()) await menu.click();
-    await entry.click();
+    await clickMenu(page, labels.shift()!);
   }
   for (const label of labels) {
     const link = page.getByRole('link', { name: label, exact: true });
@@ -70,7 +67,7 @@ export async function openPayroll(page: Page, c: PayrollCase) {
   const range = c.start + ' ～ ' + lastDay(c);
   await choose(page, '給与期間', range);
   await page.getByRole('button', { name: '計算・履歴', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: c.name + 'の給与' });
+  const dialog = page.getByRole('region', { name: c.name + 'の給与' });
   await expect(dialog.getByText('給与期間　' + range)).toBeVisible(wait);
   if (c.effectiveFrom && c.effectiveFrom !== c.start) {
     await expect(dialog.getByText('在籍・適用期間　' + c.effectiveFrom + ' ～ ' + lastDay(c))).toBeVisible(wait);

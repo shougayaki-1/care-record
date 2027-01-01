@@ -1,28 +1,43 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SettingsPage from './page';
 
 const state = vi.hoisted(() => ({
     params: new URLSearchParams(),
-    updateFolder: vi.fn(),
+    updateFolder: vi.fn(), sections: vi.fn(), toast: vi.fn(), access: vi.fn(), office: vi.fn(),
+    work: vi.fn(), mcp: vi.fn(), details: vi.fn(), grant: vi.fn(), disconnect: vi.fn(),
     router: { replace: vi.fn(), push: vi.fn() },
     currentOrg: {
-        id: 'test-org',
-        effectivePermissions: { shifts: { view: 'all', edit: 'none' }, management: { organization: true, reports: true, integrations: true } },
+        id: 'test-org', name: '合成事業所', role: 'member',
+        effectivePermissions: { shifts: { view: 'all', edit: 'none' }, management: { staffs: false, organization: true, reports: true, integrations: true } },
     },
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => state.router, useSearchParams: () => state.params }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.currentOrg, loading: false }) }));
-vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('@/hooks/useReauth', () => ({ useReauth: () => ({}) }));
 vi.mock('@/hooks/useSettingsCalendarSync', () => ({ useSettingsCalendarSync: () => ({ clearSyncStatus: vi.fn() }) }));
 vi.mock('@/components/settings/LaborPremiumSettings', () => ({ default: () => null }));
 vi.mock('@/components/settings/ServiceTypeSettings', () => ({ default: () => null }));
 vi.mock('@/components/settings/StaffRoleSettings', () => ({ default: () => null }));
-vi.mock('@/components/settings/McpImportSettings', () => ({ McpImportSettings: () => null }));
+vi.mock('@/components/settings/McpImportSettings', () => ({ McpImportSettings: () => {
+    state.mcp();
+    return <input aria-label="AI提供先" />;
+} }));
+vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access, getAttendanceSettings: state.office }));
+vi.mock('@/features/attendance/AttendanceNavigation', () => ({ OfficeChanged: React.createContext(null) }));
+vi.mock('../attendance-v2/settings/work/WorkSettingsEditor', () => ({
+    WorkSettingsEditor: ({ onStaffLoaded }: { onStaffLoaded?: (rows: {id: string; name: string}[]) => void }) => {
+        React.useEffect(() => {
+            state.work();
+            onStaffLoaded?.([{ id: 'staff', name: '合成職員' }]);
+        }, [onStaffLoaded]);
+        return <input aria-label="勤務規則" />;
+    },
+}));
 vi.mock('@/components/settings/McpRecordReadSettings', () => ({ McpRecordReadSettings: () => null }));
 vi.mock('@/components/settings/McpPersonSearchSettings', () => ({ McpPersonSearchSettings: () => null }));
 vi.mock('@/components/settings/McpShiftReadSettings', () => ({ McpShiftReadSettings: () => null }));
@@ -36,24 +51,33 @@ vi.mock('@/components/settings/McpMasterEditSettings', () => ({ McpMasterEditSet
 vi.mock('@/app/actions/gas', () => ({
     callGasApi: async () => ({ ok: true, data: { status: 'success', folderId: 'synthetic-folder' } }),
 }));
-vi.mock('@/app/actions/organization', () => ({ updateOrganizationDriveFolder: state.updateFolder }));
+vi.mock('@/app/actions/organization', () => ({ updateOrganizationDriveFolder: state.updateFolder, disconnectGoogleCalendar: state.disconnect }));
 vi.mock('@/app/actions/google', () => ({}));
-vi.mock('@/app/actions/authSecurity', () => ({}));
+vi.mock('@/app/actions/authSecurity', () => ({ takeProviderReauthGrant: state.grant }));
 vi.mock('@/app/actions/settingsSections', () => ({
-    getSettingsSectionsData: async () => ({ ok: true, data: { staffRoles: [], serviceTypes: [], laborPremiumTypes: [] } }),
+    getSettingsSectionsData: state.sections,
 }));
 vi.mock('@/lib/supabase', () => {
-    const query = { select: () => query, eq: () => query, single: async () => ({ data: null }) };
+    const query = { select: () => query, eq: () => query, single: state.details };
     return { supabase: { from: () => query, auth: { getUser: async () => ({ data: { user: null } }) } } };
 });
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+state.sections.mockResolvedValue({ ok: true, data: { staffRoles: [], serviceTypes: [], laborPremiumTypes: [] } });
+state.details.mockResolvedValue({ data: { google_folder_id: null, google_calendar_id: null } });
+state.access.mockResolvedValue({ ok: true, data: {} });
+state.office.mockResolvedValue({ ok: true, data: { office: { version: 1, enabled: false, manualApproval: false, employerConfirmed: false }, groups: [], staff: [], members: [] } });
+afterEach(() => {
+    cleanup();
+    state.currentOrg.role = 'member';
+    state.currentOrg.effectivePermissions.management.staffs = false;
+    vi.clearAllMocks();
+});
 
 it('returns only to the fixed management route and retains safe context across settings tabs', async () => {
     state.currentOrg.effectivePermissions.shifts.view = 'all';
     state.params = new URLSearchParams('tab=rules&shiftTab=patterns&month=2027-02&staffId=private&returnTo=https://example.test');
     await act(async () => { render(<SettingsPage />); });
-    fireEvent.click(screen.getByRole('tab', { name: '危険な設定' }));
+    fireEvent.click(screen.getByRole('tab', { name: '脱退・削除' }));
     expect(state.router.replace).toHaveBeenCalledWith('/app/settings?tab=danger&shiftTab=patterns&month=2027-02', { scroll: false });
     fireEvent.click(screen.getByRole('button', { name: 'シフト管理に戻る' }));
     expect(state.router.replace).toHaveBeenLastCalledWith('/app/shifts/manage?shiftTab=patterns&month=2027-02');
@@ -71,9 +95,9 @@ it.each([['all', 'tab=rules'], ['assigned', 'tab=rules&shiftTab=byStaff']])(
 it('opens Drive settings and carries only a fixed, authorized export return marker across tabs', async () => {
     state.params = new URLSearchParams('tab=google&from=report-export&clientId=private&returnTo=https://example.test');
     await act(async () => { render(<SettingsPage />); });
-    expect(screen.getByRole('tab', { name: 'Google連携' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '外部連携' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Googleドライブ連携')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '勤務・記録ルール' }));
+    fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
     expect(state.router.replace).toHaveBeenCalledWith('/app/settings?tab=rules&from=report-export', { scroll: false });
     fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
     expect(state.router.replace).toHaveBeenLastCalledWith('/app/reports?view=export');
@@ -87,7 +111,7 @@ it.each(['integrations', 'reports'] as const)('removes the export route when %s 
         state.currentOrg.effectivePermissions.management[area] = false;
         await act(async () => view.rerender(<SettingsPage />));
         expect(screen.queryByRole('button', { name: '帳票・出力に戻る' })).toBeNull();
-        fireEvent.click(screen.getByRole('tab', { name: '勤務・記録ルール' }));
+        fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
         expect(state.router.replace).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=rules', { scroll: false });
     } finally {
         state.currentOrg.effectivePermissions.management[area] = true;
@@ -138,4 +162,78 @@ it('mounts integration settings without duplicate sibling keys', async () => {
     } finally {
         error.mockRestore();
     }
+});
+
+it('searches authorized labels only, loading each section on first open and retaining unsaved edits', async () => {
+    state.params = new URLSearchParams();
+    await act(async () => { render(<SettingsPage />); });
+    const draft = screen.getByRole<HTMLInputElement>('textbox', { name: '事業所名' });
+    fireEvent.change(draft, { target: { value: '編集中の名称' } });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ＭＣＰ　記録送信' } });
+    expect(state.sections).not.toHaveBeenCalled();
+    expect(state.office).not.toHaveBeenCalled();
+    expect(state.work).not.toHaveBeenCalled();
+    expect(state.mcp).not.toHaveBeenCalled();
+    expect(state.details).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /AIアプリ.*記録送信/ }));
+    expect(screen.getByRole('textbox', { name: 'AI提供先' })).toBeTruthy();
+    expect(state.details).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
+    await waitFor(() => expect(state.sections).toHaveBeenCalledExactlyOnceWith('test-org'));
+    fireEvent.click(screen.getByRole('tab', { name: '基本' }));
+    expect(screen.getByRole('textbox', { name: '事業所名' })).toBe(draft);
+    expect(draft.value).toBe('編集中の名称');
+    expect(JSON.stringify(state.router.replace.mock.calls)).not.toContain('記録送信');
+    expect(state.office).not.toHaveBeenCalled();
+    expect(state.work).not.toHaveBeenCalled();
+});
+
+it('shows authorized staff results by ID without mounting a payroll editor or placing names in the URL', async () => {
+    state.params = new URLSearchParams();
+    state.currentOrg.role = 'owner';
+    state.currentOrg.effectivePermissions.management.staffs = true;
+    await act(async () => { render(<SettingsPage />); });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '時給　合成' } });
+    expect(state.work).not.toHaveBeenCalled();
+    expect(state.office).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '勤務規則と職員別の設定を表示' }));
+    const target = await screen.findByRole('link', { name: '合成職員の雇用契約・給与条件' });
+    expect(target.getAttribute('href')).toBe('/app/staff?staff=staff&pane=payroll');
+    expect(JSON.stringify(state.router.replace.mock.calls)).not.toContain('合成');
+    expect(state.sections).not.toHaveBeenCalled();
+});
+
+it('hides revoked sections and their search results before attempting any reads', async () => {
+    state.params = new URLSearchParams('tab=google');
+    state.currentOrg.effectivePermissions.management.integrations = false;
+    try {
+        await act(async () => { render(<SettingsPage />); });
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Google' } });
+        expect(screen.queryByRole('tab', { name: '外部連携' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '外部連携' })).toBeNull();
+        expect(state.details).not.toHaveBeenCalled();
+        expect(state.mcp).not.toHaveBeenCalled();
+    } finally {
+        state.currentOrg.effectivePermissions.management.integrations = true;
+    }
+});
+
+it('consumes an OAuth callback once and does not combine it with ordinary navigation state', async () => {
+    state.params = new URLSearchParams('success=calendar_connected&tab=google&from=report-export');
+    const page = render(<SettingsPage />);
+    await act(async () => page.rerender(<SettingsPage />));
+    expect(state.toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('カレンダー'), 'success');
+    expect(screen.queryByRole('button', { name: '帳票・出力に戻る' })).toBeNull();
+    expect(state.details).not.toHaveBeenCalled();
+});
+
+it('does not resume a step-up payload against a different organization', async () => {
+    state.params = new URLSearchParams('stepup=1&action=disconnect_calendar&reauthOrg=elsewhere&tab=rules');
+    state.grant.mockResolvedValueOnce({ ok: true, data: { token: 'test-grant' } });
+    const page = render(<SettingsPage />);
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('事業所と一致しません'), 'error'));
+    await act(async () => page.rerender(<SettingsPage />));
+    expect(state.grant).toHaveBeenCalledExactlyOnceWith('external_secret_change');
+    expect(state.disconnect).not.toHaveBeenCalled();
+    expect(state.sections).not.toHaveBeenCalled();
 });

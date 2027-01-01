@@ -12,7 +12,7 @@ vi.mock('@/utils/statisticsAggregation', async (importOriginal) => {
 
 afterEach(cleanup);
 
-it('evaluates each row once and gives both responsive layouts the same expansion state', () => {
+it('evaluates and mounts each row once, preserving its own expansion state', () => {
   const baseline = { name: '合成職員', plannedHours: 2, actualHours: 2, serviceHours: 2, travelHours: 0, internalHours: 0, statusCounts: { pending: 0, remanded: 0 } };
   const data: AggregatedData = {
     rows: [
@@ -38,12 +38,12 @@ it('evaluates each row once and gives both responsive layouts the same expansion
     getDetailShiftHref={() => null}
   />);
 
-  expect(screen.getAllByText('合成職員（同名 1）')).toHaveLength(2);
-  expect(screen.getAllByText('合成職員（同名 2）')).toHaveLength(2);
+  expect(screen.getAllByText('合成職員（同名 1）')).toHaveLength(1);
+  expect(screen.getAllByText('合成職員（同名 2）')).toHaveLength(1);
   expect(screen.getAllByLabelText('担当明細を閉じる：合成職員（同名 1）').map(button => (button as HTMLButtonElement).disabled))
-    .toEqual([false, false]);
+    .toEqual([false]);
   expect(screen.getAllByLabelText('担当明細を開く：合成職員（同名 2）').map(button => (button as HTMLButtonElement).disabled))
-    .toEqual([true, true]);
+    .toEqual([true]);
   expect(screen.getByRole('region', { name: 'スタッフ別明細' }).tabIndex).toBe(0);
   expect(screen.getAllByLabelText('担当明細を閉じる：合成職員（同名 1）').every(button => button.getAttribute('aria-expanded') === 'true')).toBe(true);
   expect(screen.getAllByLabelText('担当明細を開く：合成職員（同名 2）').every(button => button.getAttribute('aria-expanded') === 'false')).toBe(true);

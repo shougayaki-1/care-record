@@ -1,54 +1,121 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AppButton, EmptyState, PageBody, PageHeader, PageLayout, SectionCard, SelectField } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
-import { getPayrollTerms, savePayrollTerms } from '@/app/actions/normalPayroll';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
+import { getPayrollRegister, getPayrollTerms, savePayrollTerms } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
-import type { PayrollSettings, TermsInput } from '@/features/attendance/payroll/schema';
+import type { Row, TermsInput } from '@/features/attendance/payroll/schema';
 import {
-  approvedForMonth, currentMonth, dateRange, personLabel, resultNotice, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
+  approvedForMonth, currentMonth, dateRange, personLabel, resultNotice, rowKey, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
-import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
+import { payrollHref, payrollLocation, payrollRowMatches, periodKey, type PayrollLocation } from '@/features/attendance/payroll/location';
 import { TermsForm } from './TermsForm';
 import { FormerWindow } from './FormerWindow';
 
-type Initial = { month?: string; staff?: string; contract?: string };
+type Initial = { month?: string; staff?: string; contract?: string; embedded?: boolean };
+
+type RegisterLink = { origin?: PayrollLocation; linked: boolean; registerMonth?: string };
+
+// Older register links have only a month and list filters. Direct settings
+// and embedded staff editors do not need a register lookup.
+function registerLink({ embedded, staff, month, contract }: Initial, params: ReturnType<typeof useSearchParams>): RegisterLink {
+  if (embedded) return { linked: false };
+  const origin = params.has('payrollMonth') || params.has('payrollPeriod') ? payrollLocation(params) : undefined;
+  const exact = params.has('payrollRow') || params.has('payrollStatement');
+  const [rowStaff, rowContract] = origin?.row?.split('/') ?? [];
+  const linked = exact || (staff !== undefined && !!origin) || (contract !== undefined && month !== undefined);
+  const requested = month ?? params.get('payrollMonth') ?? undefined;
+  const staffFilter = params.get('payrollStaff');
+  if (!linked || !staff || !validMonth(requested) || (exact && (rowStaff !== staff || rowContract !== (contract ?? '')))
+    || (origin && origin.month !== requested)
+    || (params.has('payrollMonth') && params.get('payrollMonth') !== requested)
+    || (staffFilter !== null && staffFilter !== 'all' && staffFilter !== staff)
+    || (params.has('payrollPeriod') && params.get('payrollPeriod') !== origin?.filter)
+    || ['payrollMonth', 'payrollStaff', 'payrollPeriod'].some(key => params.getAll(key).length > 1)) {
+    return { origin: origin && { ...origin, row: undefined, statement: undefined, day: undefined }, linked };
+  }
+  return { origin, linked, registerMonth: requested };
+}
 
 export function PayrollSettingsPage(props: Initial) {
   const workspace = usePayrollWorkspace();
+  const params = useSearchParams();
   if (!workspace) return null;
-  return <Settings key={workspace.key + JSON.stringify(props)} org={workspace.org} {...props} />;
+  const link = registerLink(props, params);
+  const key = JSON.stringify(props.embedded ? [props.staff, props.contract] : [props, link]);
+  return <Settings key={workspace.key + key} org={workspace.org} {...props} {...link} />;
 }
 
-function Settings({ org, staff, month, contract }: Initial & { org: string }) {
-  const params = useSearchParams();
-  const [selected, setSelected] = useState(staff ?? '');
+function matchingRow(rows: Row[], origin?: PayrollLocation) {
+  const matches = rows.filter(row => origin?.row ? payrollRowMatches(origin, row)
+    : !origin || origin.filter === 'all' || periodKey(row) === origin.filter);
+  return matches.length === 1 && matches[0].canManage && matches[0].reason !== 'archive' ? matches[0] : undefined;
+}
+
+function Settings({ org, staff, month, contract, embedded, origin, linked, registerMonth }: Initial & RegisterLink & { org: string }) {
+  const [selected, setSelected] = useState<string>();
   const [choice, setChoice] = useState<string>();
+  const [initialTerm, setInitialTerm] = useState<{ id: string; row?: string; statement?: string }>();
   const [notice, setNotice] = useState<Notice>();
   const [saving, setSaving] = useState(false);
-  // useRecordQuery subscribes by loader identity.
-  const load = useCallback(() => readActionResult(getPayrollTerms(org)), [org]);
-  const query = useRecordQuery<PayrollSettings | null>({
+  const busy = useRef(false);
+  // A single refresh replaces both snapshots. Only an authorized management
+  // target from a register link needs this second, separately scoped read.
+  const load = useCallback(async () => {
+    const session = captureWorkspaceSession();
+    const settings = await readActionResult(getPayrollTerms(org));
+    const rows = !session.aborted && registerMonth && settings.staff.some(p => p.staffId === staff)
+      ? (await readActionResult(getPayrollRegister(org, registerMonth))).rows
+        .filter(row => row.staffId === staff && row.contractId === contract)
+      : [];
+    return { ...settings, rows };
+  }, [org, registerMonth, staff, contract]);
+  const query = useRecordQuery({
     organizationId: org, queryKey: 'payroll-terms', empty: null, load, onError: renderQueryError,
   });
   const people = query.data?.staff ?? [];
-  const person = people.find(p => p.staffId === selected) ?? (!selected && people.length === 1 ? people[0] : undefined);
+  const staffId = selected ?? staff;
+  if (!linked && staffId === undefined && contract === undefined && people.length === 1) {
+    setSelected(people[0].staffId);
+  }
+  const person = people.find(p => p.staffId === staffId);
   const active = person?.terms.filter(t => t.active) ?? [];
-  const chosen = choice === undefined
-    ? active.find(t => t.contractId === contract) ?? active[0] : active.find(t => t.id === choice);
+  const fromLink = selected === undefined && choice === undefined;
+  const row = fromLink && linked ? matchingRow(query.data?.rows ?? [], origin) : undefined;
+  const start = row?.periodStart;
+  const end = row?.periodEnd;
+  const inconsistent = fromLink && linked && (!row || (initialTerm && (
+    initialTerm.row !== rowKey(row) || initialTerm.statement !== (row.statementId ?? undefined))));
+  // Do not derive a closing cycle locally. The register identifies the exact
+  // payroll period, and its contract can cover only part of that period.
+  const from = row?.contractStart ?? start;
+  const until = row?.contractEnd ?? end;
+  const explicit = fromLink && contract !== undefined;
+  const matched = explicit ? active.find(t => t.contractId === contract && (!linked || (from && until
+    && t.from < until && (!t.effectiveUntil || t.effectiveUntil > from)))) : undefined;
+  const suggested = explicit ? matched : row ? undefined : active[0];
+  if (person && !initialTerm && !choice && !inconsistent && (!explicit || matched)) {
+    setInitialTerm({ id: suggested?.id ?? 'new', row: row && rowKey(row), statement: row?.statementId ?? undefined });
+  }
+  const version = choice ?? initialTerm?.id;
+  const chosen = active.find(t => t.id === version);
+  const unavailable = inconsistent || (explicit && (!matched || matched.id !== version)) ||
+    (version !== undefined && version !== 'new' && !chosen);
   const disabled = saving || query.loading || !query.data?.enabled;
-  const selectedMonth = month && validMonth(month) ? month : currentMonth();
+  const selectedMonth = month && validMonth(month) ? month : registerMonth ?? currentMonth();
   const known = !chosen && !person?.terms.length ? approvedForMonth(person?.known, selectedMonth) : undefined;
-  const destination = payrollHref(params.has('payrollMonth') ? payrollLocation(params)
-    : { month: selectedMonth, staff: person?.staffId ?? 'all', page: 0, filter: 'all' });
+  const back = origin ?? { month: selectedMonth, staff: person?.staffId ?? 'all', page: 0, filter: 'all' };
+  const destination = payrollHref(!origin?.row && initialTerm?.row
+    ? { ...back, row: initialTerm.row, statement: initialTerm.statement } : back);
 
   async function save(input: TermsInput) {
-    if (disabled) return;
+    if (disabled || busy.current || unavailable) return;
+    busy.current = true;
     const lifetime = captureWorkspaceSession();
     setSaving(true);
     setNotice(undefined);
@@ -57,42 +124,46 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
       if (lifetime.aborted) return;
       setNotice(resultNotice(result, '給与条件を保存しました。'));
       if (result.status !== 'held') setChoice(result.id);
-      else if (result.reason === 'stale') setChoice(undefined);
     } catch (error) {
       if (!lifetime.aborted) setNotice(error instanceof ActionResultError && error.code === 'VALIDATION_ERROR'
         ? { severity: 'warning', text: error.message } : unknownNotice);
     } finally {
       if (!lifetime.aborted) {
         await query.refresh();
+        busy.current = false;
         setSaving(false);
       }
     }
   }
 
-  return <PageLayout><PageBody maxWidth="md">
-    <PageHeader title="給与設定" description="職員ごとに給与の算定元と適用期間を設定します。"
-      actions={<AppButton href={destination} variant="outlined">給与一覧へ</AppButton>} />
-    {!query.data ? <LoadState error={query.error} retry={query.refresh} /> :
+  const editor = !query.data ? <LoadState error={query.error} retry={query.refresh} /> :
       people.length === 0 ? <EmptyState title="担当する職員がいません" description="職員名簿と給与管理の担当範囲をご確認ください。" /> :
       <Stack spacing={2}>
         {!query.data.enabled && <Alert severity="info">利用停止中です。保存はできません。</Alert>}
-        <SectionCard><Stack spacing={2}>
-          <SelectField label="職員" value={person?.staffId ?? ''} disabled={saving}
+        {(!embedded || !person || unavailable || active.length > 0 || !person.employerKnown) && <SectionCard><Stack spacing={2}>
+          {!embedded && <SelectField label="職員" value={person?.staffId ?? ''} disabled={saving}
             options={people.map(p => ({ value: p.staffId, label: personLabel(p, people)
-              + (p.groupName ? ' ・ ' + p.groupName : '') + (p.archived ? '（退職・保管）' : '') }))}
-            onChange={v => { setSelected(v); setChoice(undefined); setNotice(undefined); }} />
-          {active.length > 0 && <SelectField label="契約と適用期間" value={chosen?.id ?? 'new'} disabled={saving}
+              + (p.groupName ? ' ・ ' + p.groupName : '') + (p.archived ? '（名簿アーカイブ）' : '') }))}
+            onChange={v => { setSelected(v); setInitialTerm(undefined); setChoice(undefined); setNotice(undefined); }} />}
+          {!person && (linked || staffId !== undefined || contract !== undefined) && <Alert severity="warning">
+            指定した職員の給与条件を確認できません。対象と担当範囲を確認してください。
+          </Alert>}
+          {person && unavailable && <Alert severity="warning">
+            指定した契約と適用期間を確認できません。契約を選び直してください。
+          </Alert>}
+          {person && fromLink && !inconsistent && start && end && <Typography>給与期間　{dateRange(start, end)}</Typography>}
+          {person && (active.length > 0 || unavailable) && <SelectField label="契約と適用期間" value={unavailable ? '' : chosen?.id ?? 'new'} disabled={saving}
             options={[...active.map(t => ({ value: t.id, label: t.from + ' ～ ' + (t.effectiveUntil ? shiftDay(t.effectiveUntil, -1) : '継続中')
               + ' ・ ' + (t.policy.closingDay ? t.policy.closingDay + '日締め' : '月末締め') })), { value: 'new', label: '別の契約を追加' }]}
             onChange={v => { setChoice(v); setNotice(undefined); }} />}
           {person && !person.employerKnown && <Alert severity="warning">
             雇用主を確認できません。事業所管理者が勤怠・給与設定で所属先を確認してください。
           </Alert>}
-        </Stack></SectionCard>
+        </Stack></SectionCard>}
         {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
-        {person?.former && person.until && <FormerWindow key={person.staffId} org={org} former={person.former}
+        {!unavailable && person?.former && person.until && <FormerWindow key={person.staffId} org={org} former={person.former}
           staffId={person.staffId} firstDay={person.until} disabled={disabled} saving={setSaving} refresh={query.refresh} />}
-        {person?.known?.some(t => t.covered) && <SectionCard><Stack spacing={1}>
+        {!unavailable && person?.known?.some(t => t.covered) && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">明細のある期間の承認済み条件</Typography>
           {person.known.filter(t => t.covered).map((t, i) =>
             <Typography key={i} variant="body2">{dateRange(t.from, t.until)}
@@ -101,17 +172,25 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
               {t.premiumBasisYen && '　割増基礎時給 ' + t.premiumBasisYen + '円'}</Typography>)}
           <AppButton variant="text" href={destination}>給与一覧で明細を確認</AppButton>
         </Stack></SectionCard>}
-        {person && <TermsForm key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
+        {!unavailable && person && <TermsForm key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
           term={chosen} save={save} disabled={disabled} saving={saving} />}
-        {person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
+        {!unavailable && person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">設定の変更履歴</Typography>
           {person.terms.map(t => <details key={t.id}>
-            <summary>{timeLabel(t.at)}　{t.from} 適用開始　{t.active ? '' : '訂正前'}</summary>
+            <Box component="summary" sx={{ minHeight: 44, cursor: 'pointer', py: 1 }}>
+              {timeLabel(t.at)}　{t.from} 適用開始　{t.active ? '' : '訂正前'}
+            </Box>
             <Typography variant="body2">{t.policy.closingDay || '月末'}{t.policy.closingDay ? '日' : ''}締め
               {t.policy.unit === 'split' ? '　訪問・内勤・補完別' : '　基本給 ' + t.policy.baseYen + '円'}
               {t.reason && '　' + t.reason}</Typography>
           </details>)}
         </Stack></SectionCard>}
-      </Stack>}
+      </Stack>;
+
+  if (embedded) return editor;
+  return <PageLayout><PageBody maxWidth="md">
+    <PageHeader title="給与設定"
+      actions={<AppButton href={destination} variant="outlined">給与一覧へ</AppButton>} />
+    {editor}
   </PageBody></PageLayout>;
 }

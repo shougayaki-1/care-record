@@ -1,4 +1,4 @@
-import { Box, Chip } from '@/components/ui/mui';
+import { Box, Stack, Typography } from '@/components/ui/mui';
 import type { PremiumComparison } from '@/utils/statisticsAggregation';
 
 type Premium = PremiumComparison[string];
@@ -13,21 +13,15 @@ export function PremiumHours({ premium }: { premium: Premium }) {
   );
 }
 
-export function PremiumHoursChip({ name, premium, reference, alertColor }: {
+export function PremiumHoursSummary({ name, premium, reference }: {
   name: string;
   premium: Premium;
   reference: boolean;
-  alertColor: 'warning' | 'error';
 }) {
   return (
-    <Chip size="small" variant="outlined" color={Math.abs(premium.diff / 60) >= 0.1 ? alertColor : 'default'}
-      sx={{
-        height: 'auto', minHeight: 24, maxWidth: '100%',
-        '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 },
-      }}
-      label={<>
-        <Box component="span" sx={{ display: 'block', fontWeight: 'bold' }}>{name}{reference && '（従来集計）'}</Box>
-        <PremiumHours premium={premium} />
-      </>} />
+    <Stack sx={{ minWidth: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>
+      <Typography variant="body2" color="text.secondary">{name}{reference && '（従来集計）'}</Typography>
+      <PremiumHours premium={premium} />
+    </Stack>
   );
 }

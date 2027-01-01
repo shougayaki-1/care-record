@@ -193,7 +193,8 @@ it.each(['dayGridMonth', 'listMonth'])('restores the keyboard target within Full
   const keyboardTarget = async () => (await screen.findByText('合成予定 様')).closest('a')!;
   const item = await keyboardTarget();
   expect(item.tabIndex).toBe(0);
-  expect(screen.getByText('【休】合成予定 様').closest('a[href], [tabindex="0"]')).toBeNull();
+  expect(screen.getByRole('link', { name: /合成予定 様/ })).toBe(item);
+  expect(screen.getByText('【休】合成予定 様').closest('a[href], [tabindex="0"], [role="link"], [role="button"]')).toBeNull();
   if (mode === 'listMonth') {
     expect(item.getAttribute('href')).toMatch(/^\/app\/record\/client\?shiftId=entry$/);
     fireEvent.click(item);

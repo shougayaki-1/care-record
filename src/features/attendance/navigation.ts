@@ -27,13 +27,14 @@ export function attendanceNavigation(a: AttendanceAccess & { publishedTotal?: bo
   const tabs = [
     { label: 'マイ勤怠', href: destinations.self, show: self },
     { label: '勤怠管理', href: destinations.work, show: work },
-    { label: '公開された労働時間の集計を照会', href: destinations.released, show: a.publishedTotal },
     { label: '給与管理', href: destinations.payroll, show: payroll },
     { label: '勤怠・給与設定', href: destinations.settings, show: settings },
   ].filter(item => item.show);
   // People may withdraw an existing OAuth consent without a staff link.
   // The server lists only their own invitations in this workspace.
   const paths = new Set([home, destinations.connector, ...tabs.map(item => item.href)]);
+  // The grant is for a direct recipient link. Do not advertise it in ordinary menus.
+  if (a.publishedTotal) paths.add(destinations.released);
   if (self) {
     paths.add(destinations.personal);
     paths.add(destinations.statements);
@@ -49,14 +50,21 @@ export function attendanceNavigation(a: AttendanceAccess & { publishedTotal?: bo
 
 // Keep only known list filters while navigating within the selected workspace.
 // Never store free-text searches, recipient names, amounts or return URLs.
-export function listLocation(path: string, params: Pick<URLSearchParams, 'get'>) {
+export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> & Partial<Pick<URLSearchParams, 'getAll'>>) {
   if (path === destinations.payroll) return payrollHref(payrollLocation(params));
-  if (path !== destinations.work) return null;
+  const personal = path === destinations.self || path === destinations.personal;
+  if (!personal && path !== destinations.work) return null;
   const saved = new URLSearchParams();
-  for (const key of ['start', 'end', 'day', 'staff', 'group']) {
+  for (const key of personal ? ['start', 'end', 'day'] : ['start', 'end', 'day', 'staff', 'group']) {
     const value = params.get(key);
     const schema = key === 'staff' || key === 'group' ? z.uuid() : z.iso.date();
     if (value && schema.safeParse(value).success) saved.set(key, value);
+  }
+  if (params.get('view') === 'list') saved.set('view', 'list');
+  if (personal) return saved.size ? path + '?' + saved : path;
+  const status = params.get('workStatus');
+  if (status && ['attention', 'pending', 'ready'].includes(status) && (params.getAll?.('workStatus').length ?? 1) === 1) {
+    saved.set('workStatus', status);
   }
   const page = params.get('page');
   if (page && /^[1-9]\d{0,5}$/u.test(page) && Number(page) <= 100_000) saved.set('page', page);

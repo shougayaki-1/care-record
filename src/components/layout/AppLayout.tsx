@@ -8,7 +8,7 @@ import {
   ListItemIcon, ListItemText, Typography, Drawer, useMediaQuery, Collapse, Badge,
   Alert, AppBar, Toolbar, Button, Menu, MenuItem
 } from '@/components/ui/mui';
-import { useTheme, alpha, Theme } from '@mui/material/styles';
+import { useTheme } from '@mui/material/styles';
 import MenuIcon from '@mui/icons-material/Menu';
 import AddIcon from '@mui/icons-material/Add';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -44,9 +44,47 @@ import IdleTimeout from '@/components/auth/IdleTimeout';
 import { checkManagementPermission, type ManagementArea } from '@/utils/permissions';
 import { FeatureFlagsProvider } from '@/context/FeatureFlagsContext';
 
-const SIDEBAR_WIDTH = 256;
+import { AttendanceMenuScope, useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
+import { AppButton, revealCurrentLink } from '@/components/ui';
+import { destinations, home } from '@/features/attendance/navigation';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+
+function subscribeSidebar(onChange: () => void) {
+  window.addEventListener('storage', onChange);
+  return () => window.removeEventListener('storage', onChange);
+}
+
+function sidebarPreference() {
+  try { return window.localStorage.getItem('care-record-sidebar-open') !== 'false'; }
+  catch { return true; }
+}
+
+const SIDEBAR_WIDTH = 236;
 const SIDEBAR_COLLAPSED_WIDTH = 72;
 const REALTIME_JOIN_GRACE_MS = 1_000;
+
+const peopleViews = [
+  { area: 'staffs', href: '/app/staff', label: '職員' },
+  { area: 'accounts', href: '/app/accounts', label: 'アカウント' },
+  { area: 'roles', href: '/app/settings/roles', label: 'ロール・権限' },
+] as const;
+
+function PeopleNavigation({ workspace, path }: { workspace: Workspace; path: string }) {
+  if (!peopleViews.some(view => view.href === path)) return null;
+  return <Box component="nav" aria-label="職員・アカウント管理" sx={{
+    display: 'flex', flexShrink: 0, overflowX: 'auto', px: 1, borderBottom: 1, borderColor: 'divider',
+  }}>
+    {peopleViews.filter(view => checkManagementPermission(workspace.effectivePermissions, view.area)).map(view => {
+      const active = path === view.href;
+      return <AppButton key={view.area} ref={active ? revealCurrentLink : undefined} LinkComponent={Link} href={view.href} variant="text"
+        intent={active ? 'primary' : 'secondary'} aria-current={active ? 'page' : undefined}
+        sx={{ borderRadius: 0, px: 1.5, minHeight: 44, flexShrink: 0, whiteSpace: 'nowrap',
+          borderBottom: 3, borderColor: active ? 'primary.main' : 'transparent' }}>
+        {view.label}
+      </AppButton>;
+    })}
+  </Box>;
+}
 
 const PROTECTED_MANAGEMENT_ROUTES: Array<{ prefix: string; area: ManagementArea }> = [
   { prefix: '/app/accounts', area: 'accounts' },
@@ -228,7 +266,8 @@ const TopAppBar = React.memo(function TopAppBar({
         <Typography
           variant="h6"
           noWrap
-          sx={{ fontWeight: 700, fontSize: '1.1rem', mr: 2, display: { xs: 'none', sm: 'block' } }}
+          sx={{ fontWeight: 600, fontSize: { xs: '1rem', sm: '1.125rem' }, letterSpacing: '-0.04em',
+            pr: 1.5, borderRight: 1, borderColor: 'divider', flexShrink: 0, display: { xs: 'none', sm: 'block' } }}
         >
           CareRecord
         </Typography>
@@ -241,14 +280,13 @@ const TopAppBar = React.memo(function TopAppBar({
           sx={{
             color: 'text.primary',
             textTransform: 'none',
-            borderRadius: 2,
             px: { xs: 1, sm: 1.5 },
             minWidth: 0,
             maxWidth: { xs: 150, sm: 280 },
-            '& .MuiButton-startIcon': { color: 'primary.main' }
+            '& .MuiButton-startIcon': { color: 'text.secondary', display: { xs: 'none', sm: 'flex' } }
           }}
         >
-          <Typography noWrap sx={{ fontWeight: 600, fontSize: '0.95rem' }}>
+          <Typography noWrap sx={{ fontWeight: 500, fontSize: '0.95rem' }}>
             {currentOrg?.name || '事業所を選択'}
           </Typography>
         </Button>
@@ -301,7 +339,7 @@ const TopAppBar = React.memo(function TopAppBar({
             sx={{
               display: { xs: 'none', sm: 'block' },
               maxWidth: { sm: 120, md: 180 },
-              fontWeight: 700,
+              fontWeight: 500,
               color: 'text.primary',
               ml: 0.5,
             }}
@@ -316,7 +354,7 @@ const TopAppBar = React.memo(function TopAppBar({
             setLogoutWarning(recordGuard?.hasPendingRecord() ?? false);
             setAccountAnchor(e.currentTarget);
           }} sx={{ ml: 0.5 }}>
-            <Avatar src={avatarUrl} sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: '0.85rem' }}>
+            <Avatar src={avatarUrl} sx={{ width: 32, height: 32, bgcolor: 'background.default', color: 'text.secondary', border: 1, borderColor: 'divider', fontSize: '0.875rem' }}>
               {userName ? userName.slice(0, 1) : 'U'}
             </Avatar>
           </IconButton>
@@ -364,7 +402,7 @@ const TopAppBar = React.memo(function TopAppBar({
   );
 });
 
-// 左ナビゲーション（Google 風：白基調・丸ピルの選択スタイル）
+// 事業所別の権限と、本人・担当範囲の許可された入口を分ける。
 const NavDrawer = React.memo(function NavDrawer({
   currentOrg,
   workspaceSelectionPending,
@@ -372,6 +410,8 @@ const NavDrawer = React.memo(function NavDrawer({
   sidebarOpen = true,
   onToggle,
   aiImportEnabled,
+  openReports,
+  onToggleReports,
 }: {
   currentOrg: Workspace | null,
   workspaceSelectionPending?: boolean,
@@ -379,10 +419,12 @@ const NavDrawer = React.memo(function NavDrawer({
   sidebarOpen?: boolean,
   onToggle?: () => void,
   aiImportEnabled: boolean,
+  openReports: boolean,
+  onToggleReports: () => void,
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [openReports, setOpenReports] = useState(true);
+  const attendance = useAttendanceMenu();
   const reportsId = React.useId();
 
   if (!currentOrg) return null;
@@ -391,7 +433,9 @@ const NavDrawer = React.memo(function NavDrawer({
   // have no corresponding drawer link. Dates, sorting and other filters do
   // not change the current navigation destination.
   let activeHref: string | null = pathname;
-  if (pathname.startsWith('/app/attendance-v2/')) activeHref = '/app/attendance-v2';
+  if (pathname.startsWith(destinations.self + '/')) activeHref = destinations.self;
+  if (pathname.startsWith(destinations.settings + '/')) activeHref = destinations.settings;
+  if (pathname.startsWith('/app/clients/')) activeHref = '/app/clients';
   if (pathname === '/app/reports') {
     if (searchParams.get('view') === 'export') activeHref = '/app/reports?view=export';
     else if (searchParams.get('shiftId')) activeHref = null;
@@ -406,75 +450,59 @@ const NavDrawer = React.memo(function NavDrawer({
     || checkManagementPermission(currentOrg.effectivePermissions, 'organizationDelete')
     || checkManagementPermission(currentOrg.effectivePermissions, 'ownerTransfer');
   const canManageClients = checkManagementPermission(currentOrg.effectivePermissions, 'clients');
-  const canManageStaffs = checkManagementPermission(currentOrg.effectivePermissions, 'staffs');
   const canViewAuditLogs = !workspaceSelectionPending && checkManagementPermission(currentOrg.effectivePermissions, 'auditLogs');
   const canViewBackup = !workspaceSelectionPending && checkManagementPermission(currentOrg.effectivePermissions, 'backupStatus');
-  const canManageAccounts = checkManagementPermission(currentOrg.effectivePermissions, 'accounts');
-  const showManagement = canManageOrganization || canManageClients || canManageStaffs
-    || canManageAccounts || canViewReports || canViewAuditLogs || canViewBackup;
+  const peopleHref = peopleViews.find(view => checkManagementPermission(currentOrg.effectivePermissions, view.area))?.href;
+  if (peopleHref && (pathname.startsWith('/app/staff') || pathname.startsWith('/app/accounts')
+    || pathname === '/app/settings/roles')) activeHref = peopleHref;
+  const hasWork = attendance?.paths.has(destinations.work);
+  const hasPay = attendance?.paths.has(destinations.payroll);
+  const hasSelf = attendance?.paths.has(destinations.self);
+  const hasSettings = attendance?.paths.has(destinations.settings);
+  const showManagement = canManageOrganization || canManageClients || peopleHref
+    || canViewReports || canViewAuditLogs || canViewBackup || hasWork || hasPay || hasSettings;
 
   const categoryStyle = {
-    px: 3,
-    pt: sidebarOpen ? 2.5 : 1,
-    pb: sidebarOpen ? 1 : 0,
-    fontSize: '0.75rem',
-    fontWeight: 500,
-    color: 'text.secondary',
-    opacity: sidebarOpen ? 1 : 0,
-    height: sidebarOpen ? 'auto' : 8,
-    overflow: 'hidden',
-    transition: 'opacity 0.2s ease, height 0.2s ease, padding 0.2s ease',
+    px: 2.5, pt: sidebarOpen ? 2 : 1, pb: sidebarOpen ? 0.5 : 0,
+    fontSize: '0.875rem', fontWeight: 500, color: 'text.secondary',
+    opacity: sidebarOpen ? 1 : 0, height: sidebarOpen ? 'auto' : 8, overflow: 'hidden',
   };
 
-  // Google（Gmail）風の丸ピル選択スタイル
   const itemStyle = (active: boolean) => ({
-    mx: sidebarOpen ? 1.5 : 0.5,
-    my: 0.25,
-    borderRadius: '24px',
+    mx: 1, px: sidebarOpen ? 1.25 : 0, py: 0.5, minWidth: 0, borderRadius: 1,
     justifyContent: sidebarOpen ? 'flex-start' : 'center',
-    minHeight: 48,
+    minHeight: 40, '@media (any-pointer: coarse), (hover: none)': { minHeight: 48 },
     color: active ? 'primary.dark' : 'text.primary',
-    bgcolor: active ? (t: Theme) => alpha(t.palette.primary.main, 0.12) : 'transparent',
-    fontWeight: active ? 600 : 500,
-    ...(active && { boxShadow: 'inset 0 0 0 2px currentColor' }),
-    '&:hover': {
-      bgcolor: active ? (t: Theme) => alpha(t.palette.primary.main, 0.16) : 'action.hover'
-    },
+    bgcolor: active ? 'background.tint' : 'transparent',
+    borderLeft: 3, borderColor: active ? 'primary.main' : 'transparent',
+    '&:hover': { bgcolor: active ? 'background.tint' : 'background.paper' },
     '& .MuiListItemIcon-root': {
-      color: active ? 'primary.main' : 'text.secondary',
-      minWidth: sidebarOpen ? 36 : 0,
-      justifyContent: 'center',
-    }
+      color: active ? 'primary.main' : 'text.secondary', minWidth: sidebarOpen ? 30 : 0,
+      '& svg': { fontSize: '1.125rem' },
+    },
+    '& .MuiListItemText-primary': { fontSize: '0.875rem', fontWeight: active ? 500 : 400, overflowWrap: 'anywhere' },
   });
 
-  const textProps = {
-    sx: {
-      opacity: sidebarOpen ? 1 : 0,
-      width: sidebarOpen ? 'auto' : 0,
-      whiteSpace: 'nowrap',
-      transition: 'opacity 0.2s ease, width 0.2s ease',
-    },
-    primaryTypographyProps: { fontSize: '0.95rem' },
-  };
-
+  const textProps = { sx: { display: sidebarOpen ? 'block' : 'none', minWidth: 0 } };
   const navButton = (label: string, icon: React.ReactNode, path: string) => {
     const active = path === activeHref;
     return (
-    <ListItem disablePadding>
-      <Tooltip title={sidebarOpen ? '' : label} placement="right" arrow>
-        <ListItemButton component={Link} href={path} aria-current={active ? 'page' : undefined} onClick={() => onClose?.()} sx={itemStyle(active)}>
-          <ListItemIcon>{icon}</ListItemIcon>
-          <ListItemText primary={label} {...textProps} />
-        </ListItemButton>
-      </Tooltip>
-    </ListItem>
+      <ListItem disablePadding>
+        <Tooltip title={sidebarOpen ? '' : label} placement="right" arrow>
+          <ListItemButton component={Link} href={attendance?.lists[path] ?? path}
+            aria-label={label} aria-current={active ? 'page' : undefined} onClick={onClose} sx={itemStyle(active)}>
+            <ListItemIcon>{icon}</ListItemIcon>
+            <ListItemText primary={label} {...textProps} />
+          </ListItemButton>
+        </Tooltip>
+      </ListItem>
     );
   };
 
   return (
-    <Box sx={{
+    <Box component="nav" aria-label="業務メニュー" sx={{
       width: sidebarOpen ? SIDEBAR_WIDTH : SIDEBAR_COLLAPSED_WIDTH,
-      bgcolor: 'background.paper',
+      bgcolor: 'background.default',
       display: 'flex',
       flexDirection: 'column',
       height: '100%',
@@ -482,7 +510,7 @@ const NavDrawer = React.memo(function NavDrawer({
       overflowY: 'auto',
       transition: 'width 0.2s ease',
     }}>
-      <Box sx={{ flexGrow: 1, py: 1 }}>
+      <Box sx={{ flexGrow: 1, py: 0.5 }}>
         <Typography sx={categoryStyle}>記録</Typography>
         <List disablePadding>
           {navButton('記録を作成', <EditNoteIcon fontSize="small" />, '/app/record')}
@@ -495,8 +523,9 @@ const NavDrawer = React.memo(function NavDrawer({
 
         <Typography sx={categoryStyle}>勤怠・シフト</Typography>
         <List disablePadding>
-          {navButton('勤怠・給与', <WorkHistoryIcon fontSize="small" />, '/app/attendance-v2')}
-          {navButton('自分のシフト', <EditNoteIcon fontSize="small" />, '/app/shifts/my')}
+          {attendance?.failed && navButton('勤怠・給与を再確認', <WorkHistoryIcon fontSize="small" />, home)}
+          {hasSelf && navButton('マイ勤怠', <WorkHistoryIcon fontSize="small" />, destinations.self)}
+          {!hasSelf && navButton('自分のシフト', <EditNoteIcon fontSize="small" />, '/app/shifts/my')}
           {canViewShiftManagement && (
             navButton('シフト管理', <CalendarMonthIcon fontSize="small" />, '/app/shifts/manage')
           )}
@@ -508,9 +537,9 @@ const NavDrawer = React.memo(function NavDrawer({
               <>
                 {sidebarOpen ? (
                   <Box component="button" type="button" aria-expanded={openReports} aria-controls={reportsId}
-                    onClick={() => setOpenReports(open => !open)}
+                    onClick={onToggleReports}
                     sx={{
-                      ...categoryStyle, display: 'flex', alignItems: 'center', width: '100%', border: 0,
+                      ...categoryStyle, minHeight: 44, display: 'flex', alignItems: 'center', width: '100%', border: 0,
                       bgcolor: 'transparent', fontFamily: 'inherit', cursor: 'pointer',
                       '&:hover': { color: 'text.primary' },
                       '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: -2 },
@@ -523,7 +552,7 @@ const NavDrawer = React.memo(function NavDrawer({
                   <Collapse in={!sidebarOpen || openReports} timeout="auto" unmountOnExit>
                     <List disablePadding>
                       {navButton('全件表示', <TagIcon fontSize="small" />, '/app/reports')}
-                      {navButton('未承認・差戻し', <WarningAmberIcon fontSize="small" color="warning" />, '/app/reports?status=unapproved')}
+                      {navButton('未承認・差戻し', <WarningAmberIcon fontSize="small" />, '/app/reports?status=unapproved')}
                       {navButton('AI送信・要確認', <AutoFixHighIcon fontSize="small" />, '/app/ai-candidates')}
                       {navButton('今月の記録', <CalendarMonthIcon fontSize="small" />, '/app/reports?period=current_month')}
                     </List>
@@ -538,17 +567,13 @@ const NavDrawer = React.memo(function NavDrawer({
 
             <Typography sx={categoryStyle}>管理</Typography>
             <List disablePadding>
-              {canManageOrganization && (
-                navButton('事業所設定', <BusinessIcon fontSize="small" />, '/app/settings')
-              )}
-
+              {hasWork && navButton('勤怠管理', <WorkHistoryIcon fontSize="small" />, destinations.work)}
+              {hasPay && navButton('給与管理', <PaymentsOutlinedIcon fontSize="small" />, destinations.payroll)}
+              {peopleHref && navButton('職員・アカウント管理', <BadgeIcon fontSize="small" />, peopleHref)}
               {canManageClients && navButton('利用者管理', <PeopleIcon fontSize="small" />, '/app/clients')}
-              {canManageStaffs && navButton('スタッフ(名簿)管理', <BadgeIcon fontSize="small" />, '/app/staff')}
-
-              {canManageAccounts && (
-                navButton('アカウント・権限管理', <KeyIcon fontSize="small" />, '/app/accounts')
-              )}
               {canViewReports && navButton('統計・予実管理', <AssessmentIcon fontSize="small" />, '/app/statistics')}
+              {canManageOrganization && navButton('事業所設定', <BusinessIcon fontSize="small" />, '/app/settings')}
+              {hasSettings && navButton('勤怠・給与設定', <SettingsIcon fontSize="small" />, destinations.settings)}
               {canViewAuditLogs && navButton('ログ', <ListAltIcon fontSize="small" />, '/app/logs')}
               {canViewBackup && navButton('バックアップ閲覧', <BackupIcon fontSize="small" />, '/app/backup')}
             </List>
@@ -561,6 +586,7 @@ const NavDrawer = React.memo(function NavDrawer({
             <Tooltip title={sidebarOpen ? '' : 'マニュアル'} placement="right" arrow>
               <ListItemButton
                 component="a"
+                aria-label="マニュアル"
                 href="/manual"
                 target="_blank"
                 rel="noreferrer"
@@ -595,20 +621,24 @@ export default function AppLayout({
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [recordGuard] = useState(createRecordMenuGuard);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    if (typeof window === 'undefined') return true;
-    const stored = window.localStorage.getItem('care-record-sidebar-open');
-    return stored === null ? true : stored === 'true';
-  });
+  const storedOpen = React.useSyncExternalStore(subscribeSidebar, sidebarPreference, () => true);
+  const [sidebarOverride, setSidebarOpen] = useState<boolean>();
+  const sidebarOpen = sidebarOverride ?? storedOpen;
   const { orgList, currentOrg, switchOrg, userId, workspaceSelectionPending } = useWorkspace();
+  const [openReports, setOpenReports] = useState(true);
+  const drawer = {
+    currentOrg, workspaceSelectionPending, aiImportEnabled, openReports,
+    onToggleReports: () => setOpenReports(open => !open),
+  };
   const sidebarWidth = sidebarOpen ? SIDEBAR_WIDTH : SIDEBAR_COLLAPSED_WIDTH;
   const handleMenuClick = useCallback(() => setMobileOpen(true), []);
   const handleMobileClose = useCallback(() => setMobileOpen(false), []);
-  const handleSidebarToggle = useCallback(() => setSidebarOpen(v => !v), []);
-
-  useEffect(() => {
-    window.localStorage.setItem('care-record-sidebar-open', String(sidebarOpen));
-  }, [sidebarOpen]);
+  function handleSidebarToggle() {
+    setSidebarOpen(!sidebarOpen);
+    try {
+      window.localStorage.setItem('care-record-sidebar-open', String(!sidebarOpen));
+    } catch { /* Keep using the in-memory preference. */ }
+  }
   const matchedRoute = PROTECTED_MANAGEMENT_ROUTES.find(({ prefix }) => pathname.startsWith(prefix));
   // Result notifications link to the requester's own report request. The page
   // limits member reads to one ID. The session Action and RLS authorize rows.
@@ -617,7 +647,7 @@ export default function AppLayout({
     currentOrg && pathname.startsWith('/app/shifts/manage') && currentOrg.effectivePermissions.shifts.view !== 'all'
   );
   const settingsAccessDenied = Boolean(
-    currentOrg && pathname.startsWith('/app/settings') && !(
+    currentOrg && pathname.startsWith('/app/settings') && pathname !== '/app/settings/roles' && !(
       checkManagementPermission(currentOrg.effectivePermissions, 'organization')
       || checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
       || checkManagementPermission(currentOrg.effectivePermissions, 'organizationDelete')
@@ -633,7 +663,7 @@ export default function AppLayout({
   return (
     <RecordMenuGuardContext.Provider value={recordGuard}>
     <FeatureFlagsProvider flags={{ aiImportEnabled, reportImageRecoveryEnabled }}>
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <IdleTimeout />
       <TopAppBar
         key={userId ?? 'session-fallback'}
@@ -645,37 +675,25 @@ export default function AppLayout({
         userId={userId}
       />
 
-      <Box sx={{ display: 'flex', flexGrow: 1, overflow: 'hidden' }}>
-        {/* デスクトップ：常時表示のナビ */}
-        <Box sx={{
-          width: sidebarWidth,
-          flexShrink: 0,
-          display: { xs: 'none', md: 'block' },
-          borderRight: '1px solid',
-          borderColor: 'divider',
-          height: '100%',
-          transition: 'width 0.2s ease',
-        }}>
-          <NavDrawer currentOrg={currentOrg} workspaceSelectionPending={workspaceSelectionPending} sidebarOpen={sidebarOpen} onToggle={handleSidebarToggle} aiImportEnabled={aiImportEnabled} />
-        </Box>
-
-        {/* モバイル：一時的なドロワー */}
-        <Drawer
-          variant="temporary"
-          slotProps={{ paper: { 'aria-label': 'メニュー' } }}
-          open={mobileOpen}
-          onClose={handleMobileClose}
-          ModalProps={{ keepMounted: true }}
-          sx={{ display: { xs: 'block', md: 'none' }, '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH } }}
-        >
-          <NavDrawer currentOrg={currentOrg} workspaceSelectionPending={workspaceSelectionPending} onClose={handleMobileClose} aiImportEnabled={aiImportEnabled} />
-        </Drawer>
+      <AttendanceMenuScope visible={!isMobile || mobileOpen}>
+      <Box sx={{ display: 'flex', flexGrow: 1, minHeight: 0, minWidth: 0 }}>
+        {isMobile ? (
+          <Drawer variant="temporary" slotProps={{ paper: { 'aria-label': 'メニュー' } }}
+            open={mobileOpen} onClose={handleMobileClose}
+            sx={{ '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, maxWidth: '100%' } }}>
+            <NavDrawer {...drawer} onClose={handleMobileClose} />
+          </Drawer>
+        ) : (
+          <Box sx={{ width: sidebarWidth, flexShrink: 0, borderRight: 1, borderColor: 'divider', height: '100%' }}>
+            <NavDrawer {...drawer} sidebarOpen={sidebarOpen} onToggle={handleSidebarToggle} />
+          </Box>
+        )}
 
         <Box
           component="main"
           sx={{
-            flexGrow: 1,
-            bgcolor: 'background.default',
+            flexGrow: 1, minWidth: 0, minHeight: 0,
+            bgcolor: 'background.paper',
             height: '100%',
             display: 'flex',
             flexDirection: 'column',
@@ -692,9 +710,13 @@ export default function AppLayout({
                 この画面を表示する権限がありません。
               </Alert>
             </Box>
-          ) : <React.Fragment key={JSON.stringify([userId, currentOrg?.id])}>{children}</React.Fragment>}
+          ) : <React.Fragment key={JSON.stringify([userId, currentOrg?.id])}>
+            {currentOrg && <PeopleNavigation workspace={currentOrg} path={pathname} />}
+            {children}
+          </React.Fragment>}
         </Box>
       </Box>
+      </AttendanceMenuScope>
     </Box>
     </FeatureFlagsProvider>
     </RecordMenuGuardContext.Provider>

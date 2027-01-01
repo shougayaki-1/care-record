@@ -36,7 +36,7 @@ export const StaffDetails: Story = {
     await userEvent.click(canvas.getByRole('button', { name: '差異詳細を開く：職員A' }));
     await expect(canvas.getByRole('link', { name: '実績確認：職員A、利用者A、10/22 10:00 - 10/22 11:00' })).toHaveAttribute('href', '/app/record/client-a?reportId=report-a');
     const labels = canvas.getAllByText('利用者A 10/22 10:00 - 10/22 11:00');
-    await expect(labels).toHaveLength(2);
+    await expect(labels).toHaveLength(1);
     await expect(labels.find(node => node.checkVisibility())).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: '差異詳細を閉じる：職員A' }));
   },
@@ -74,14 +74,14 @@ export const SeparateOvertimeReferences: Story = {
   render: args => <OvertimeReferenceExample {...args} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    for (const reference of referenceTexts) await expect(canvas.getAllByText(reference)).toHaveLength(3);
+    for (const reference of referenceTexts) await expect(canvas.getAllByText(reference)).toHaveLength(2);
     await expect(within(canvas.getByRole('region', { name: '時間外の参考集計' })).getByText(/足し合わせないでください/)).toBeVisible();
-    await expect(canvas.getAllByText(/従来集計/)).toHaveLength(2);
-    await expect(canvas.getAllByText('参考値（合算不可）')).toHaveLength(3);
+    await expect(canvas.getAllByText(/従来集計/)).toHaveLength(1);
+    await expect(canvas.getAllByText('参考値（合算不可）')).toHaveLength(2);
     await expect(canvas.getByText('設定値：1日8時間 ／ 1週40時間')).toBeVisible();
     await expect(canvas.getByText(/給与計算には使わないでください/)).toBeVisible();
     for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
-      await expect(canvas.getAllByText(value)).toHaveLength(2);
+      await expect(canvas.getAllByText(value)).toHaveLength(1);
     }
   },
 };
@@ -118,7 +118,8 @@ export const ResponsiveOvertimeReferences: Story = {
       await expect(frame.contentWindow?.innerWidth).toBe(width);
       const frameCanvas = getFrameCanvas();
       const summary = frameCanvas.getByRole('region', { name: '時間外の参考集計' });
-      const desktopTable = frameCanvas.getByRole('table', { hidden: true });
+      const table = frameCanvas.getByRole('table');
+      await expect(frame.contentDocument!.documentElement.scrollWidth).toBeLessThanOrEqual(width);
       await expect(within(summary).getByText(/足し合わせないでください/)).toBeVisible();
       for (const value of ['予定 9.0h', '実績 6.0h', '差異 -3.0h']) {
         const displayed = frameCanvas.getAllByText(value).filter(node => node.checkVisibility());
@@ -130,18 +131,11 @@ export const ResponsiveOvertimeReferences: Story = {
       }
       for (const text of referenceTexts) {
         const overview = within(summary).getByText(text);
-        const desktop = within(desktopTable).getByText(text);
-        const candidates = frameCanvas.getAllByText(text).filter(node => node !== overview && node !== desktop);
-        await expect(candidates).toHaveLength(1);
-        const mobile = candidates[0];
+        const item = within(table).getByText(text);
+        await expect(frameCanvas.getAllByText(text)).toHaveLength(2);
         await expect(overview).toBeVisible();
-        if (width === 390) {
-          await expect(mobile).toBeVisible();
-          await expect(desktop).not.toBeVisible();
-        } else {
-          await expect(desktop).toBeVisible();
-          await expect(mobile).not.toBeVisible();
-        }
+        await expect(item).toBeVisible();
+        if (width === 390) await expect(item.getBoundingClientRect().right).toBeLessThanOrEqual(width);
       }
     }
   },
@@ -164,7 +158,7 @@ export const MissingReport: Story = {
     await expect(canvas.getByRole('link', { name: '実績作成' })).toHaveAttribute('href', '/app/record/client-a?shiftId=shift-a');
     await expect(canvas.getByRole('link', { name: 'シフト確認' })).toHaveAttribute('href', '/app/shifts/manage?shiftId=shift-a');
     const labels = canvas.getAllByText('12/31 23:30 - 1/1 01:30');
-    await expect(labels).toHaveLength(2); // Desktop and mobile render the same clock.
+    await expect(labels).toHaveLength(1); // The responsive row renders this clock once.
     await expect(labels.find(node => node.checkVisibility())).toBeVisible();
   },
 };
@@ -221,6 +215,13 @@ export const StaffIdentityPreview: Story = {
       for (const index of [1, 2]) {
         await expect(canvas.getAllByText(`同名（同名 ${index}）`).filter(node => node.checkVisibility())).toHaveLength(1);
       }
+      const compare = canvas.getByRole('button', { name: '同名（同名 2）の予実を比較' });
+      await userEvent.click(compare);
+      const comparison = canvas.getByRole('region', { name: '予実の内訳' });
+      await waitFor(() => expect(comparison).toHaveFocus());
+      await expect(comparison).toHaveTextContent('同名（同名 2）');
+      await userEvent.click(within(comparison).getByRole('button', { name: '選択した行へ戻る' }));
+      await expect(compare).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: '担当明細を開く：同名（同名 1）' }));
       await expect(canvas.getAllByText(/利用者 1/).filter(node => node.checkVisibility())).toHaveLength(1);
       await expect(canvas.queryByText(/利用者 2/)).not.toBeInTheDocument();

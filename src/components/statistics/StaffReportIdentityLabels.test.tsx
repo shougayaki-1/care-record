@@ -50,8 +50,8 @@ describe('StaffReportView identity preview labels', () => {
     for (const [index, row] of colliding.entries()) {
       // Use raw textContent so the literal name itself cannot be normalized by this change.
       const label = `${row.name}（同名 ${index + 1}）`;
-      const nameNodes = screen.getAllByText((_text, node) => node?.tagName === 'P' && node.textContent === label);
-      expect(nameNodes).toHaveLength(2); // Table and compact card render the same ordinal.
+      const nameNodes = screen.getAllByText((_text, node) => node?.tagName === 'BUTTON' && node.textContent === label);
+      expect(nameNodes).toHaveLength(1); // The responsive table renders each ordinal once.
       const tableCell = nameNodes.find(node => node.closest('td'))!.closest('td')!;
       const button = within(tableCell).getByRole('button', { name: /^担当明細を開く：/ });
       expect(button.getAttribute('aria-label')).toBe(`担当明細を開く：${label}`);
@@ -59,15 +59,15 @@ describe('StaffReportView identity preview labels', () => {
       const onlyDetail = data.detailItemsPerStaff[row.staffKey!][0].clientName;
       fireEvent.click(button);
       expect(button.getAttribute('aria-expanded')).toBe('true');
-      expect(await screen.findAllByText(new RegExp(onlyDetail))).toHaveLength(2);
+      expect(await screen.findAllByText(new RegExp(onlyDetail))).toHaveLength(1);
       fireEvent.click(within(tableCell).getByRole('button', { name: /^担当明細を閉じる：/ }));
     }
-    expect(screen.getAllByText((_text, node) => node?.tagName === 'P' && node.textContent === '同名\u00a0A')).toHaveLength(2);
+    expect(screen.getAllByText((_text, node) => node?.tagName === 'BUTTON' && node.textContent === '同名\u00a0A')).toHaveLength(1);
     expect(container.textContent).not.toMatch(/synthetic-staff/);
     expect(data).toEqual(before);
   });
 
-  it('distinguishes canonically equivalent kana on both layouts without merging staff or rewriting source names', () => {
+  it('distinguishes canonically equivalent kana in the responsive table without merging staff or rewriting source names', () => {
     const names = ['架空 ガ', '架空 カ\u3099', '架空 ｶﾞ'];
     const original = { ...input(true), rawShifts: names.map(shift) };
     const data = aggregateStatisticsForDisplay(original).byStaff.data;
@@ -81,7 +81,7 @@ describe('StaffReportView identity preview labels', () => {
       const label = index === 2 ? name : `${name}（同名 ${index + 1}）`;
       const matches = [...container.querySelectorAll('button[aria-label]')].filter(button =>
         button.getAttribute('aria-label') === `担当明細を開く：${label}`);
-      expect(matches).toHaveLength(2); // Desktop and compact controls; halfwidth kana stays distinct.
+      expect(matches).toHaveLength(1); // Halfwidth kana stays distinct.
       expect(matches.filter(button => button.closest('table'))).toHaveLength(1);
     }
   });
@@ -97,7 +97,7 @@ describe('StaffReportView identity preview labels', () => {
     expect(data.byStaff.rows).toHaveLength(3);
     expect(screen.queryAllByText(/（同名 \d+）/)).toHaveLength(0);
     rerender(<View data={data.byClient} tabIndex={1} />);
-    expect(screen.getAllByText('利用者 0')).toHaveLength(2);
+    expect(screen.getAllByText('利用者 0')).toHaveLength(1);
     expect(screen.queryAllByText(/（同名 \d+）/)).toHaveLength(0);
   });
 });
