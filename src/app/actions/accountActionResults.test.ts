@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpectedActionError } from '@/utils/errors';
 
-const mocks = vi.hoisted(() => ({ user: vi.fn(), permission: vi.fn(), from: vi.fn(), rpc: vi.fn(), log: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), permission: vi.fn(), from: vi.fn(), rpc: vi.fn(), log: vi.fn(), listUsers: vi.fn() }));
 vi.mock('@/utils/supabase/auth', () => ({ getAuthedUser: mocks.user, assertOrgPermission: mocks.permission,
   createSessionClient: async () => ({ from: mocks.from, rpc: mocks.rpc }) }));
-vi.mock('@/utils/supabase/serviceRole', () => ({ serviceRoleForAuthManagement: () => ({}) }));
+vi.mock('@/utils/supabase/serviceRole', () => ({ serviceRoleForAuthManagement: () => ({ auth: { admin: { listUsers: mocks.listUsers } } }) }));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: vi.fn() }));
 vi.mock('@/utils/uploadSecurity', () => ({ sanitizeUploadedImage: vi.fn() }));
 vi.mock('@/utils/log', () => ({ logError: mocks.log, serializeError: (error: { message: string }) => ({ message: error.message }) }));
@@ -13,7 +13,7 @@ import { createOrganization, deleteUserAccount, setLastOrganization, updateOwnPr
 
 const privateMessage = 'private SQL 権限 fixture';
 function query(result: { data: unknown; error: unknown }) {
-  const q = { select: vi.fn(() => q), eq: vi.fn(() => q), gt: vi.fn(() => q), maybeSingle: vi.fn(async () => result),
+  const q = { select: vi.fn(() => q), eq: vi.fn(() => q), in: vi.fn(() => q), gt: vi.fn(() => q), maybeSingle: vi.fn(async () => result),
     then: (resolve: (value: typeof result) => void) => Promise.resolve(result).then(resolve) };
   return q;
 }
@@ -78,6 +78,16 @@ describe('account and profile result contracts', () => {
     await expect(acceptInvitation('code')).resolves.toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
     mocks.from.mockReturnValue(query({ data: null, error: { message: privateMessage } }));
     await expect(acceptInvitation('code')).resolves.toMatchObject({ ok: false, error: { code: 'UNEXPECTED_ERROR' } });
+  });
+  it('keeps the membership ID distinct from the login user in the authorized accounts overview', async () => {
+    const members = query({ data: [{ id: 'organization-membership', user_id: 'login', role: 'member' }], error: null });
+    mocks.from.mockReturnValueOnce(members).mockReturnValue(query({ data: [], error: null }));
+    mocks.listUsers.mockResolvedValue({ data: { users: [] } });
+    const result = await getAccountOverview('org');
+    expect(mocks.permission).toHaveBeenCalledWith('org', 'accounts');
+    expect(members.eq).toHaveBeenCalledWith('organization_id', 'org');
+    expect(members.select).toHaveBeenCalledWith('id, user_id, role');
+    expect(result).toMatchObject({ ok: true, data: { accounts: [{ id: 'login', membershipId: 'organization-membership' }] } });
   });
   it('separates an empty account list from a failed accounts query', async () => {
     mocks.from.mockReturnValue(query({ data: [], error: null }));

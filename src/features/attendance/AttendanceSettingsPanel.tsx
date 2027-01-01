@@ -83,18 +83,19 @@ function MemberEditor({ member, data, saving, save }: Editor & { member: Member 
   </Stack>;
 }
 
-function MemberPanel(props: Editor) {
-  const { data, saving } = props;
-  const [selected, setSelected] = useState('');
+function MemberPanel(props: Editor & { initialMember?: string; embedded?: boolean }) {
+  const { data, saving, initialMember, embedded } = props;
+  const [selected, setSelected] = useState(initialMember ?? '');
   const member = data.members.find(item => item.id === selected);
   return <SectionCard>
     <Stack spacing={3}>
-      <SelectField label="アカウント" value={member?.id ?? ''} disabled={saving}
+      {!embedded && <SelectField label="アカウント" value={member?.id ?? ''} disabled={saving}
         onChange={setSelected} options={data.members.map(row => ({
           label: distinctLabel(row, data.members) + (row.owner ? '（オーナー）' : ''), value: row.id,
-        }))} />
+        }))} />}
+      {selected && !member && <Alert severity="warning">対象のアカウントを確認できません。</Alert>}
       {member && <MemberEditor key={member.id + '/' + member.version} member={member} {...props} />}
-      <AppButton variant="text" href="/app/staff/attendance">職員の所属を設定</AppButton>
+      {!embedded && <AppButton variant="text" href="/app/staff/attendance">職員の所属を設定</AppButton>}
     </Stack>
   </SectionCard>;
 }
@@ -103,6 +104,7 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
   const [groupId, setGroupId] = useState(staff.groupId ?? '');
   const [startsOn, setStartsOn] = useState(staff.startsOn ?? '');
   const [lastDay, setLastDay] = useState(offsetDate(staff.endsBefore, -1));
+  const retirement = useRef<HTMLInputElement>(null);
   const [excluded, setExcluded] = useState(staff.excluded);
   const [payrollExcluded, setPayrollExcluded] = useState(staff.payrollExcluded);
   const [confirmBinding, setConfirmBinding] = useState(false);
@@ -137,10 +139,16 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
         setStartsOn(next ? '' : staff.startsOn ?? '');
         setLastDay(next ? '' : offsetDate(staff.endsBefore, -1));
       }} />}
+    <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+      <Typography variant="body2">退職日を含む期間が在籍期間です。名簿表示とアカウントの所属は別に管理します。</Typography>
+      {!lastDay && !rehire && <AppButton variant="text" disabled={saving} onClick={() => retirement.current?.focus()}>
+        退職日を登録
+      </AppButton>}
+    </Stack>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
       <DateTimeField kind="date" label="入職日" value={startsOn} required={rehire}
         disabled={saving} onChange={e => setStartsOn(e.target.value)} />
-      <DateTimeField kind="date" label="退職日（最終在籍日）" value={lastDay}
+      <DateTimeField inputRef={retirement} kind="date" label="退職日（最終在籍日）" value={lastDay}
         disabled={saving} onChange={e => setLastDay(e.target.value)} />
     </Stack>
     {invalid && <Alert severity="warning">日付の順序を確認してください。再雇用は前回の退職日の翌日から指定できます。</Alert>}
@@ -157,28 +165,29 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
   </Stack>;
 }
 
-function StaffPanel(props: Editor & { initialStaff?: string }) {
-  const { data, saving, save, initialStaff } = props;
-  const [selected, setSelected] = useState(() => data.staff.find(item => item.id === initialStaff)?.id ?? '');
+function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean }) {
+  const { data, saving, save, initialStaff, embedded } = props;
+  const [selected, setSelected] = useState(initialStaff ?? '');
   const [name, setName] = useState('');
   const [employment, setEmployment] = useState('');
   const person = data.staff.find(item => item.id === selected);
-  const period = person?.periods.find(row => row.employmentId === employment) ?? person?.periods[0];
+  const period = employment ? person?.periods.find(row => row.employmentId === employment) : person?.periods[0];
   const staff = person && period && { ...person, ...period };
   return <Stack spacing={2}>
     <SectionCard>
       <Stack spacing={2}>
         {data.staff.length === 0 ? <Alert severity="info">スタッフ名簿に職員を登録してください。</Alert>
-          : <SelectField label="職員" value={staff?.id ?? ''} onChange={id => { setSelected(id); setEmployment(''); }} disabled={saving}
+          : !embedded && <SelectField label="職員" value={person?.id ?? ''} onChange={id => { setSelected(id); setEmployment(''); }} disabled={saving}
             options={data.staff.map(row => ({
-              value: row.id, label: distinctLabel(row, data.staff) + (row.archived ? '（退職者）' : ''),
+              value: row.id, label: distinctLabel(row, data.staff) + (row.archived ? '（名簿アーカイブ）' : ''),
             }))} />}
-        {staff && staff.periods.length > 1 && <SelectField label="在籍期間" disabled={saving}
-          value={staff.employmentId ?? ''} onChange={setEmployment} options={staff.periods.map(row => ({
+        {selected && !staff && <Alert severity="warning">指定した職員または在籍期間を確認できません。</Alert>}
+        {person && (person.periods.length > 1 || !period) && <SelectField label="在籍期間" disabled={saving}
+          value={staff?.employmentId ?? ''} onChange={setEmployment} options={person.periods.map(row => ({
             value: row.employmentId ?? '',
             label: (row.startsOn ?? '開始日未設定') + ' 〜 ' + (offsetDate(row.endsBefore, -1) || '退職日未設定'),
           }))} />}
-        {staff && <StaffEditor key={[staff.id, staff.version, staff.bindingVersion, staff.periods.length].join('/')} staff={staff} {...props} />}
+        {staff && <StaffEditor key={[staff.id, staff.employmentId, staff.version, staff.bindingVersion, staff.periods.length].join('/')} staff={staff} {...props} />}
       </Stack>
     </SectionCard>
     <SectionCard>
@@ -194,8 +203,8 @@ function StaffPanel(props: Editor & { initialStaff?: string }) {
   </Stack>;
 }
 
-export function AttendanceSettingsPanel({ organizationId, section, initialStaff, onOfficeChanged }: {
-  organizationId: string; section: Section; initialStaff?: string;
+export function AttendanceSettingsPanel({ organizationId, section, initialStaff, initialMember, embedded, onOfficeChanged }: {
+  organizationId: string; section: Section; initialStaff?: string; initialMember?: string; embedded?: boolean;
   onOfficeChanged?: (enabled: boolean, manualApproval: boolean) => void;
 }) {
   const { data, setData, error, loading, refetch } = useFetchData<AttendanceSettings | null>(
@@ -235,12 +244,15 @@ export function AttendanceSettingsPanel({ organizationId, section, initialStaff,
   const props = { data, saving, save };
   return <Stack spacing={2}>
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
-    {section === 'member' ? <MemberPanel {...props} /> : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} {...props} />
+    {section === 'member' ? <MemberPanel key={initialMember} initialMember={initialMember} embedded={embedded} {...props} />
+      : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} embedded={embedded} {...props} />
       : <OfficeEditor key={data.office.version} {...props} />}
   </Stack>;
 }
 
-export function AttendanceDirectory({ section, initialStaff }: { section: 'staff' | 'member'; initialStaff?: string }) {
+export function AttendanceDirectory({ section, initialStaff, initialMember }: {
+  section: 'staff' | 'member'; initialStaff?: string; initialMember?: string;
+}) {
   const { currentOrg, loading } = useWorkspace();
   const isStaff = section === 'staff';
   return <PageLayout>
@@ -251,7 +263,8 @@ export function AttendanceDirectory({ section, initialStaff }: { section: 'staff
           {isStaff ? 'スタッフ名簿へ' : 'アカウント管理へ'}
         </AppButton>} />
       {loading ? <LinearProgress /> : currentOrg?.role === 'owner'
-        ? <AttendanceSettingsPanel key={currentOrg.id} organizationId={currentOrg.id} section={section} initialStaff={initialStaff} />
+        ? <AttendanceSettingsPanel key={currentOrg.id} organizationId={currentOrg.id} section={section}
+          initialStaff={initialStaff} initialMember={initialMember} />
         : <Alert severity="warning">この設定を変更できるのは事業所のオーナーです。</Alert>}
       <AppButton sx={{ mt: 2 }} variant="text" href="/app/attendance-v2/settings">勤怠・給与設定へ</AppButton>
     </PageBody>

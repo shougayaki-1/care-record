@@ -28,10 +28,10 @@ function Summary({entry,old}:{entry:Limit;old:boolean}) {
   </Stack>;
 }
 
-export function LimitSettings({settings,save,busy}:{
-  settings:WorkSettings;save:(command:SettingCommand)=>Promise<boolean>;busy:boolean;
+export function LimitSettings({settings,save,busy,fixedStaff}:{
+  settings:WorkSettings;save:(command:SettingCommand)=>Promise<boolean>;busy:boolean;fixedStaff?:string;
 }) {
-  const [staffId,setStaff] = useState('');
+  const [staffId,setStaff] = useState(fixedStaff ?? '');
   const [start,setStart] = useState('');
   const [last,setLast] = useState('');
   const [target,setTarget] = useState('');
@@ -61,8 +61,8 @@ export function LimitSettings({settings,save,busy}:{
       <summary>勤務上限・勤務間の休息（任意）</summary>
       <Stack spacing={2} mt={2}>
         <Typography variant="body2">確認したい項目だけを登録すると、職員本人と勤怠管理者の勤務画面に実績・予定と注意点が表示されます。給与の計算には影響しません。</Typography>
-        <SelectField required label="上限を設定する職員" value={staffId} onChange={setStaff}
-          options={settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(-8)+'）'}))}/>
+        {!fixedStaff && <SelectField required label="上限を設定する職員" value={staffId} onChange={setStaff}
+          options={settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(-8)+'）'}))}/>}
         <Stack direction={row} spacing={2}>
           <DateTimeField required kind="date" label="確認の開始日" value={start} onChange={e=>setStart(e.target.value)}/>
           <DateTimeField required kind="date" label="確認の終了日（当日を含む）" value={last} onChange={e=>setLast(e.target.value)}/>

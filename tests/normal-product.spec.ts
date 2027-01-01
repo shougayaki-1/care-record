@@ -96,6 +96,7 @@ test('通常ログインから提供・内勤・実給与期の締め、明細�
     });
     await test.step('原本と確定明細がある職員はアーカイブへ案内し、本人の明細を保つ', async () => {
       await clickMenu(admin, 'スタッフ(名簿)管理');
+      await admin.getByRole('button', { name: employee.name + 'の職員詳細' }).click();
       const remove = admin.getByRole('button', { name: employee.name + 'を名簿から削除' });
       await remove.click();
       await admin.getByRole('button', { name: '削除する', exact: true }).click();
