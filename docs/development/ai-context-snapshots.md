@@ -36,7 +36,7 @@ node collect_code.js --split-only
 
 | 対象 | 件数 | 参照確認と判断 |
 | --- | ---: | --- |
-| `project-ref`、`linked-project.json`、`pooler-url` | 6（各2ディレクトリ） | [使い捨てfixture](../../scripts/db/disposable-auth-fixture.mjs)と[勤怠cohort](../../scripts/db/attendance-v2-cohort-gate01.mjs)は**指定した作業先**で同名ファイルの存在を検査する。リポジトリの6ファイルを直接必要とするという意味でも、どのcheckoutからも消してよいという意味でもない。 |
+| `project-ref`、`linked-project.json`、`pooler-url` | 6（各2ディレクトリ） | [使い捨てfixture](../../scripts/db/disposable-auth-fixture.mjs)と[勤怠の実セッション試験](../../scripts/db/attendance-native.mjs)は**指定した作業先**で同名ファイルの存在を検査する。リポジトリの6ファイルを直接必要とするという意味でも、どのcheckoutからも消してよいという意味でもない。 |
 | CLI・サービスの版とmigration情報 | 11 | 2ディレクトリの `cli-latest`、`gotrue-version`、`rest-version`、`storage-migration`、`storage-version` に、**入れ子側のみ** `postgres-version` を加えたもの。ローカル利用中のCLI・外部ジョブの参照はGit内の検索では判定できない。 |
 | 直下の `supabase/.temp/postgres-version` | 1（候補外） | [復元手順](../audit-cutover-runbook.md)が使うDBイメージ指定。同名の入れ子側と区別し、必ず維持する。 |
 

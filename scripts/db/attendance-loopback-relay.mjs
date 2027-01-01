@@ -2,19 +2,19 @@
 // No general proxy, external address, data capture, credentials, or Docker socket mount.
 import { createServer, connect, isIPv4 } from 'node:net';
 
-export const cohortTargets=Object.freeze({db:5432,kong:8000});
+export const attendanceTargets=Object.freeze({db:5432,kong:8000});
 // Stream completion is shared by the relay and synthetic paired-socket tests.
 // It does not open a socket or select a destination.
-export function pipeCohortSockets(client,peer,stop,onClosed){
+export function pipeAttendanceSockets(client,peer,stop,onClosed){
   let normalPeerEnd=false;
   peer.on('error',stop);
   peer.once('end',()=>{normalPeerEnd=true;});
   peer.on('close',hadError=>{onClosed();if(hadError||!normalPeerEnd)stop();else if(!client.destroyed&&!client.writableEnded)client.end();});
   client.pipe(peer);peer.pipe(client);client.resume();
 }
-export async function reserveCohortRelay(kind, resolveOwnedEndpoint) {
-  if(!Object.hasOwn(cohortTargets,kind)) throw new Error('Unknown relay target');
-  const port=cohortTargets[kind];
+export async function reserveAttendanceRelay(kind, resolveOwnedEndpoint) {
+  if(!Object.hasOwn(attendanceTargets,kind)) throw new Error('Unknown relay target');
+  const port=attendanceTargets[kind];
   const sockets=new Set();
   const timers=new Set();
   let accepted=0,active=0,closed=false;
@@ -44,7 +44,7 @@ export async function reserveCohortRelay(kind, resolveOwnedEndpoint) {
       peer.setTimeout(30_000,stop);
       peer.once('connect',()=>{
         clearTimeout(connectDeadline);timers.delete(connectDeadline);
-        pipeCohortSockets(client,peer,stop,()=>sockets.delete(peer));
+        pipeAttendanceSockets(client,peer,stop,()=>sockets.delete(peer));
       });
     }catch{stop();}
   });
