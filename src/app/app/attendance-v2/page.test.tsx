@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AttendanceLayout, AttendanceEntry, MyAttendance } from '@/features/attendance/AttendanceNavigation';
+import { AttendanceLayout, AttendanceEntry } from '@/features/attendance/AttendanceNavigation';
+import { MyAttendance } from './me/MyAttendance';
 import { attendanceNavigation, destinations, home, listLocation } from '@/features/attendance/navigation';
 import type { AttendanceAccess } from '@/features/attendance/settings';
 

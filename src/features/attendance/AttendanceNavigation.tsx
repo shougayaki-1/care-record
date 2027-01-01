@@ -5,13 +5,12 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import { AppButton, PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui';
+import { AppButton, PageBody, PageHeader, SectionCard } from '@/components/ui';
 import { Alert, Box, LinearProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { attendanceNavigation, destinations, home, listLocation } from './navigation';
-import { OwnClosureHistory } from './OwnClosureHistory';
 import type { AttendanceAccess } from './settings';
 
 const Permission = createContext<AttendanceAccess | null>(null);
@@ -120,34 +119,4 @@ export function AttendanceEntry() {
       </Stack>
     </SectionCard>
   </PageBody>;
-}
-
-export function MyAttendance() {
-  const { enabled, staffId } = useAttendancePermission();
-  const history = <OwnClosureHistory key={staffId} />;
-  return <PageLayout>
-    <PageBody maxWidth="md">
-      <PageHeader title="マイ勤怠" />
-      <Stack spacing={2}>
-        {!enabled && history}
-        <SectionCard>
-          <Stack spacing={2}>
-            <Typography component="h2" variant="h6">勤務と申請</Typography>
-            <Typography color="text.secondary">反映された勤務を確認し、不足の補完や訂正、休暇の申請を行います。</Typography>
-            <AppButton LinkComponent={Link} href={destinations.personal}>自分の勤務</AppButton>
-            <AppButton LinkComponent={Link} href="/app/shifts/my" variant="outlined">勤務予定を確認</AppButton>
-          </Stack>
-        </SectionCard>
-        <SectionCard>
-          <Stack spacing={2}>
-            <Typography component="h2" variant="h6">給与</Typography>
-            <Typography color="text.secondary">公開された給与明細と、訂正があった場合の差額を確認できます。</Typography>
-            <AppButton LinkComponent={Link} variant="outlined" href={destinations.statements}>自分の給与明細</AppButton>
-            <AppButton LinkComponent={Link} variant="text" href={destinations.connector}>外部連携の確認・停止</AppButton>
-          </Stack>
-        </SectionCard>
-        {enabled && history}
-      </Stack>
-    </PageBody>
-  </PageLayout>;
 }
