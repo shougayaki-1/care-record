@@ -80,15 +80,15 @@
 | `…/payroll` | 給与管理。既存の `month`・`staff` と下記の一覧条件・閲覧行 | 契約・期間・確定版のいずれかが変われば、別の明細を自動で開かない |
 | `…/recalculation` | 再計算・処理状況。`staff`・`day`・`kind`・`month` と給与一覧の戻り先 | 担当範囲を確認し、直前の結果を再表示しない |
 | `/app/record/[clientId]`、`/app/internal-work` | 提供は `reportId`・`draftKey`、内勤は開始月 `month` と `#internal-原本ID`。勤怠・給与から来た場合のみ `fromWork` と表示位置を引き継ぐ | 認可された原本IDがない場合は直行しない。提供の利用者IDがなければリンクを出さない |
-| `/app/staff`、`/app/accounts`、`/app/settings/roles` | 職員・アカウント管理の各視点 | 各管理権限を個別に確認。職員IDとログインIDを区別 |
-| `/app/staff/attendance`、`/app/accounts/attendance` | 所属・在籍は `staff`、勤怠・給与の担当範囲は `member` | オーナーの設定権限が必要。対象がなければ別人を選ばない |
+| `/app/staff`、`/app/accounts`、`/app/settings/roles` | 職員は `staff`・`pane`・`month`、アカウントは `member`（事業所所属IDまたは招待ID）、ロールは `role` | 各管理権限を個別に確認。招待開始の `inviteStaff` は復帰に使わない |
+| `/app/staff/attendance`、`/app/accounts/attendance` | 所属・在籍は `staff`、勤怠・給与の担当範囲は `member`（事業所所属ID） | オーナーの設定権限が必要。対象がなければ別人や再参加後の所属を選ばない |
 | `…/settings`、`…/settings/work` | 勤怠・給与の設定、勤務規則・休日 | 設定ごとに権限を確認。事業所全体の設定はオーナー限定 |
 | `…/settings/payroll` | 同じ給与条件編集先。`staff`・`month`・`contract` と給与一覧の戻り先 | 対象の給与管理権限を確認。明示された契約が失効した場合は再選択 |
 | `/app/settings` | 事業所設定。既存の `tab` とシフト・帳票への戻り先 | 許可された設定のみ。Google連携の `success`・`error`、再認証の `stepup`・`action`・`reauthOrg` は専用処理が優先し、復帰時に再利用しない |
 | `…/me/connector`、`/attendance-v2/former` | 本人の外部連携の確認・停止、退職後の公開明細・問い合わせ | 一般の勤務画面には転送しない。本人の許可、公開期間・受付期間を個別に確認 |
 | `…/group-total` | 限定受取人が集計IDを入力。通常メニューには表示しない | 非許可・失効・取得失敗時は照会不可。許可された0秒と区別 |
 
-期間の `end` は最終日の翌日です。夜勤の続きは原本の開始月を開き、戻るときは選択した勤務日を使います。給与一覧の条件は `payrollMonth`・`payrollStaff`・`payrollPeriod`・`payrollPage`、閲覧位置は `payrollRow`（職員・契約・期間始終端）・`payrollStatement`（確定版ID）・`payrollDay`（勤務日）です。移動先で期間や職員を選んでも、元の一覧の絞り込みは変わりません。
+期間の `end` は最終日の翌日です。夜勤の続きは原本の開始月を開き、戻るときは選択した勤務日を使います。給与一覧の条件は `payrollMonth`・`payrollStaff`・`payrollPeriod`・`payrollStatus`・`payrollPage`、閲覧位置は `payrollRow`（職員・契約・期間始終端）・`payrollStatement`（確定版ID）・`payrollDay`（勤務日）です。移動先で期間や職員を選んでも、元の一覧の絞り込みは変わりません。
 
 原本からの復帰では `fromWork` の `self`・`personal`・`work`・`payroll` に対応するアプリ内の経路だけを組み立てます。氏名・金額・原本本文・検索語・一括処理のチェック状態をURLや端末に保存しません。提供記録一覧からの復帰では引き続き一括チェックを空にし、元の行の状態に応じて次の操作対象に移ります。
 

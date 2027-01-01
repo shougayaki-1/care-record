@@ -18,7 +18,7 @@ describe('authorized work sources and their return coordinates', () => {
   const day = '2027-01-07';
   const range = 'start=2027-01-01&end=2027-02-01';
   const payroll = {
-    month: '2027-01', staff: 'all', filter: 'all', page: 2,
+    month: '2027-01', staff: 'all', filter: 'all', page: 2, status: 'finalized' as const,
     row: [staff, '28800000-0000-4000-8000-000000000075', '2026-12-16', '2027-01-16'].join('/'),
     statement: '28800000-0000-4000-8000-000000000076',
   };
