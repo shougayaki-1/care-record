@@ -1,18 +1,26 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
-import type { WorkDay } from './contract';
+import type { WorkDay, WorkEvent } from './contract';
 import { WorkCalendar } from './WorkCalendar';
+
+const halfDay: WorkEvent = {
+  id: '83800000-0000-4000-8000-000000000001', previous: null, kind: 'leave', state: 'confirmed',
+  actor: null, at: '2027-01-01T00:00:00Z', reason: null, start: null, end: null, seconds: 14400,
+  mine: true, active: true, unit: 'am', leaveId: '83800000-0000-4000-8000-000000000002', minutes: 240,
+};
 
 const days = Array.from({ length: 31 }, (_, i): WorkDay => {
   const date = i + 1;
-  const planned = [4, 5, 7, 20].includes(date);
+  const planned = [4, 5, 7, 8, 20].includes(date);
   return {
     workDate: '2027-01-' + String(date).padStart(2, '0'),
     status: date === 5 || !planned ? 'held' : 'ready',
     reason: date === 5 ? 'pending' : !planned ? 'unconfirmed' : null,
-    workedSeconds: date === 20 ? 0 : date === 5 ? 18000 : planned ? 25200 : null,
+    workedSeconds: date === 20 ? 0 : date === 5 ? 18000 : date === 8 ? 14400 : planned ? 25200 : null,
     plans: planned ? [[32400, 61200]] : [], fullLeave: date === 20, holiday: [1, 11, 12].includes(date),
-    pending: [], intervals: [], history: [], sources: [], lots: [],
+    paidLeaveSeconds: date === 4 ? 3600 : 0,
+    history: date === 8 ? [halfDay] : date === 5 ? [{ ...halfDay, state: 'pending' }] : [],
+    pending: [], intervals: [], sources: [], lots: [],
   };
 });
 
@@ -27,6 +35,11 @@ type Story = StoryObj<typeof meta>;
 export const Calendar: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
+    for (const [date, hours] of [['04', 7], ['08', 4]]) {
+      const button = canvas.getByRole('button', { name: '勤務日 2027-01-' + date + ' 確認済み' });
+      await expect(within(button).getByText('休暇')).toBeVisible();
+      await expect(button).toHaveAccessibleDescription('予定 09:00〜17:00、実働 ' + hours + '時間、休暇');
+    }
     const selected = canvas.getByRole('button', { name: '勤務日 2027-01-05 承認待ち' });
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
     await expect(selected).toHaveAccessibleDescription('予定 09:00〜17:00、実働 5時間（反映済み）');
@@ -47,6 +60,12 @@ export const List: Story = {
   args: { view: 'list' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    for (const [date, hours] of [['04', 7], ['08', 4]]) {
+      const button = canvas.getByRole('button', { name: '勤務日 2027-01-' + date + ' 確認済み' });
+      const row = button.closest<HTMLElement>('tr, [role="listitem"]')!;
+      await expect(within(row).getByText(/休暇\s+確認済み/)).toBeVisible();
+      await expect(button).toHaveAccessibleDescription('予定 09:00〜17:00、実働 ' + hours + '時間、休暇');
+    }
     await expect(canvas.getByRole('button', { name: '勤務日 2027-01-05 承認待ち' })).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas.getByRole('button', { name: '勤務日 2027-01-05 承認待ち' })).toHaveAccessibleDescription('予定 09:00〜17:00、実働 5時間（反映済み）');
     await expect(canvas.getByRole('button', { name: '勤務日 2027-01-20 休暇' })).toBeVisible();

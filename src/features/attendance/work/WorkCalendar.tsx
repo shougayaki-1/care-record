@@ -25,9 +25,23 @@ function actual(day: WorkDay) {
   return duration(day.workedSeconds) + (day.status === 'held' && day.workedSeconds !== null ? '（反映済み）' : '');
 }
 
+function hasLeave(day: WorkDay) {
+  return day.fullLeave || Boolean(day.paidLeaveSeconds)
+    || day.history.some(e => e.active && e.kind === 'leave' && e.state === 'confirmed');
+}
+
+// A confirmed full day already has 休暇 as its primary status.
+function dayNotes(day: WorkDay) {
+  const notes: string[] = [];
+  if (day.status === 'excluded') return notes;
+  if (day.holiday) notes.push('休日');
+  if (hasLeave(day) && dayLabel(day) !== '休暇') notes.push('休暇');
+  return notes;
+}
+
 function describe(day?: WorkDay) {
   if (!day || day.status === 'excluded') return undefined;
-  return '予定 ' + plan(day) + '、実働 ' + actual(day) + (day.holiday ? '、休日' : '');
+  return ['予定 ' + plan(day), '実働 ' + actual(day), ...dayNotes(day)].join('、');
 }
 
 function marks(day: WorkDay | undefined): [Mark, string][] {
@@ -39,9 +53,7 @@ function marks(day: WorkDay | undefined): [Mark, string][] {
   if (day.workedSeconds !== null && (!day.nonwork && !day.fullLeave || day.workedSeconds > 0)) {
     result.push(['実', '実働 ' + actual(day)]);
   }
-  if (day.fullLeave || day.paidLeaveSeconds || day.history.some(e => e.active && e.kind === 'leave' && e.state === 'confirmed')) {
-    result.push(['暇', '休暇']);
-  }
+  if (hasLeave(day)) result.push(['暇', '休暇']);
   if (day.nonwork) result.push(['非', '非勤務']);
   if (day.reason === 'pending' || day.sources.some(s => s.state === 'pending') || day.pending.length) {
     result.push(['待', '承認待ち']);
@@ -180,7 +192,7 @@ function DayList({ cells, focus, today, onDay }: DaysProps) {
     { key: 'date', header: '日付', render: choose },
     { key: 'plan', header: '予定', render: ({ day }) => day && day.status !== 'excluded' ? plan(day) : '—' },
     { key: 'actual', header: '実働', render: ({ day }) => day && day.status !== 'excluded' ? actual(day) : '—' },
-    { key: 'state', header: '確認', render: ({ day }) => day ? (day.holiday ? '休日　' : '') + dayLabel(day) : '未取得' },
+    { key: 'state', header: '確認', render: ({ day }) => day ? [...dayNotes(day), dayLabel(day)].join('　') : '未取得' },
   ];
   return <DataTable rows={cells} columns={columns} getRowKey={c => c.date} minWidth={420}
     getRowSx={cell => ({ bgcolor: cell.date === focus ? 'action.selected' : undefined })}
