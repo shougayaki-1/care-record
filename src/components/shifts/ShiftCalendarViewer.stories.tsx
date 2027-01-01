@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
+import { convertToCalendarEvents } from '@/utils/shiftHelper';
 import { ShiftCalendarViewer } from './ShiftCalendarViewer';
 
 const meta = {
@@ -37,5 +38,23 @@ export const List: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(args.onEventClick).toHaveBeenCalledOnce();
     await expect(args.onEventClick).toHaveBeenCalledWith(expect.objectContaining({ event: expect.objectContaining({ id: 'shift' }) }));
+  },
+};
+
+export const Cancelled: Story = {
+  args: {
+    initialView: 'dayGridMonth',
+    events: convertToCalendarEvents([{
+      id: 'cancelled', organization_id: 'office', client_id: 'client', title: '合成利用者',
+      start_at: '2027-01-07T10:00:00', end_at: '2027-01-07T11:00:00',
+      clients: { id: 'client', name: '合成利用者' },
+      shift_staffs: [{ staff_id: 'staff', staffs: { name: '合成職員' } }],
+      status: 'cancelled', cancel_reason: '予定変更',
+    }]),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText('【休】合成利用者 様')).toBeVisible();
+    await expect(canvas.getByText('合成職員')).toBeVisible();
   },
 };

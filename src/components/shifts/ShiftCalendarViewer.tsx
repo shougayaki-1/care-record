@@ -111,6 +111,8 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 '--fc-button-active-border-color': theme.palette.primary.main,
                 '--fc-today-bg-color': theme.palette.background.tint,
                 '--fc-border-color': theme.palette.divider,
+                '--fc-event-bg-color': theme.palette.primary.main,
+                '--fc-event-border-color': theme.palette.primary.main,
                 '--fc-event-text-color': theme.palette.primary.contrastText,
                 fontFamily: 'inherit',
             },
@@ -188,8 +190,9 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
             '& .fc-daygrid-event.shift-calendar-event:hover': {
                 filter: 'brightness(0.96)',
             },
-            '& .fc-daygrid-event.shift-calendar-event.is-cancelled': {
-                color: `${theme.palette.text.secondary} !important`,
+            // FullCalendar sets the event's foreground on its inner wrapper.
+            '& .shift-calendar-event.is-cancelled .shift-calendar-event-content': {
+                color: 'text.secondary',
                 textDecoration: 'line-through',
             },
             '& .shift-calendar-event-content': {
