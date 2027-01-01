@@ -96,7 +96,7 @@ export type InternalCommand = z.infer<typeof reviewCommand>;
 export type SettingCommand = z.infer<typeof settingsCommand>;
 export const workReceipt = z.object({
   status: z.enum(['applied','already','held','stale']), id: id.optional(), state: z.string().optional(),
-  reason: z.string().optional(), creditedSeconds: count.optional(),
+  reason: z.string().optional(), creditedSeconds: count.optional(), nextPin:pin.optional(),
 });
 export type WorkReceipt = z.infer<typeof workReceipt>;
 

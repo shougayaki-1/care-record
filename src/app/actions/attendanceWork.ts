@@ -87,6 +87,10 @@ export async function saveWork(organizationId: string, raw: WorkMutation[]) {
       .refine(rows => new Set(rows.map(r => r.request)).size === rows.length), raw);
     const client = await createSessionClient();
     const results: WorkOutcome[] = [];
+    // Multiple selected decisions on one day share the displayed revision.
+    // Only our own confirmed write may advance that exact precondition. An
+    // intervening edit still fails the independent RPC check for the next job.
+    const revisions = new Map<string,string>();
     let stop = false;
     for (const item of items) {
       if (stop) {
@@ -94,11 +98,19 @@ export async function saveWork(organizationId: string, raw: WorkMutation[]) {
         continue;
       }
       try {
-        const {data, error} = await write(client, organizationId, item);
+        const group = item.operation==='event' && !item.employee &&
+          (item.command.verb==='approve' || item.command.verb==='remand')
+          ? [item.staff,item.date,item.pin].join('/') : '';
+        const pin = revisions.get(group);
+        const {data, error} = await write(client, organizationId, pin ? {...item,pin} : item);
         if (error?.code === '42501') results.push({status:'denied'});
         else if (error?.code === 'CR409') results.push({status:'stale'});
         else if (error?.code === '23514' || error?.code?.startsWith('22')) results.push({status:'invalid'});
-        else results.push(read(workReceipt, {data,error}));
+        else {
+          const receipt = read(workReceipt, {data,error});
+          if (group && receipt.status==='applied' && receipt.nextPin) revisions.set(group,receipt.nextPin);
+          results.push(receipt);
+        }
       } catch {
         results.push({status:'unknown'});
         stop = true;

@@ -432,6 +432,7 @@ create function private.attendance_day(p_org uuid,p_staff uuid,p_day date)
 returns jsonb language plpgsql volatile security invoker set search_path='' set timezone='UTC' as $$
 declare
  scope jsonb:=private.attendance_staff_scope(p_org,p_staff,p_day);
+ work_scope jsonb;
  rules jsonb:=private.attendance_rule_at(p_org,p_day);
  plans int4multirange:=private.attendance_planned(p_org,p_staff,p_day);
  visits int4multirange:='{}'::int4multirange; office_work int4multirange:='{}'::int4multirange; additions int4multirange:='{}'::int4multirange;
@@ -442,9 +443,18 @@ declare
  carried int4multirange; next_duty int4multirange; schedule_pin text;
  external_day jsonb; manual_carry int4multirange; continuity_conflict boolean;
 begin
+ -- An office confirming itself as sole employer is a payroll setting. It
+ -- must not invalidate a local work seal. Keep actual employment bounds,
+ -- identity and every revision of a verified assignment in the proof.
+ work_scope:=scope-'groupName'-'groupId'-'payrollEligible';
+ if scope->>'workerId'=p_staff::text and coalesce(scope->>'employerId',p_org::text)=p_org::text
+    and not exists(select from private.attendance_v2_identity_revisions
+       where kind='assignment' and organization_id=p_org and legacy_staff_id=p_staff) then
+   work_scope:=work_scope-'employerId'-'version';
+ end if;
  if scope->'eligible' is distinct from 'true'::jsonb then
    return jsonb_build_object('workDate',p_day,'status','excluded','reason','outside','workedSeconds',null,
-     'pin',private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,scope->'version')));
+     'pin',private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,p_day,work_scope)));
  end if;
  with src as materialized (
    select x.*,case when x.state='approved' then int4multirange(int4range(x.starts,x.ends,'[)'))-x.breaks end r
@@ -529,7 +539,8 @@ begin
    'visits',(visits*worked)::text,'office',(office_work*worked)::text,'primary',(visits+office_work)::text,'additions',additions::text,'deductions',deductions::text,
    'sourcePin',source_pin,'adjustmentPin',adjustment_pin,'sources',origins,'events',versions,
    'rule',rules,'scope',scope-'groupName','priorLeave',prior_leave,'external',external_day);
- return result||jsonb_build_object('pin',private.attendance_v2_month_close_hash(result));
+ return result||jsonb_build_object('pin',private.attendance_v2_month_close_hash(
+   result||jsonb_build_object('scope',work_scope)));
 end $$;
 
 -- This is private calculation input only. A day reader and all source links
@@ -608,7 +619,7 @@ declare
  extra int; max_extra int; ot int; ot_max int; night_time int; holiday boolean;
  night int; daily int; weekly int; excess int; on_holiday int; night_ot int; night_holiday int;
  total_work int:=0; total_night int:=0; total_daily int:=0; total_week int:=0;
- total_excess int:=0; total_holiday int:=0; total_paid int:=0; totals jsonb; seen_prior boolean:=false;
+ total_excess int:=0; total_holiday int:=0; total_paid int:=0; totals jsonb; dependency_from date; week_origin date;
 begin
  if not coalesce(isfinite(p_start) and isfinite(p_end) and p_end-p_start between 1 and 62,false) then
    return jsonb_build_object('status','held','reason','range','days','[]'::jsonb);
@@ -618,7 +629,7 @@ begin
  else
     month_day:=date_trunc('month',p_start::timestamp)::date+month_start-1;
     if month_day>p_start then month_day:=(month_day-interval '1 month')::date; end if;
-    since_day:=least(month_day-((extract(dow from month_day)::integer-week_start+7)%7),p_start-1);
+    since_day:=month_day-((extract(dow from month_day)::integer-week_start+7)%7)-1;
  end if;
  for i in 0..(p_end-since_day-1) loop
    d:=since_day+i;
@@ -691,9 +702,16 @@ begin
    end loop;
    previous_used:=case when not isempty(carry) and spans=carry then previous_used else day_used end; prior_ok:=true;
    if d>=p_start then
-      seen_prior:=seen_prior or (d=p_start and not isempty(carry))
-        or (not holiday and not isempty(spans) and d-((extract(dow from d)::int-week_start+7)%7)<p_start)
-        or (daily+weekly>0 and month_day<p_start and d<(month_day+interval '1 month')::date);
+      -- Capture only predecessors that can affect this period. A first
+      -- partial week does not by itself depend on the whole premium month.
+      week_origin:=d-((extract(dow from d)::int-week_start+7)%7);
+      if d=p_start and not isempty(carry) then dependency_from:=least(dependency_from,d-1); end if;
+      if not holiday and not isempty(spans) and week_origin<p_start then
+         dependency_from:=least(dependency_from,week_origin);
+      end if;
+      if daily+weekly>0 and month_day<p_start and d<(month_day+interval '1 month')::date then
+         dependency_from:=since_day;
+      end if;
       total_work:=total_work+(x->>'workedSeconds')::integer;
       total_night:=total_night+night; total_daily:=total_daily+daily;
       total_week:=total_week+weekly; total_excess:=total_excess+excess;
@@ -716,7 +734,9 @@ begin
    'additionalWeeklySeconds',total_week,'dailySeconds',total_daily,'nightSeconds',total_night,
    'holidaySeconds',total_holiday,'paidLeaveSeconds',total_paid);
  return totals||jsonb_build_object('pin',private.attendance_v2_month_close_hash(
-    jsonb_build_array(p_org,p_staff,p_start,p_end,totals,case when seen_prior then preceding end)));
+    jsonb_build_array(p_org,p_staff,p_start,p_end,totals,
+      (select jsonb_agg(slot order by slot->>0) from jsonb_array_elements(preceding) slot
+        where (slot->>0)::date>=dependency_from))));
 end $$;
 
 create function private.attendance_period_basis(p_org uuid,p_staff uuid,p_start date,p_end date)
@@ -914,7 +934,10 @@ returns jsonb language plpgsql volatile security definer set search_path='' set 
 declare
  op text:=p_command->>'verb'; k text:=p_command->>'kind'; event_state text;
  note text:=nullif(btrim(p_command->>'reason'),'');
- request_hash text:=private.attendance_v2_month_close_hash(jsonb_build_array(p_staff,p_day,p_pin,p_as_employee,p_command));
+ -- A decision already names an immutable pending event. The live day pin
+ -- is a concurrency precondition and can advance inside one approved batch.
+ request_hash text:=private.attendance_v2_month_close_hash(jsonb_build_array(p_staff,p_day,
+    case when op not in ('approve','remand') then p_pin end,p_as_employee,p_command));
  target uuid:=(p_command->>'eventId')::uuid; prev private.attendance_work_events; replay private.attendance_work_events;
  d jsonb; basis text; who uuid:=auth.uid(); output_id uuid;
  lo int:=(p_command->>'start')::int; hi int:=(p_command->>'end')::int;
@@ -1044,7 +1067,10 @@ begin
  returning event_id into output_id;
  perform private.attendance_work_audit(p_org,'attendance.'||k||'.'||op,'attendance_work_event',output_id,p_request);
  return jsonb_build_object('status','applied','id',output_id,'state',event_state,
-   'creditedSeconds',private.attendance_duration(eligible));
+   'creditedSeconds',private.attendance_duration(eligible))
+   ||case when op in ('approve','remand') then
+       jsonb_build_object('nextPin',private.attendance_day(p_org,p_staff,p_day)->>'pin')
+     else '{}'::jsonb end;
 end $$;
 
 create function public.close_attendance_period(p_org uuid,p_staff uuid,p_start date,p_end date,p_pin text,
@@ -1272,8 +1298,8 @@ returns jsonb language plpgsql volatile security invoker set search_path='' as $
 declare current_result jsonb:=private.attendance_period_preview(p_org,p_staff,p_start,p_end);
  history jsonb;
 begin
- select coalesce(jsonb_agg(jsonb_build_object('id',c.close_id,'version',c.result_version,'at',c.sealed_at,
-    'actor',p.name,'reason',c.reason,'current',c.pin=current_result->>'pin',
+ select coalesce(jsonb_agg(jsonb_build_object('id',c.close_id,'version',c.edition,'at',c.sealed_at,
+    'actor',p.name,'reason',c.reason,'current',c.latest and c.pin=current_result->>'pin',
     'workedSeconds',c.snapshot->'workedSeconds','previousSeconds',prior.snapshot->'workedSeconds',
     'overtimeSeconds',c.snapshot->'overtimeSeconds','over60Seconds',c.snapshot->'over60Seconds',
     'nightSeconds',c.snapshot->'nightSeconds','holidaySeconds',c.snapshot->'holidaySeconds',
@@ -1283,10 +1309,14 @@ begin
        from jsonb_array_elements(c.snapshot->'days') x join jsonb_array_elements(prior.snapshot->'days') y
          on x->'workDate'=y->'workDate' where x->'pin'<>y->'pin'),'[]'))
     order by c.result_version desc),'[]') into history
- from private.attendance_period_closes c
+ from (
+    select h.*,row_number() over(order by h.result_version) edition,
+      row_number() over(order by h.result_version desc)=1 latest
+    from private.attendance_period_closes h
+    where (h.organization_id,h.staff_id,h.period_start,h.period_end)=(p_org,p_staff,p_start,p_end)
+ ) c
  left join private.attendance_period_closes prior on prior.close_id=c.prior_id
- left join public.profiles p on p.id=c.actor_id and p.deleted_at is null
- where (c.organization_id,c.staff_id,c.period_start,c.period_end)=(p_org,p_staff,p_start,p_end);
+ left join public.profiles p on p.id=c.actor_id and p.deleted_at is null;
  return (current_result-'days')||jsonb_build_object('history',history);
 end $$;
 

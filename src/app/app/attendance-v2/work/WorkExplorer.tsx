@@ -18,7 +18,7 @@ import { workQuery, type InternalReview, type WorkPage, type WorkQuery, type Wor
 import { dateShift, dayLabel, duration, monthOf, monthRange, shortDate, timestamp, todayJst } from '@/features/attendance/work/format';
 import { InternalReviewForm } from '@/features/attendance/work/InternalReviewForm';
 import { WorkNotice, useWorkOperations, type WorkOperations } from '@/features/attendance/work/WorkOperations';
-import { BulkConfirmation, PeriodOverview, summaryOf } from './PeriodOverview';
+import { BulkConfirmation, BulkRosterActions, PeriodOverview, summaryOf } from './PeriodOverview';
 import { DayDetails } from './DayDetails';
 import { WorkLimits } from './WorkLimits';
 
@@ -64,7 +64,10 @@ function PeriodPicker({query}:{query:WorkQuery}) {
   </Stack>;
 }
 
-function WorkTable({data,query,focus,onFilter}:{data:WorkPage;query:WorkQuery;focus:string;onFilter:(name:string)=>void}) {
+function WorkTable({data,query,focus,onFilter,operations,today}:{
+  data:WorkPage & {reviews:InternalReview[]}; query:WorkQuery; focus:string; onFilter:(name:string)=>void;
+  operations:WorkOperations; today:string;
+}) {
   const [name,setName] = useState(query.filter);
   const [group,setGroup] = useState(query.group);
   const [attention,setAttention] = useState(false);
@@ -73,7 +76,7 @@ function WorkTable({data,query,focus,onFilter}:{data:WorkPage;query:WorkQuery;fo
   const open = (s:WorkStaff,d='') => navigate({staff:s.id,day:d});
   const nameOf = (s:WorkStaff) => <Stack alignItems="flex-start">
     <AppButton variant="text" onClick={()=>open(s)} sx={{overflowWrap:'anywhere'}}>{s.name}</AppButton>
-    <Typography variant="caption">{s.mine?'本人　':''}{s.group}　識別番号 {s.id.slice(0,8)}</Typography>
+    <Typography variant="caption">{s.mine?'本人　':''}{s.group}　識別番号 {s.id.slice(-8)}</Typography>
     <Typography variant="caption">{s.manage ? summaryOf(s.days) : '内勤承認のみ'}</Typography>
   </Stack>;
   const cell = (s:WorkStaff,index:number) => {
@@ -111,6 +114,8 @@ function WorkTable({data,query,focus,onFilter}:{data:WorkPage;query:WorkQuery;fo
         <SelectField label="一覧の日付" options={dates.map(d=>({value:d,label:shortDate(d)}))}
           value={focus} onChange={day=>navigate({day})}/>
       </Box>}
+      {data.enabled && <BulkRosterActions key={[query.start,query.end,query.page,attention].join('/')}
+        roster={roster} reviews={data.reviews} today={today} operations={operations} start={query.start} end={query.end}/>}
       <DataTable rows={roster} columns={columns} getRowKey={s=>s.id} minWidth={220+110*dates.length}
         emptyTitle="該当する職員がいません" emptyDescription="期間・職員名・担当範囲を確認してください。"
         sx={{maxHeight:{sm:'68vh'},'& th, & td':{p:1},'& th':{position:'sticky',top:0,zIndex:2,bgcolor:'background.default'},
@@ -134,7 +139,7 @@ function InternalList({reviews,operations}:{reviews:InternalReview[]; operations
     <Typography variant="body2">承認待ち {waiting}件　承認した勤務はそのまま反映されます。</Typography>
     <Stack divider={<Divider/>} spacing={2} mt={2}>
       {reviews.map(r=><details key={r.pin} open={r.status!=='approved'} data-testid="internal-review">
-        <summary>{r.name}　{timestamp(r.startAt)} 〜 {timestamp(r.endAt)}（{r.hours}時間）
+        <summary>{r.name}（{r.staffId.slice(-8)}）　{timestamp(r.startAt)} 〜 {timestamp(r.endAt)}（{r.hours}時間）
           <Chip size="small" label={r.status==='approved'?'承認済み':r.status==='remanded'?'差戻し':'承認待ち'}/></summary>
         <InternalReviewForm review={r} operations={operations}/>
       </details>)}
@@ -217,6 +222,7 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
         {staff && <SectionCard>
           <Stack spacing={2}>
             <Typography variant="h6" component="h1">{staff.name}　{staff.group}</Typography>
+            {!employee && <Typography variant="caption">識別番号 {staff.id.slice(-8)}</Typography>}
             {staff.days.length>0 && <>
               <Typography>{summaryOf(staff.days)}</Typography>
               <WorkLimits limits={staff.limits}/>
@@ -229,7 +235,8 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
             </>}
           </Stack>
         </SectionCard>}
-        {!detail && <WorkTable key={filter+group} query={query} data={data} focus={focus} onFilter={setFilter}/>}
+        {!detail && <WorkTable key={filter+group} query={query} data={data} focus={focus} onFilter={setFilter}
+          operations={operations} today={today}/>}
         <InternalList reviews={data.reviews} operations={operations}/>
         {staff && data.enabled && <BulkConfirmation staff={staff} reviews={data.reviews} today={today} operations={operations}/>}
         {staff && day && <DayDetails key={staff.id+focus+day.pin} day={day} staff={staff} employee={employee}

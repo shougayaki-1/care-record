@@ -14,7 +14,7 @@ const value = (n:number|null, unit=1) => n===null ? '' : String(n/unit);
 function Summary({entry,old}:{entry:Limit;old:boolean}) {
   const {target,cap,rest,run,off,general} = entry;
   return <Stack>
-    <Typography variant="body2" fontWeight="bold">{entry.name}（{entry.staffId.slice(0,8)}）　{entry.startsOn}〜{dateShift(entry.until,-1)}</Typography>
+    <Typography variant="body2" fontWeight="bold">{entry.name}（{entry.staffId.slice(-8)}）　{entry.startsOn}〜{dateShift(entry.until,-1)}</Typography>
     <Typography variant="body2">
       {target!==null && '目標 '+duration(target)+'　'}
       {cap!==null && '時間外上限 '+duration(cap)+'　'}
@@ -59,7 +59,7 @@ export function LimitSettings({settings,save,busy}:{
       <Stack spacing={2} mt={2}>
         <Typography variant="body2">確認したい項目だけを登録すると、職員本人と勤怠管理者の勤務画面に実績・予定と注意点が表示されます。給与の計算には影響しません。</Typography>
         <SelectField required label="上限を設定する職員" value={staffId} onChange={setStaff}
-          options={settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(0,8)+'）'}))}/>
+          options={settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(-8)+'）'}))}/>
         <Stack direction={row} spacing={2}>
           <DateTimeField required kind="date" label="確認の開始日" value={start} onChange={e=>setStart(e.target.value)}/>
           <DateTimeField required kind="date" label="確認の終了日（当日を含む）" value={last} onChange={e=>setLast(e.target.value)}/>

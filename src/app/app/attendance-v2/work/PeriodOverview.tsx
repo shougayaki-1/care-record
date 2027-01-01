@@ -40,8 +40,8 @@ function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
   return {noWork,pending};
 }
 
-function Selection({staff, options, operations, mode}:{
-  staff:WorkStaff; options:Target[]; operations:WorkOperations; mode:'nonwork'|'pending';
+function Selection({subject, options, operations, mode}:{
+  subject:string; options:Target[]; operations:WorkOperations; mode:'nonwork'|'pending';
 }) {
   const [selected,setSelected] = useState<string[]>([]);
   const [reason,setReason] = useState('');
@@ -54,21 +54,21 @@ function Selection({staff, options, operations, mode}:{
     const action = verb==='nonwork' ? '非勤務を確定' : verb==='approve' ? '選択分を承認' : '選択分を差し戻す';
     if (!await confirm({
       title:action,
-      message:<>{staff.name}　{targets.length}件
+      message:<>{subject}　{targets.length}件
         <Box component="ul" sx={{pl:2,maxHeight:230,overflow:'auto',overflowWrap:'anywhere'}}>
           {targets.map(t=><li key={t.id}>{t.label}</li>)}
         </Box></>,
       confirmText:action,
     })) return;
-    const ok = await operations.run(targets.map(t=>({label:staff.name+'　'+t.label,mutation:t.build(verb==='approve'?'':reason)})));
+    const ok = await operations.run(targets.map(t=>({label:subject+'　'+t.label,mutation:t.build(verb==='approve'?'':reason)})));
     if (ok) {setSelected([]); setReason('');}
   }
   return <Stack spacing={1.5}>
     <Stack direction="row" alignItems="center" flexWrap="wrap">
       <Typography variant="subtitle1" fontWeight="bold">{nonwork?'非勤務の一括確認':'承認待ちの一括処理'}（{targets.length}件選択）</Typography>
       <AppButton variant="text" disabled={operations.disabled}
-        onClick={()=>setSelected(targets.length===options.length ? [] : options.slice(0,100).map(t=>t.id))}>
-        {targets.length===options.length ? '選択を解除' : nonwork ? '未確認日を選択' : '承認待ちを選択'}
+        onClick={()=>setSelected(targets.length ? [] : options.slice(0,100).map(t=>t.id))}>
+        {targets.length ? '選択を解除' : options.length>100 ? '先頭100件を選択' : nonwork ? '未確認日を選択' : '承認待ちを選択'}
       </AppButton>
     </Stack>
     <Box sx={{maxHeight:220,overflow:'auto',overflowWrap:'anywhere'}}>
@@ -93,10 +93,41 @@ export function BulkConfirmation({staff,reviews,today,operations}:{staff:WorkSta
   if (!noWork.length && !pending.length) return null;
   return <SectionCard>
     <Stack spacing={2}>
-      <Selection key={noWork.map(t=>t.id).join('/')} staff={staff} options={noWork} operations={operations} mode="nonwork"/>
-      <Selection key={pending.map(t=>t.id).join('/')} staff={staff} options={pending} operations={operations} mode="pending"/>
+      <Selection key={noWork.map(t=>t.id).join('/')} subject={staffLabel(staff)} options={noWork} operations={operations} mode="nonwork"/>
+      <Selection key={pending.map(t=>t.id).join('/')} subject={staffLabel(staff)} options={pending} operations={operations} mode="pending"/>
     </Stack>
   </SectionCard>;
+}
+
+function staffLabel(staff:WorkStaff) {
+  return staff.name+'（'+staff.id.slice(-8)+'）';
+}
+
+export function BulkRosterActions({roster,reviews,today,operations,start,end}:{
+  roster:WorkStaff[];reviews:InternalReview[];today:string;operations:WorkOperations;start:string;end:string;
+}) {
+  const [selected,setSelected] = useState<string[]>([]);
+  const available = roster.map(staff=>({staff,...choices(staff,reviews,today)}))
+    .filter(t=>t.noWork.length || t.pending.length);
+  if (!available.length) return null;
+  const chosen = available.filter(t=>selected.includes(t.staff.id));
+  const combine = (key:'noWork'|'pending') => chosen.flatMap(t=>t[key].map(option=>({
+    ...option,id:t.staff.id+'/'+option.id,label:staffLabel(t.staff)+'　'+option.label,
+  })));
+  const off = combine('noWork');
+  const waiting = combine('pending');
+  const scope = start+'〜'+dateShift(end,-1)+'　'+chosen.length+'人';
+  return <details>
+    <summary>複数職員の非勤務・内勤承認</summary>
+    <Stack spacing={1.5}>
+      <Typography variant="body2">表示中の職員を選び、対象日や内勤を確認してください。補完や休暇の申請は職員ごとに詳細で確認できます。</Typography>
+      <CheckboxGroupField label="対象職員" options={available} value={selected} onChange={setSelected}
+        getOptionValue={t=>t.staff.id} getOptionLabel={t=>staffLabel(t.staff)} disabled={operations.disabled}/>
+      {chosen.length>0 && <Typography variant="subtitle2">{scope}</Typography>}
+      <Selection key={'off/'+off.map(t=>t.id).join('/')} options={off} subject={scope} operations={operations} mode="nonwork"/>
+      <Selection key={'review/'+waiting.map(t=>t.id).join('/')} options={waiting} subject={scope} operations={operations} mode="pending"/>
+    </Stack>
+  </details>;
 }
 
 function Overview({period}:{period:Pick<WorkPeriod,'overtimeSeconds'|'over60Seconds'|'nightSeconds'|'holidaySeconds'|'paidLeaveSeconds'>}) {
@@ -119,7 +150,7 @@ export function PeriodOverview({staff,period,start,end,operations,enabled,canCon
   const ready = period.status==='ready';
   const checkDate = period.checkDate;
   async function seal() {
-    if (!await confirm({title:action, message:staff.name+'　'+start+'〜'+dateShift(end,-1)+'　実働 '+duration(period.workedSeconds),
+    if (!await confirm({title:action, message:staffLabel(staff)+'　'+start+'〜'+dateShift(end,-1)+'　実働 '+duration(period.workedSeconds),
       confirmText:'締めを確定'})) return;
     await operations.run([{label:staff.name+'　'+action, mutation:{operation:'close',staff:staff.id,request:crypto.randomUUID(),
       pin:period.pin,prior:last?.id ?? '',start,end,reason}}]);

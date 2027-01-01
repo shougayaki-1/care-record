@@ -113,7 +113,7 @@ function LeaveSettings({settings,save,busy}:{settings:WorkSettings;save:Save;bus
     {!settings.staff.length ? <Alert severity="info">職員名簿に対象の職員を登録してください。</Alert> : <Stack spacing={2}>
       <Typography variant="body2">付与根拠と残数を確認し、新しく使用できる分のみ登録してください。休暇は本人の勤務画面から申請できます。</Typography>
       <Stack direction={row} spacing={2}>
-        <SelectField required label="付与する職員" options={settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(0,8)+'）'}))}
+        <SelectField required label="付与する職員" options={settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(-8)+'）'}))}
           value={staff} onChange={setStaff}/>
         <SelectField required label="休暇の種類" options={[{value:'statutory',label:'年次有給休暇'},{value:'custom',label:'事業所独自の休暇'}]}
           value={type} onChange={setType}/>

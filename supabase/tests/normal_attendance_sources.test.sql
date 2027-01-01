@@ -196,6 +196,28 @@ select is(pg_temp.event('2026-10-27',jsonb_build_object('verb','approve',
  'eventId',pg_temp.day('2026-10-27')#>>'{pending,0}'))->>'state','confirmed','no second manager is required');
 select is(pg_temp.day('2026-10-27',21,true)->>'workedSeconds','3601','exact approved seconds visible to employee');
 select is(jsonb_array_length(pg_temp.day('2026-10-27')->'history'),4,'four decisions remain in history');
+-- Two selected employee submissions can be processed without reusing a
+-- stale proof, and a concurrent change still rejects the next decision.
+select is(pg_temp.add_time('2026-10-26',28800,32400,21,true)->>'state','pending','first request on shared day');
+select is(pg_temp.add_time('2026-10-26',36000,39600,21,true)->>'state','pending','second request on shared day');
+select set_config('work.batch',pg_temp.day('2026-10-26')::text,true);
+select set_config('work.step',public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',
+  pg_temp.w(71),current_setting('work.batch')::jsonb->>'pin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,0}'))::text,true);
+select is(current_setting('work.step')::jsonb->>'nextPin',pg_temp.day('2026-10-26')->>'pin','decision returns updated day pin');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',pg_temp.w(72),
+  current_setting('work.batch')::jsonb->>'pin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,1}'))->>'status',
+  'stale','an obsolete day pin cannot approve a second request');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',pg_temp.w(72),
+  current_setting('work.step')::jsonb->>'nextPin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,1}'))->>'status',
+  'applied','second immutable pending request uses the exact new precondition');
+select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),'2026-10-26',pg_temp.w(72),
+  current_setting('work.batch')::jsonb->>'pin',false,
+  jsonb_build_object('verb','approve','eventId',current_setting('work.batch')::jsonb#>>'{pending,1}'))->>'status',
+  'already','same decision and request recover without changing the target');
+select is(pg_temp.day('2026-10-26')->>'workedSeconds','7200','both approvals visible exactly once');
 select set_config('work.office',public.set_attendance_office(pg_temp.w(11),0,true,false,false)::text,true);
 select is(pg_temp.add_time('2026-10-28',36000,39600,21,true)->>'state','confirmed','no-review setting applies to manual work');
 select is(pg_temp.day('2026-10-28',21,true)->>'workedSeconds','3600','no-review work becomes visible directly');
@@ -287,6 +309,24 @@ select is(pg_temp.add_time('2026-12-16',36000,39600,24)->>'status','applied','an
 reset role;
 select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(24),'2026-11-16','2026-12-16')->>'status','ready',
   'later employment does not reopen earlier payroll');
+
+-- The first partial week does not depend on all older premium-month
+-- activity. Confirmation of an office's own payroll employer is independent.
+set local role authenticated;
+select is(public.read_attendance_work(pg_temp.w(11),'2026-11-16','2026-12-16',false,pg_temp.w(24)::text)
+ #>>'{staff,0,period,history,0,version}','1','period numbering does not leak another employee seal');
+select is(pg_temp.add_time('2026-11-12',36000,39600,24)->>'status','applied','older unrelated source was received');
+select set_config('work.office',public.set_attendance_office(pg_temp.w(11),current_setting('work.office')::bigint,true,false,true)::text,true);
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(24),'2026-11-16','2026-12-16')->>'status','ready',
+ 'office employer confirmation does not require a second seal');
+set local role authenticated;
+select is(pg_temp.add_time('2026-10-21',36000,39600,24)->>'status','applied','Wednesday requires only current week context');
+select is(pg_temp.seal('2026-10-21','2026-10-22',24)->>'status','applied','current week confirmed to extent needed');
+select is(pg_temp.add_time('2026-10-14',39600,40500,24)->>'status','applied','unrelated correction in previous week');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(24),'2026-10-21','2026-10-22')->>'status','ready',
+ 'a different week with no premium dependency cannot reopen this period');
 
 -- Shifted week, extra weekly hours, 60-hour threshold and holiday overlap.
 set local role authenticated;
