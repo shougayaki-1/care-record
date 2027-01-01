@@ -967,6 +967,7 @@ declare
   until_day date;
   worker_scope jsonb;
   binding bigint;
+  signed_version bigint;
   signed_assignment boolean;
   prior_mode text;
 begin
@@ -986,9 +987,12 @@ begin
     private.attendance_v2_month_close_hash(to_jsonb(array_fill('local'::text,array[b-a])));
   if signed_assignment then
     -- These locks serialize the decision with identity edits and quarantine.
-    perform 1 from private.attendance_v2_identity_employers where employer_id=d.employer_id for share;
+    perform 1 from private.attendance_v2_identity_employers
+      where employer_id=d.employer_id and approved_at<=d.created_at for share;
     if not found then return null;end if;
-    perform 1 from private.attendance_v2_identity_staff where (employer_id,staff_id)=(d.employer_id,d.worker_id) for share;
+    perform 1 from private.attendance_v2_identity_staff x join private.attendance_v2_identity_people p using(person_id)
+      where (x.employer_id,x.staff_id)=(d.employer_id,d.worker_id)
+        and x.approved_at<=d.created_at and p.approved_at<=d.created_at for share of x;
     if not found then return null;end if;
   end if;
   as_of:=clock_timestamp();
@@ -1007,11 +1011,6 @@ begin
     worker_scope:=private.attendance_staff_scope(d.organization_id,d.staff_id,b-1);
     if (worker_scope->>'employerId',worker_scope->>'workerId')
        is distinct from (d.employer_id::text,d.worker_id::text)
-      or d.snapshot->>'scopePin' is distinct from (
-        select private.attendance_v2_month_close_hash(jsonb_agg(sc->>'assignmentVersion' order by i))
-        from generate_series(0,b-a-1) i
-        cross join lateral private.attendance_staff_scope(d.organization_id,d.staff_id,a+i) sc
-        where (sc->>'employerId',sc->>'workerId')=(d.employer_id::text,d.worker_id::text))
       then return null;end if;
     select * into strict assignment from private.attendance_v2_identity_live_revisions(d.employer_id,d.worker_id,as_of) x
       where x.kind='assignment' and x.version=(worker_scope->>'assignmentVersion')::bigint
@@ -1019,13 +1018,53 @@ begin
     select * into strict job from private.attendance_v2_identity_live_revisions(d.employer_id,d.worker_id,as_of) x
       where x.kind='employment' and x.entity_id=assignment.employment_contract_id
        and daterange(x.effective_from,x.effective_until,'[)') @> (b-1);
-    if exists(select from private.attendance_v2_identity_incident_state(d.employer_id,d.worker_id,a,today+1,as_of)
+    if (employment_end is not null and employment_end is distinct from job.effective_until)
+      or exists(select from private.attendance_v2_identity_incident_state(d.employer_id,d.worker_id,a,today+1,as_of)
         where blocked) then return null;end if;
+    -- A formal retirement replaces the assignment to close its upper
+    -- boundary. Only a statement already released before that change may
+    -- refer to its immediate, otherwise identical, approved predecessor.
+    -- Keep comparing every paid day with the original signed versions.
+    signed_version:=assignment.version;
+    if assignment.approved_at>d.created_at and job.effective_until<=today
+      and assignment.effective_until=job.effective_until then
+      select old.version into strict signed_version from private.attendance_v2_identity_revisions old
+        where old.version=assignment.replaces_version and old.state='approved'
+          and old.approved_at<=d.created_at and coalesce(old.effective_until,'infinity')>job.effective_until
+          and (old.kind,old.entity_id,old.employer_id,old.staff_id,old.organization_id,old.legacy_staff_id,
+               old.employment_contract_id,old.effective_from)
+            =('assignment',assignment.entity_id,d.employer_id,d.worker_id,d.organization_id,d.staff_id,
+               job.entity_id,assignment.effective_from)
+          and exists(select from private.attendance_v2_statement_events r
+            where (r.statement_id,r.candidate_id,r.stage)=(d.statement_id,d.candidate_id,'release')
+              and r.recorded_at<=assignment.approved_at);
+    end if;
+    if d.snapshot->>'scopePin' is distinct from (
+      select private.attendance_v2_month_close_hash(jsonb_agg(
+        case when sc->>'assignmentVersion'=assignment.version::text then signed_version::text
+          else sc->>'assignmentVersion' end order by i))
+      from generate_series(0,b-a-1) i
+      cross join lateral private.attendance_staff_scope(d.organization_id,d.staff_id,a+i) sc
+      where (sc->>'employerId',sc->>'workerId')=(d.employer_id::text,d.worker_id::text))
+      then return null;end if;
     if exists(select from private.attendance_v2_identity_revisions x
       where x.kind='account' and x.employer_id=d.employer_id
-       and (x.staff_id=d.worker_id or x.actor_id=d.recipient_id) and x.approved_at<=as_of)
-      and private.resolve_attendance_v2_identity_person_at(d.employer_id,d.worker_id,d.recipient_id,as_of) is null
-      then return null;end if;
+       and (x.staff_id=d.worker_id or x.actor_id=d.recipient_id) and x.approved_at<=as_of) then
+      if job.effective_until<=today then
+        -- A departing worker loses their current business identity. The
+        -- staff and employer must cover the paid interval, while the
+        -- re-attested account must still be unique and current today.
+        if not exists(select from private.attendance_v2_identity_actor_account(d.employer_id,d.recipient_id,as_of,today) x
+          where x.staff_id=d.worker_id and x.effective_from<job.effective_until)
+          or exists(select from private.attendance_v2_identity_live_revisions(d.employer_id,d.worker_id,as_of) x
+            where x.kind='account' and x.actor_id<>d.recipient_id
+              and daterange(x.effective_from,x.effective_until,'[)') && daterange(a,today+1,'[)'))
+          or 2<>(select count(*) from private.attendance_v2_identity_live_revisions(d.employer_id,d.worker_id,as_of) x
+            where x.kind in ('staff','employer') and x.effective_from<=a and coalesce(x.effective_until,'infinity')>=b)
+          then return null;end if;
+      elsif private.resolve_attendance_v2_identity_person_at(d.employer_id,d.worker_id,d.recipient_id,as_of) is null
+        then return null;end if;
+    end if;
     if job.effective_until<=today then
       if (local_job.ends_before is not null and local_job.ends_before<>job.effective_until)
         or assignment.effective_until<job.effective_until
@@ -1050,9 +1089,6 @@ begin
         join private.attendance_v2_identity_revisions original on original.version=g.ended_employment_version
         where (g.organization_id,g.employer_id,g.staff_id)=(d.organization_id,d.employer_id,d.worker_id)
           and original.entity_id=job.entity_id and g.granted_at<=as_of) then
-        select c.mode into prior_mode from private.attendance_v2_office_controls c
-          where c.organization_id=d.organization_id for share;
-        if prior_mode='emergency-stop' then return null;end if;
         select g.* into strict permission from private.attendance_v2_identity_former_grants g
         where (g.organization_id,g.employer_id,g.staff_id,g.ended_employment_version,g.actor_id)
           =(d.organization_id,d.employer_id,d.worker_id,job.version,d.recipient_id)
@@ -1063,10 +1099,23 @@ begin
              g.actor_authority_version,as_of,today);
         until_day:=case when permission.extension_approved_at<=as_of then permission.extension_until
           else employment_end+permission.viewer_days end;
+      elsif exists(select from private.attendance_v2_identity_revisions x
+        where x.kind='account' and x.employer_id=d.employer_id and x.approved_at<=as_of
+          and (x.staff_id=d.worker_id or x.actor_id=d.recipient_id)
+          and (x.state='revoked' or (x.staff_id,x.actor_id)<>(d.worker_id,d.recipient_id))
+          and daterange(x.effective_from,x.effective_until,'[)') && daterange(a,today+1,'[)')) then
+        -- A new account confirmation cannot silently reset a disputed
+        -- account history to the ordinary former viewer window.
+        return null;
       end if;
     end if;
   end if;
   if employment_end is not null then
+    -- Emergency suspension covers every former reader, even when the
+    -- ordinary 90-day period has no separate historical grant.
+    select c.mode into prior_mode from private.attendance_v2_office_controls c
+      where c.organization_id=d.organization_id for share;
+    if prior_mode='emergency-stop' then return null;end if;
     if b<=employment_end and today<coalesce(until_day,employment_end+90) then return 'former';end if;
     return null;
   end if;
