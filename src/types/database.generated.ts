@@ -3095,6 +3095,10 @@ export type Database = {
         }
         Returns: Json
       }
+      attendance_connector_choices: {
+        Args: { p_choice: string; p_org: string; p_permit: string }
+        Returns: Json
+      }
       attendance_v2_connector_choices: {
         Args: { p_choice: string; p_org: string; p_permit: string }
         Returns: Json
@@ -3877,6 +3881,7 @@ export type Database = {
         Args: { p_attempt: string; p_organization: string; p_report: string }
         Returns: string
       }
+      has_attendance_total_access: { Args: { p_org: string }; Returns: boolean }
       has_attendance_v2_total_access: {
         Args: { p_org: string }
         Returns: boolean
@@ -4461,6 +4466,10 @@ export type Database = {
         Args: { p_org: string; p_staff?: string }
         Returns: Json
       }
+      read_attendance_group_total: {
+        Args: { p_operation: string; p_org: string; p_release: string }
+        Returns: Json
+      }
       read_attendance_internal: {
         Args: {
           p_author_only?: boolean
@@ -4469,6 +4478,10 @@ export type Database = {
           p_staff?: string
           p_start: string
         }
+        Returns: Json
+      }
+      read_attendance_own_closes: {
+        Args: { p_before?: string; p_org: string }
         Returns: Json
       }
       read_attendance_recalculation: {
@@ -5577,6 +5590,14 @@ export type Database = {
           p_sync_status: string
         }
         Returns: number
+      }
+      soft_delete_staff_authorized: {
+        Args: {
+          p_organization_id: string
+          p_reason: string
+          p_staff_id: string
+        }
+        Returns: undefined
       }
       start_attendance_v2_office_source_offer: {
         Args: { p_offer_id: string; p_organization_id: string }

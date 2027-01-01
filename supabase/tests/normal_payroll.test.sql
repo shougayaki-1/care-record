@@ -226,6 +226,89 @@ select is(pg_temp.act('release'),'recorded','explicit recipient release');
 select is(public.read_payroll_statements(pg_temp.org(),'2026-01-01',false)#>>'{0,detail,gross}','16800','own published read');
 
 
+-- A publication does not create external permission. Check the live
+-- connector against that exact Web statement, without any formal-mode row.
+savepoint check_disclosure;
+reset role;
+select pg_temp.org() as office,pg_temp.who(1) as payee,gen_random_uuid() as client,gen_random_uuid() as sid,
+ gen_random_uuid() as consent_permit,current_setting('test.v1') as document \gset
+update public.profiles set last_organization_id=:'office' where id=:'payee';
+insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method)
+ values(:'client','dynamic','http://localhost/callback','authorization_code','public','none');
+insert into auth.oauth_consents(id,user_id,client_id,scopes) values(gen_random_uuid(),:'payee',:'client','openid');
+insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verified_at)
+ select user_id,client_id,granted_at,clock_timestamp() from auth.oauth_consents where client_id=:'client';
+insert into auth.sessions(id,user_id,oauth_client_id,created_at) values(:'sid',:'payee',:'client',clock_timestamp());
+select jsonb_build_object('sub',:'payee','role','mcp_import','exp',4102444800,
+  'client_id',:'client','session_id',:'sid') as oauth_context \gset
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is null) as no_grant \gset
+reset role;
+select pg_temp.actor(1);
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(1),0,
+  coalesce((select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(1)),0),
+  '2025-12-16',null,null,false,false,false,false) as employment_revision \gset
+insert into private.attendance_v2_mcp_permits
+ (permit_id,organization_id,actor_id,membership_id,membership_role,client_id,session_id,consent_at,purpose,
+  resource_id,office_version,release_event_id,grant_version,actor_consent_id,authority_id,approved_by,expires_at)
+select :'consent_permit',:'office',:'payee',m.id,m.role::text,:'client',:'sid',c.granted_at,'own-payroll',
+ :'document',current_setting('test.office')::bigint,r.event_id,:'employment_revision',gen_random_uuid(),gen_random_uuid(),
+ pg_temp.who(2),clock_timestamp()+interval '10 minutes'
+ from public.organization_members m join auth.oauth_consents c using(user_id)
+ join private.attendance_v2_statement_events r on r.stage='release' and r.statement_id=:'document'
+ where m.organization_id=:'office' and c.client_id=:'client';
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is null) as no_acceptance \gset
+set local role authenticated;
+select pg_temp.actor(1);
+select (public.attendance_connector_choices(:'office',:'consent_permit','confirm')='{"state":"confirmed"}'::jsonb)
+  as accepted \gset
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is not distinct from '{"grossYen":16800}'::jsonb)
+ as gross_only \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',gen_random_uuid()) is null) as different_statement \gset
+set local role authenticated;
+select pg_temp.actor(1);
+savepoint release_after_departure;
+reset role;
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(1),:'employment_revision',
+  coalesce((select max(version) from private.attendance_account_bindings where staff_id=pg_temp.staff(1)),0),
+  '2025-12-16',pg_temp.today(),null,false,false,false,false);
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is null) as left_office \gset
+rollback to release_after_departure;
+savepoint disable_connector;
+select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,false,true,true);
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is null) as disabled_read \gset
+set local role authenticated;
+select pg_temp.actor(1);
+select (public.attendance_connector_choices(:'office',null,'list') @> jsonb_build_array(jsonb_build_object(
+ 'id',:'consent_permit','confirmed',true,'stopOnly',true))) as stop_visible \gset
+select (public.attendance_connector_choices(:'office',:'consent_permit','stop')='{"state":"stopped"}'::jsonb)
+ as stopped \gset
+select (public.attendance_connector_choices(:'office',null,'list')='[]'::jsonb) as stop_removed \gset
+rollback to disable_connector;
+select public.set_attendance_office(pg_temp.org(),current_setting('test.office')::bigint,true,true,true);
+set local role mcp_import;
+select set_config('request.jwt.claims',:'oauth_context',true) as claims \gset
+select (public.read_mcp_attendance_review(:'office','own-payroll',:'document') is null) as prior_generation \gset
+rollback to check_disclosure;
+select ok(:'no_grant'::boolean,'Web publication alone grants no MCP rights');
+select ok(:'no_acceptance'::boolean,'MCP still requires personal consent');
+select ok(:'accepted'::boolean,'current recipient consents to one statement');
+select ok(:'gross_only'::boolean,'the real connector releases only the published gross');
+select ok(:'left_office'::boolean,'ordinary consent cannot outlive the active employment');
+select ok(:'different_statement'::boolean,'current permit is not a list or a blanket grant');
+select ok(:'disabled_read'::boolean and :'stop_visible'::boolean,'stopped office blocks release and preserves withdrawal');
+select ok(:'stopped'::boolean and :'stop_removed'::boolean,'stopping a confirmed release is effective during suspension');
+select ok(:'prior_generation'::boolean,'office policy generation invalidates old consent');
+
 select set_config('test.issue1',pg_temp.detail()#>>'{history,0,issueId}',true);
 select is(pg_temp.change_rate('1800'),'recorded','append rate correction');
 select is(pg_temp.detail()->>'state','candidate','previous review not reused');
@@ -732,5 +815,14 @@ select is((select count(*)::int from private.attendance_v2_statement_events wher
 select ok((select bool_and(s.revision=1 and s.prior_id is null or s.revision>1 and s.prior_id is not null)
   from private.attendance_v2_statements s where s.staff_id=pg_temp.staff(1)),'immutable lineage');
 select is((select count(*)::int from public.audit_events where organization_id=pg_temp.org() and action_type='payroll.finalize'),8,'atomic finalization audit');
+select throws_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(1)$$,
+  'P0285','staff_history_requires_archive','a roster deletion cannot strand a closed period and its statements');
+select lives_ok($$update public.staffs set archived_at=clock_timestamp() where id=pg_temp.staff(4)$$,
+ 'a former worker with history can still be archived');
+select ok(not has_function_privilege('authenticated','private.preserve_staff_history()','EXECUTE'),
+ 'no direct access to the retention trigger');
+insert into public.staffs(id,organization_id,name) values('36e00000-0000-4000-8000-000000000099',pg_temp.org(),'登録取り消し');
+select lives_ok($$update public.staffs set deleted_at=clock_timestamp() where id='36e00000-0000-4000-8000-000000000099'$$,
+ 'a roster entry without history can still be removed');
 select * from finish();
 rollback;

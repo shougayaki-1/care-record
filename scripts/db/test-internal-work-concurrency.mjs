@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { exerciseStaffHistory } from './attendance-staff-scenario.mjs';
 
 const container = process.argv[2];
 if (!/^supabase_db_care-record-owner-add-test-[a-z0-9]+$/.test(container ?? '')) {
@@ -137,3 +138,5 @@ try {
   await pending?.catch(() => {});
   waiter.close();
 }
+
+await exerciseStaffHistory({ query, session, org, client });

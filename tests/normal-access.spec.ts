@@ -11,6 +11,14 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
   try {
     const admin = await ownerContext.newPage();
     await setupNewOrg(admin, owner);
+    const unused = generateUser().name;
+    await registerStaff(admin, unused);
+    await admin.getByRole('button', { name: unused + 'を名簿から削除' }).click();
+    await admin.getByRole('button', { name: '削除する', exact: true }).click();
+    await expect(admin.getByText('削除しました', { exact: true })).toBeVisible();
+    await admin.reload();
+    await expect(admin.getByText('現場スタッフ名簿')).toBeVisible();
+    await expect(admin.getByText(unused, { exact: true })).toHaveCount(0);
     await registerStaff(admin, employee.name);
     await clickMenu(admin, 'アカウント・権限管理');
     await expect(admin.getByRole('main').getByText(owner.email, { exact: true }).filter({ visible: true })).toBeVisible();
@@ -106,6 +114,12 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await admin.getByRole('combobox', { name: /^在籍期間/ }).click();
     await admin.getByRole('option', { name: /^2099-02-01/ }).click();
     await expect(admin.getByRole('combobox', { name: /^所属/ })).toHaveText('東地区');
+    await admin.getByRole('link', { name: 'スタッフ名簿へ' }).click();
+    await admin.getByRole('button', { name: employee.name + 'をアーカイブ（退職）' }).click();
+    await admin.getByRole('link', { name: '退職日と本人の連携を確認' }).click();
+    await expect(admin.getByRole('combobox', { name: /^職員/ })).toHaveText(employee.name);
+    await expect(admin.getByLabel('退職日（最終在籍日）')).toHaveValue('2098-12-31');
+    await expect(admin.getByText(/本人のアカウント　/)).toBeVisible();
   } finally {
     await ownerContext.close();
   }

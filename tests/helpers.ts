@@ -69,7 +69,10 @@ export const clickMenu = async (page: Page, name: string) => {
   }
   const href = await link.getAttribute('href');
   await link.click();
-  if (href?.startsWith('/')) {
+  if (href === '/app/attendance-v2') {
+    await expect(page).toHaveURL(url => ['/app/attendance-v2', '/app/attendance-v2/work', '/app/attendance-v2/payroll',
+      '/app/attendance-v2/me'].includes(url.pathname), { timeout: 30_000 });
+  } else if (href?.startsWith('/')) {
     await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === href, { timeout: 30_000 });
   }
 };

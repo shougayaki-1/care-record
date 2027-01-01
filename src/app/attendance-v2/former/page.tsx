@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { getFormerPayrollStatements } from '@/app/actions/normalPayroll';
 import { PublishedStatements } from '@/features/attendance/payroll/PublishedStatements';
-import { InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
+import { AppButton, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { readFormerDesks, submitFormerContact } from './desk';
 import { FormerRequest } from './FormerRequest';
@@ -14,7 +14,7 @@ export default async function Page() {
     readFormerDesks().catch(() => null), getFormerPayrollStatements(),
   ]);
   const statements = published.ok ? published.data : [];
-  if (!current && statements.length === 0) notFound();
+  if (!current && !published.ok) notFound();
   return <PageLayout>
     <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
@@ -22,6 +22,9 @@ export default async function Page() {
         ? '閲覧期間の終了後も、開示や訂正方法の案内を依頼できます。'
         : '開示や訂正方法については、勤務していた事業所へお問い合わせください。'}</Typography>
       {!published.ok && <Alert severity="warning">公開明細の確認ができませんでした。時間をおいてもう一度お試しください。</Alert>}
+      {!current && published.ok && statements.length === 0 && <Alert severity="info">
+        現在このアカウントで確認できる明細はありません。公開時期や閲覧期限は勤務していた事業所にご確認ください。
+      </Alert>}
       {statements.length > 0 && <PublishedStatements statements={statements} />}
       {current?.desks.map(({ desk, office, lastDay, statements, correctionOpen, readOnly }) => {
         const pin = current.pin;
@@ -47,6 +50,7 @@ export default async function Page() {
           </>}
         </Stack></SectionCard>;
       })}
+      <AppButton href="/app" variant="text">アプリに戻る</AppButton>
     </Stack></PageBody>
   </PageLayout>;
 }

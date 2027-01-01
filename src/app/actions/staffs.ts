@@ -134,16 +134,14 @@ export async function softDeleteStaff(organizationId: string, staffId: string, r
     await assertStaffOrg(supabase, staffId, organizationId);
     const normalizedReason = reason.trim();
     if (normalizedReason.length < 2 || normalizedReason.length > 500) throw new ExpectedActionError('VALIDATION_ERROR', '削除理由を2〜500文字で入力してください');
-    const { data: org } = await supabase.from('organizations').select('retention_years').eq('id', organizationId).single();
-    const now = new Date();
-    const retentionUntil = new Date(now);
-    retentionUntil.setUTCFullYear(retentionUntil.getUTCFullYear() + (org?.retention_years || 5));
-    const { error } = await supabase.from('staffs').update({
-      deleted_at: now.toISOString(),
-      deleted_by: userId,
-      deletion_reason: normalizedReason,
-      retention_until: retentionUntil.toISOString(),
-    }).eq('id', staffId).eq('organization_id', organizationId).is('deleted_at', null);
+    const { error } = await supabase.rpc('soft_delete_staff_authorized', {
+      p_organization_id: organizationId,
+      p_staff_id: staffId,
+      p_reason: normalizedReason,
+    });
+    if (error?.code === 'P0285') {
+      throw new ExpectedActionError('VALIDATION_ERROR', '過去の記録を確認できるよう、この職員は名簿から削除できません。退職日と本人の連携を確認し、アーカイブしてください。');
+    }
     if (error) throw sanitizeDbError(error, 'action.staffs');
     await recordAuditEvent({ organizationId, actorId: userId, action: 'staff.soft_delete', resourceType: 'staff', resourceId: staffId, details: { reason: normalizedReason } });
     return { success: true };
