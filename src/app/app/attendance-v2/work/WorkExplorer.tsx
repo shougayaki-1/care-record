@@ -23,7 +23,7 @@ import { attendanceNavigation, destinations } from '@/features/attendance/naviga
 import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
 import { validMonth } from '@/features/attendance/payroll/presentation';
 import { workQuery, type InternalReview, type WorkDay, type WorkPage, type WorkQuery, type WorkStaff } from '@/features/attendance/work/contract';
-import { dateShift, dayLabel, duration, jstInput, monthOf, monthRange, shortDate, timestamp, todayJst } from '@/features/attendance/work/format';
+import { dateShift, dayLabel, duration, hasPendingApproval, jstInput, monthOf, monthRange, shortDate, timestamp, todayJst } from '@/features/attendance/work/format';
 import { InternalReviewForm } from '@/features/attendance/work/InternalReviewForm';
 import { WorkNotice, useWorkOperations, type WorkOperations } from '@/features/attendance/work/WorkOperations';
 import { BulkConfirmation, BulkRosterActions, PeriodOverview } from './PeriodOverview';
@@ -115,17 +115,23 @@ function getSourcePosition(key:string) {
 
 type WorkStatus = '' | 'attention' | 'pending' | 'ready';
 
+// attendance_day_input gives these holds priority over pending. The roster
+// omits sources, so keep these days discoverable without counting approvals.
+const sourceCheckReasons = new Set(['correction_changed','source_conflict','claim_conflict','interrupted_break']);
+
 function rosterRow(staff:WorkStaff,reviews:InternalReview[]) {
   const active = staff.days.filter(d=>d.status!=='excluded');
   const confirmed = active.filter(d=>d.status==='ready' && d.workedSeconds!==null);
   const seconds = confirmed.reduce((sum,d)=>sum+(d.workedSeconds ?? 0),0);
   const held = active.filter(d=>d.status==='held').length;
-  const awaiting = active.filter(d=>d.reason==='pending' || d.pending.length).length;
+  const awaiting = active.filter(hasPendingApproval).length;
+  const checkSources = active.some(d=>d.status==='held' && !d.sources.length && !d.pending.length &&
+    sourceCheckReasons.has(d.reason ?? ''));
   const internal = reviews.filter(r=>r.staffId===staff.id && r.status==='pending').length;
   const pending = awaiting>0 || internal>0;
   const ready = !pending && active.length>0 && confirmed.length===active.length;
   return {
-    staff, held, awaiting, internal, pending, ready,
+    staff, held, awaiting, checkSources, internal, pending, ready,
     total: !staff.manage ? '内勤承認のみ' : !active.length ? '対象外' : !confirmed.length ? '確認済みなし'
       : duration(seconds)+(ready?'':'（一部）'),
   };
@@ -134,7 +140,8 @@ type RosterRow = ReturnType<typeof rosterRow>;
 
 function rosterRows(data:WorkPage & {reviews:InternalReview[]},status:WorkStatus) {
   return data.staff.map(s=>rosterRow(s,data.reviews))
-    .filter(r=>status==='attention' ? r.held || r.pending : !status || r[status]);
+    .filter(r=>status==='attention' ? r.held || r.pending :
+      status==='pending' ? r.pending || r.checkSources : !status || r.ready);
 }
 
 // A wide roster is only retained after opening someone from the authorized
@@ -142,14 +149,15 @@ function rosterRows(data:WorkPage & {reviews:InternalReview[]},status:WorkStatus
 function RosterPane({rows,selected,onOpen}:{rows:RosterRow[];selected:string;onOpen:(id:string,day:string)=>void}) {
   return <Stack component="nav" aria-label="表示中の職員" divider={<Divider/>} sx={{display:'none',minWidth:0,pr:2,borderRight:1,borderColor:'divider',
     '@container (min-width: 88rem)':{display:'flex'}}}>
-    {rows.map(({staff,total,held,internal})=><AppButton variant="text" key={staff.id}
+    {rows.map(({staff,total,held,awaiting,checkSources,internal})=><AppButton variant="text" key={staff.id}
       data-work-staff={staff.id} aria-current={selected===staff.id ? 'true':undefined}
       sx={{flexDirection:'column',alignItems:'flex-start',textAlign:'left',py:1,
         '&[aria-current]':{bgcolor:'action.selected',borderLeft:3,borderRadius:0,borderColor:'primary.main'}}}
       onClick={()=>{if (selected!==staff.id) onOpen(staff.id,'');}}>
       <span>{staff.name}　{staff.id.slice(-8)}</span>
       <Typography component="span" variant="body2" color="text.primary">
-        {total}{held>0 && '　要確認 '+held+'日'}{internal>0 && '　内勤承認待ち '+internal+'件'}
+        {total}{held>0 && '　要確認 '+held+'日'}{awaiting>0 && '　承認待ち '+awaiting+'日'}
+        {checkSources && '　原本確認'}{internal>0 && '　内勤承認待ち '+internal+'件'}
       </Typography>
     </AppButton>)}
   </Stack>;
@@ -171,9 +179,10 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
       {s.mine?'本人　':''}{s.group}　識別番号 {s.id.slice(-8)}
     </Typography>
   </Stack>;
-  const state = ({ready,held,awaiting,internal}:RosterRow) => <Stack>
+  const state = ({ready,held,awaiting,checkSources,internal}:RosterRow) => <Stack>
     {ready ? '確認済み' : held ? '要確認 '+held+'日' : !internal && '—'}
     {awaiting>0 && <Typography variant="body2">うち承認待ち {awaiting}日</Typography>}
+    {checkSources && <Typography variant="body2">原本の承認状況は日別で確認</Typography>}
     {internal>0 && <Typography variant="body2">内勤原本の承認待ち {internal}件</Typography>}
   </Stack>;
   const cell = ({staff:s}:RosterRow) => {
@@ -195,7 +204,7 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
   return <SectionCard sx={{pt:1}}>
     <Stack spacing={1.5}>
       <Box component="form" onSubmit={e=>{e.preventDefault();onFilter(name.trim());navigate({group,page:''});}}
-        sx={{display:'grid',gap:1,alignItems:'center',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 11rem),1fr))'}}>
+        sx={{display:'flex',flexWrap:'wrap',gap:1,alignItems:'center','& > *':{flex:'1 1 10rem'}}}>
         <AppTextField label="職員名" value={name} onChange={e=>setName(e.target.value)} slotProps={{htmlInput:{maxLength:100}}}/>
         {data.groups.length>0 && <SelectField label="担当グループ" value={group} onChange={setGroup}
           options={[{value:'',label:'すべて'},...data.groups.map(g=>({value:g.id,label:g.name}))]}/>}
@@ -206,7 +215,8 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
           }}>解除</AppButton>
         </Stack>
         <SelectField label="状態（このページ）" native value={status} onChange={workStatus=>navigate({workStatus})}
-          options={[{value:'',label:'すべて'},{value:'attention',label:'要確認'},{value:'pending',label:'承認待ち'},
+          sx={{flexBasis:'12rem'}}
+          options={[{value:'',label:'すべて'},{value:'attention',label:'要確認'},{value:'pending',label:'承認待ち・原本確認'},
             {value:'ready',label:'確認済み'}]}/>
         {dates.length>0 && <SelectField label="一覧の日付" options={dates.map(d=>({value:d,label:shortDate(d)}))}
           value={focus} onChange={day=>navigate({day})}/>}

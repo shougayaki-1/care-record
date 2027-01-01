@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '@/components/ui/ConfirmProvider';
 import { destinations } from '@/features/attendance/navigation';
-import type { InternalReview, WorkDay, WorkPeriod, WorkQuery, WorkStaff } from '@/features/attendance/work/contract';
+import { workPage, type InternalReview, type WorkDay, type WorkPeriod, type WorkQuery, type WorkStaff } from '@/features/attendance/work/contract';
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { WorkExplorer } from './WorkExplorer';
 
@@ -109,6 +109,44 @@ it('一覧で承認待ちを探し、選択職員の暦と日別原本を追加�
   expect(screen.getByDisplayValue(staff.name)).toBeTruthy();
   expect((screen.getByLabelText('状態（このページ）') as HTMLSelectElement).value).toBe('pending');
   expect(mock.read).toHaveBeenCalledTimes(3);
+});
+
+it('一覧で原本の承認状態を判別できない職員を残し、確かな承認待ちの日数だけを示す',async()=>{
+  show('?start='+date+'&end=2027-01-08&day='+date+'&workStatus=pending');
+  const hold = (reason:string,pending:string[]=[]) => ({workDate:date,pin,status:'held',reason,workedSeconds:3600,pending});
+  // read_attendance_work omits sources until a staff member is opened.
+  const checks = ['interrupted_break','source_conflict','claim_conflict','correction_changed'].map((reason,i)=>({
+    ...staff,id:id(i+1),name:'確認職員 '+i,days:[hold(reason)],
+  }));
+  const roster = workPage.parse({...result([]).data,count:6,staff:[
+    ...checks,{...other,id:id(7),days:[hold('interrupted_break',[id(9)])]},
+    {...staff,id:id(8),days:[hold('unconfirmed')]},
+  ]});
+  const visit = {...source,kind:'visit' as const,recordId:id(5),clientId:id(6)};
+  const day:WorkDay = {...days[6],reason:'interrupted_break',interruptedBreaks:[[34200,36000]],sources:[
+    {...source,state:'approved',breaks:1800},
+    {...visit,state:'approved',start:34200,recordId:id(10)},
+    {...visit,start:36000,end:39600},
+  ]};
+  mock.read.mockResolvedValueOnce(result(roster.staff,[]))
+    .mockResolvedValueOnce(result([{...staff,name:checks[0].name,days:[day]}],[]));
+  render(view());
+  await screen.findByRole('button',{name:other.name});
+  for (const person of checks) {
+    const row = button(person.name).closest('tr');
+    expect(row?.textContent).toContain('原本の承認状況は日別で確認');
+    expect(row?.textContent).not.toContain('うち承認待ち');
+  }
+  expect(button(other.name).closest('tr')?.textContent).toContain('うち承認待ち 1日');
+  expect(button(other.name).closest('tr')?.textContent).not.toContain('原本の承認状況は日別で確認');
+  expect(screen.queryByRole('button',{name:staff.name})).toBeNull();
+  expect(mock.read).toHaveBeenCalledOnce();
+  fireEvent.click(button(checks[0].name));
+  const detail = await screen.findByRole('region',{name:/01\/07.*内訳/});
+  expect(detail.textContent).toContain('内勤の休憩と別の勤務が重なっています');
+  expect(detail.textContent).toMatch(/提供記録\s+10:00〜11:00\s+承認待ち/);
+  expect(button('勤務日 '+date+' 要確認').textContent).toContain('承認待ち');
+  expect(mock.read).toHaveBeenCalledTimes(2);
 });
 
 it('期間省略の旧URLから職員を切り替えても、一覧の対象月と日付を保って最後の職員に戻る',async()=>{

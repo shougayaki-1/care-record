@@ -5,7 +5,7 @@ import { AppButton, DataTable, type DataTableColumn } from '@/components/ui';
 import { Box, Stack, Typography } from '@/components/ui/mui';
 import type { DayPickerProps } from '@/app/app/attendance-v2/work/WorkExplorer';
 import type { WorkDay } from './contract';
-import { clock, dateShift, dayLabel, duration, monthOf, monthRange, shortDate, weekLabels } from './format';
+import { clock, dateShift, dayLabel, duration, hasPendingApproval, monthOf, monthRange, shortDate, weekLabels } from './format';
 
 const compact = '@container (max-width: 38rem)';
 const labels = {
@@ -55,7 +55,7 @@ function marks(day: WorkDay | undefined): [Mark, string][] {
   }
   if (hasLeave(day)) result.push(['暇', '休暇']);
   if (day.nonwork) result.push(['非', '非勤務']);
-  if (day.reason === 'pending' || day.sources.some(s => s.state === 'pending') || day.pending.length) {
+  if (hasPendingApproval(day)) {
     result.push(['待', '承認待ち']);
   }
   if (dayLabel(day) === '要確認') result.push(['要', '要確認']);
