@@ -207,6 +207,7 @@ export default function ProfilePage() {
                         {currentOrg && (
                             <AppButton variant="outlined" href="/app/attendance-v2">勤怠・給与を開く</AppButton>
                         )}
+                        <AppButton variant="text" href="/attendance-v2/former">退職後の給与明細を確認</AppButton>
                         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
                             <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリとの接続</Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>このアカウントで許可したAIアプリを確認・解除できます。</Typography>

@@ -32,8 +32,8 @@ vi.mock('@/app/actions/accounts', () => ({ acceptInvitation: vi.fn(), getInvitat
 vi.mock('@/app/actions/user', () => ({ createOrganization: vi.fn(), updateOwnProfile: vi.fn() }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/components/ui', () => ({
-  AppButton: ({ children, onClick, disabled }: ButtonHTMLAttributes<HTMLButtonElement>) =>
-    <button onClick={onClick} disabled={disabled}>{children}</button>,
+  AppButton: ({ children, onClick, disabled, href }: ButtonHTMLAttributes<HTMLButtonElement> & { href?: string }) =>
+    href ? <a href={href}>{children}</a> : <button onClick={onClick} disabled={disabled}>{children}</button>,
 }));
 
 const router = { replace: mocks.replace, push: mocks.push };
@@ -86,6 +86,12 @@ describe('setup recovery is always accessible', () => {
     expect(screen.getByText('ようこそ！')).toBeTruthy();
     expect(screen.getByText('現在ログイン中: user@example.com')).toBeTruthy();
     expectRecoveryForm();
+  });
+
+  it('所属のない本人も事業所の新規作成や参加をせずに退職後の窓口へ進める', async () => {
+    render(<SetupPage />);
+    await loadUser('利用者');
+    expect(screen.getByRole('link', { name: '退職後の給与明細を確認' }).getAttribute('href')).toBe('/attendance-v2/former');
   });
 
   it.each(['choice', 'create', 'join'])('%s ステップにログアウトを表示する', async step => {

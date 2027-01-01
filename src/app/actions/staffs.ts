@@ -144,6 +144,9 @@ export async function softDeleteStaff(organizationId: string, staffId: string, r
       deletion_reason: normalizedReason,
       retention_until: retentionUntil.toISOString(),
     }).eq('id', staffId).eq('organization_id', organizationId).is('deleted_at', null);
+    if (error?.code === 'P0285') {
+      throw new ExpectedActionError('VALIDATION_ERROR', '過去の記録を確認できるよう、この職員は名簿から削除できません。退職日と本人の連携を確認し、アーカイブしてください。');
+    }
     if (error) throw sanitizeDbError(error, 'action.staffs');
     await recordAuditEvent({ organizationId, actorId: userId, action: 'staff.soft_delete', resourceType: 'staff', resourceId: staffId, details: { reason: normalizedReason } });
     return { success: true };

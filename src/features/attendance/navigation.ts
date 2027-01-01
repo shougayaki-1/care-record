@@ -53,5 +53,17 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'>)
     const value = params.get(key);
     if (value && /^[a-z0-9_-]{1,40}$/i.test(value)) saved.set(key, value);
   }
+  if (path === destinations.payroll) {
+    const filters = {
+      payrollMonth: /^\d{4}-(?:0[1-9]|1[0-2])$/,
+      payrollPeriod: /^(?:missing|\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2})$/,
+      payrollStaff: /^(?:all|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i,
+      payrollPage: /^[1-9]\d{0,5}$/,
+    };
+    for (const [key, pattern] of Object.entries(filters)) {
+      const value = params.get(key);
+      if (value && pattern.test(value)) saved.set(key, value);
+    }
+  }
   return saved.size ? path + '?' + saved : path;
 }

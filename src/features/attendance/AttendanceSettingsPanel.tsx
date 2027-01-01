@@ -157,9 +157,9 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
   </Stack>;
 }
 
-function StaffPanel(props: Editor) {
-  const { data, saving, save } = props;
-  const [selected, setSelected] = useState('');
+function StaffPanel(props: Editor & { initialStaff?: string }) {
+  const { data, saving, save, initialStaff } = props;
+  const [selected, setSelected] = useState(() => data.staff.find(item => item.id === initialStaff)?.id ?? '');
   const [name, setName] = useState('');
   const [employment, setEmployment] = useState('');
   const person = data.staff.find(item => item.id === selected);
@@ -194,8 +194,8 @@ function StaffPanel(props: Editor) {
   </Stack>;
 }
 
-export function AttendanceSettingsPanel({ organizationId, section, onOfficeChanged }: {
-  organizationId: string; section: Section;
+export function AttendanceSettingsPanel({ organizationId, section, initialStaff, onOfficeChanged }: {
+  organizationId: string; section: Section; initialStaff?: string;
   onOfficeChanged?: (enabled: boolean, manualApproval: boolean) => void;
 }) {
   const { data, setData, error, loading, refetch } = useFetchData<AttendanceSettings | null>(
@@ -235,12 +235,12 @@ export function AttendanceSettingsPanel({ organizationId, section, onOfficeChang
   const props = { data, saving, save };
   return <Stack spacing={2}>
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
-    {section === 'member' ? <MemberPanel {...props} /> : section === 'staff' ? <StaffPanel {...props} />
+    {section === 'member' ? <MemberPanel {...props} /> : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} {...props} />
       : <OfficeEditor key={data.office.version} {...props} />}
   </Stack>;
 }
 
-export function AttendanceDirectory({ section }: { section: 'staff' | 'member' }) {
+export function AttendanceDirectory({ section, initialStaff }: { section: 'staff' | 'member'; initialStaff?: string }) {
   const { currentOrg, loading } = useWorkspace();
   const isStaff = section === 'staff';
   return <PageLayout>
@@ -251,7 +251,7 @@ export function AttendanceDirectory({ section }: { section: 'staff' | 'member' }
           {isStaff ? 'スタッフ名簿へ' : 'アカウント管理へ'}
         </AppButton>} />
       {loading ? <LinearProgress /> : currentOrg?.role === 'owner'
-        ? <AttendanceSettingsPanel key={currentOrg.id} organizationId={currentOrg.id} section={section} />
+        ? <AttendanceSettingsPanel key={currentOrg.id} organizationId={currentOrg.id} section={section} initialStaff={initialStaff} />
         : <Alert severity="warning">この設定を変更できるのは事業所のオーナーです。</Alert>}
       <AppButton sx={{ mt: 2 }} variant="text" href="/app/attendance-v2/settings">勤怠・給与設定へ</AppButton>
     </PageBody>

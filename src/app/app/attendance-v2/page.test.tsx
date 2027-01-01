@@ -112,5 +112,13 @@ describe('attendance entry and tabs', () => {
     const input = new URLSearchParams('month=2026-12&note=private&return=//invalid&staff=../path');
     expect(listLocation(destinations.payroll, input)).toBe(destinations.payroll + '?month=2026-12');
     expect(listLocation('/wrong', input)).toBeNull();
+    const filters = 'payrollMonth=2026-12&payrollPeriod=2026-11-16_2026-12-16&payrollStaff=all&payrollPage=3';
+    const payroll = new URLSearchParams(filters);
+    expect(listLocation(destinations.payroll, payroll)).toBe(destinations.payroll + '?' + filters);
+    expect(listLocation(destinations.work, payroll)).toBe(destinations.work);
+    payroll.set('payrollStaff', 'untrusted-name');
+    payroll.set('payrollPeriod', 'missing');
+    payroll.set('payrollPage', '0');
+    expect(listLocation(destinations.payroll, payroll)).toBe(destinations.payroll + '?payrollMonth=2026-12&payrollPeriod=missing');
   });
 });

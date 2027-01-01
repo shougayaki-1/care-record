@@ -512,5 +512,14 @@ select is((select count(*)::int from private.attendance_v2_statement_events wher
 select ok((select bool_and(s.revision=1 and s.prior_id is null or s.revision>1 and s.prior_id is not null)
   from private.attendance_v2_statements s where s.staff_id=pg_temp.staff(1)),'immutable lineage');
 select is((select count(*)::int from public.audit_events where organization_id=pg_temp.org() and action_type='payroll.finalize'),6,'atomic finalization audit');
+select throws_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(1)$$,
+  'P0285','staff_history_requires_archive','a roster deletion cannot strand a closed period and its statements');
+select lives_ok($$update public.staffs set archived_at=clock_timestamp() where id=pg_temp.staff(4)$$,
+ 'a former worker with history can still be archived');
+select ok(not has_function_privilege('authenticated','private.preserve_staff_history()','EXECUTE'),
+ 'no direct access to the retention trigger');
+insert into public.staffs(id,organization_id,name) values(pg_temp.staff(9),pg_temp.org(),'登録取り消し');
+select lives_ok($$update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(9)$$,
+ 'a roster entry without history can still be removed');
 select * from finish();
 rollback;
