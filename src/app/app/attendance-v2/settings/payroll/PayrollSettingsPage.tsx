@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AppButton, EmptyState, PageBody, PageHeader, PageLayout, SectionCard, SelectField } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { getPayrollTerms, savePayrollTerms } from '@/app/actions/normalPayroll';
@@ -12,6 +13,7 @@ import {
   approvedForMonth, currentMonth, dateRange, personLabel, resultNotice, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
+import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
 import { TermsForm } from './TermsForm';
 import { FormerWindow } from './FormerWindow';
 
@@ -24,6 +26,7 @@ export function PayrollSettingsPage(props: Initial) {
 }
 
 function Settings({ org, staff, month, contract }: Initial & { org: string }) {
+  const params = useSearchParams();
   const [selected, setSelected] = useState(staff ?? '');
   const [choice, setChoice] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
@@ -41,8 +44,8 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
   const disabled = saving || query.loading || !query.data?.enabled;
   const selectedMonth = month && validMonth(month) ? month : currentMonth();
   const known = !chosen && !person?.terms.length ? approvedForMonth(person?.known, selectedMonth) : undefined;
-  const destination = '/app/attendance-v2/payroll?month=' + selectedMonth
-    + (person ? '&staff=' + person.staffId : '');
+  const destination = payrollHref(params.has('payrollMonth') ? payrollLocation(params)
+    : { month: selectedMonth, staff: person?.staffId ?? 'all', page: 0, filter: 'all' });
 
   async function save(input: TermsInput) {
     if (disabled) return;

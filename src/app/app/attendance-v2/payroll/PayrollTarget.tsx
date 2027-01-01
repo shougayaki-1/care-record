@@ -13,7 +13,7 @@ import {
 import { LoadState, renderQueryError } from '@/features/attendance/payroll/workspace';
 
 type Props = {
-  org: string; month: string; row: Row; label: string; close: () => void; onChanged: () => Promise<void>;
+  org: string; month: string; row: Row; label: string; back: string; close: () => void; onChanged: () => Promise<void>;
 };
 type Result = PayrollOutcome | { status: 'download'; csv: string; recordId: string };
 const verbs = { review: '計算結果を確認', finalize: '給与を確定', release: '本人に公開' };
@@ -29,7 +29,7 @@ function saveFile(csv: string, recordId: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PayrollTarget({ org, month, row, label, close, onChanged }: Props) {
+export function PayrollTarget({ org, month, row, label, back, close, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const { staffId, contractId, periodStart, periodEnd } = row;
@@ -50,9 +50,9 @@ export function PayrollTarget({ org, month, row, label, close, onChanged }: Prop
   const locked = busy || query.loading;
   const start = target?.actualStart ?? period.periodStart;
   const end = target?.actualEnd ?? period.periodEnd;
-  const workLink = '/app/attendance-v2/work?staff=' + staffId + '&start=' + start + '&end=' + end + '&payrollMonth=' + month;
-  const conditions = '/app/attendance-v2/settings/payroll?staff=' + staffId + '&contract=' + period.contractId + '&month=' + month;
-  const recalculate = '/app/attendance-v2/recalculation?staff=' + staffId + '&day=' + start + '&kind=payroll&month=' + month;
+  const workLink = '/app/attendance-v2/work?staff=' + staffId + '&start=' + start + '&end=' + end + '&' + back;
+  const conditions = '/app/attendance-v2/settings/payroll?staff=' + staffId + '&contract=' + period.contractId + '&month=' + month + '&' + back;
+  const recalculate = '/app/attendance-v2/recalculation?staff=' + staffId + '&day=' + start + '&kind=payroll&month=' + month + '&' + back;
   const stage = target?.state === 'candidate' ? 'review' : target?.state === 'reviewed' ? 'finalize'
     : target?.canPublish ? 'release' : null;
 
