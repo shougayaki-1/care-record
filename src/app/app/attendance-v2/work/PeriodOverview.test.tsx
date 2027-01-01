@@ -18,7 +18,7 @@ const review=(n:number):InternalReview=>({
   id:id(100+n),staffId:id(n),name:'同名',pin:'f'.repeat(64),status:'pending',hours:1,
   startAt:'2026-12-29T23:00:00Z',endAt:'2026-12-30T00:00:00Z',review:true,resubmit:false,history:[],
 });
-const operations:WorkOperations={run:vi.fn(),check:vi.fn(),busy:false,disabled:false,unknown:false,results:[]};
+const operations:WorkOperations={run:vi.fn(),check:vi.fn(),busy:false,disabled:false,unknown:false,results:[],error:null};
 beforeEach(()=>{
   vi.mocked(operations.run).mockResolvedValue(true);
   render(<ConfirmProvider>

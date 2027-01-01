@@ -3,7 +3,6 @@
 import { useRef, useState } from 'react';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { AppButton } from '@/components/ui';
-import { useToast } from '@/components/ui/ToastProvider';
 import { findWorkReceipts, saveWork, type WorkOutcome } from '@/app/actions/attendanceWork';
 import { refreshRecordFeeds } from '@/utils/recordFeedUpdates';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
@@ -30,7 +29,7 @@ function describe(outcome: WorkOutcome) {
 const succeeded = (row: Row) => row.outcome.status === 'applied' || row.outcome.status === 'already';
 
 export function useWorkOperations(org: string) {
-  const { showToast } = useToast();
+  const [error,setError] = useState<string|null>(null);
   const [results, setResults] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -51,10 +50,12 @@ export function useWorkOperations(org: string) {
     lock.current = true;
     setBusy(true);
     try {
+      setError(null);
       const result = await saveWork(org, jobs.map(j => j.mutation)).catch(() => null);
       if (session.aborted) return false;
       if (result && !result.ok && result.error.code !== 'UNEXPECTED_ERROR') {
-        showToast(result.error.message, 'error');
+        setResults([]);
+        setError(result.error.message);
         return false;
       }
       const rows = await reconcile(jobs.map((job, i) => ({
@@ -64,8 +65,6 @@ export function useWorkOperations(org: string) {
       if (session.aborted) return false;
       setResults(rows);
       const ok = rows.every(succeeded);
-      showToast(rows.length === 1 ? describe(rows[0].outcome) :
-        rows.filter(succeeded).length + '件反映 / ' + rows.length + '件', ok ? 'success' : 'warning');
       await refreshRecordFeeds(org, session);
       return ok;
     } finally {
@@ -90,12 +89,18 @@ export function useWorkOperations(org: string) {
       setBusy(false);
     }
   }
-  return {run, check, busy, unknown, results, disabled: busy || unknown};
+  return {run, check, busy, unknown, results, error, disabled: busy || unknown};
 }
 
 export function WorkNotice({ operations }: {operations: WorkOperations}) {
-  const {results, busy, unknown, check} = operations;
-  if (!results.length || (results.length === 1 && succeeded(results[0]))) return null;
+  const {results, busy, unknown, check, error} = operations;
+  if (error) return <Alert severity="error">{error}</Alert>;
+  if (!results.length) return null;
+  // Keep the receipt in document flow. A floating notice can cover the
+  // next action at the bottom of a small screen after a list shrinks.
+  if (results.length===1 && succeeded(results[0])) return <Alert role="status" severity="success">
+    {results[0].label}　{describe(results[0].outcome)}
+  </Alert>;
   return <Alert severity={results.every(succeeded) ? 'success' : 'warning'}>
     <Stack spacing={1}>
       <Typography fontWeight="bold">処理結果　{results.filter(succeeded).length} / {results.length}件反映</Typography>
