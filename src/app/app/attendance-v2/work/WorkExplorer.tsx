@@ -14,6 +14,8 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
+import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
+import { validMonth } from '@/features/attendance/payroll/presentation';
 import { workQuery, type InternalReview, type WorkPage, type WorkQuery, type WorkStaff } from '@/features/attendance/work/contract';
 import { dateShift, dayLabel, duration, monthOf, monthRange, shortDate, timestamp, todayJst } from '@/features/attendance/work/format';
 import { InternalReviewForm } from '@/features/attendance/work/InternalReviewForm';
@@ -206,9 +208,9 @@ function WorkList({org,employee}:{org:string;employee:boolean}) {
     <SectionCard>
       <PeriodPicker key={start+end} query={query}/>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-        {selected && !employee && <AppButton variant="text" onClick={()=>navigate({staff:'',day:'',payrollMonth:''})}>職員一覧へ戻る</AppButton>}
-        {selected && !employee && payrollMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(payrollMonth) &&
-          <AppButton variant="text" href={'/app/attendance-v2/payroll?staff='+selected+'&month='+payrollMonth}>給与管理へ戻る</AppButton>}
+        {selected && !employee && <AppButton variant="text" onClick={()=>navigate({staff:'',day:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:''})}>職員一覧へ戻る</AppButton>}
+        {selected && !employee && validMonth(payrollMonth ?? undefined) &&
+          <AppButton variant="text" href={payrollHref(payrollLocation(params))}>給与管理へ戻る</AppButton>}
         <AppButton variant="text" disabled={loading || operations.busy} onClick={()=>void refresh()}>最新の勤務を読み込む</AppButton>
       </Stack>
     </SectionCard>

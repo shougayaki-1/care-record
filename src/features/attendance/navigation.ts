@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { payrollHref, payrollLocation, payrollReturnQuery } from './payroll/location';
+import { validMonth } from './payroll/presentation';
 import type { AttendanceAccess } from './settings';
 
 export const home = '/app/attendance-v2';
@@ -47,23 +50,18 @@ export function attendanceNavigation(a: AttendanceAccess & { publishedTotal?: bo
 // Keep only known list filters while navigating within the selected workspace.
 // Never store free-text searches, recipient names, amounts or return URLs.
 export function listLocation(path: string, params: Pick<URLSearchParams, 'get'>) {
-  if (path !== destinations.work && path !== destinations.payroll) return null;
+  if (path === destinations.payroll) return payrollHref(payrollLocation(params));
+  if (path !== destinations.work) return null;
   const saved = new URLSearchParams();
-  for (const key of ['month', 'start', 'end', 'day', 'staff', 'group', 'status', 'view']) {
+  for (const key of ['start', 'end', 'day', 'staff', 'group']) {
     const value = params.get(key);
-    if (value && /^[a-z0-9_-]{1,40}$/i.test(value)) saved.set(key, value);
+    const schema = key === 'staff' || key === 'group' ? z.uuid() : z.iso.date();
+    if (value && schema.safeParse(value).success) saved.set(key, value);
   }
-  if (path === destinations.payroll) {
-    const filters = {
-      payrollMonth: /^\d{4}-(?:0[1-9]|1[0-2])$/,
-      payrollPeriod: /^(?:missing|\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2})$/,
-      payrollStaff: /^(?:all|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i,
-      payrollPage: /^[1-9]\d{0,5}$/,
-    };
-    for (const [key, pattern] of Object.entries(filters)) {
-      const value = params.get(key);
-      if (value && pattern.test(value)) saved.set(key, value);
-    }
+  const page = params.get('page');
+  if (page && /^[1-9]\d{0,5}$/u.test(page) && Number(page) <= 100_000) saved.set('page', page);
+  if (saved.has('staff') && validMonth(params.get('payrollMonth') ?? undefined)) {
+    for (const [key, value] of new URLSearchParams(payrollReturnQuery(payrollLocation(params)))) saved.set(key, value);
   }
   return saved.size ? path + '?' + saved : path;
 }

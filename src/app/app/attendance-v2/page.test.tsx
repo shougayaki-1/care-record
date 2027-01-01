@@ -110,15 +110,27 @@ describe('attendance entry and tabs', () => {
 
   it('keeps list filters within known paths and never forwards private input or external URLs', () => {
     const input = new URLSearchParams('month=2026-12&note=private&return=//invalid&staff=../path');
-    expect(listLocation(destinations.payroll, input)).toBe(destinations.payroll + '?month=2026-12');
+    const base = destinations.payroll + '?payrollMonth=2026-12&payrollStaff=all&payrollPage=';
+    expect(listLocation(destinations.payroll, input)).toBe(base + '1&month=2026-12');
     expect(listLocation('/wrong', input)).toBeNull();
     const filters = 'payrollMonth=2026-12&payrollPeriod=2026-11-16_2026-12-16&payrollStaff=all&payrollPage=3';
     const payroll = new URLSearchParams(filters);
-    expect(listLocation(destinations.payroll, payroll)).toBe(destinations.payroll + '?' + filters);
+    const original = base + '3&payrollPeriod=2026-11-16_2026-12-16&month=2026-12';
+    expect(listLocation(destinations.payroll, payroll)).toBe(original);
     expect(listLocation(destinations.work, payroll)).toBe(destinations.work);
     payroll.set('payrollStaff', 'untrusted-name');
     payroll.set('payrollPeriod', 'missing');
     payroll.set('payrollPage', '0');
-    expect(listLocation(destinations.payroll, payroll)).toBe(destinations.payroll + '?payrollMonth=2026-12&payrollPeriod=missing');
+    expect(listLocation(destinations.payroll, payroll)).toBe(base + '1&payrollPeriod=missing&month=2026-12');
+
+    const staff = '39910000-8812-4bef-b000-0123456789ab';
+    const details = new URLSearchParams(filters + '&staff=' + staff + '&start=2026-11-16&page=2&day=2026-11-31&group=name');
+    const work = new URL(listLocation(destinations.work, details)!, 'https://example.invalid');
+    expect(work.searchParams.get('page')).toBe('2');
+    expect(work.searchParams.get('staff')).toBe(staff);
+    expect(work.searchParams.has('group') || work.searchParams.has('day')).toBe(false);
+    expect(listLocation(destinations.payroll, work.searchParams)).toBe(original);
+    details.set('payrollPeriod', '2026-11-31_2026-12-16');
+    expect(listLocation(destinations.work, details)).not.toContain('payrollPeriod');
   });
 });
