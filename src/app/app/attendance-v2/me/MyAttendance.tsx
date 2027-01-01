@@ -35,7 +35,7 @@ export function MyAttendance() {
   const statements = usePathname() === destinations.statements;
   const params = useSearchParams();
   const links = personalLinks(params);
-  const history = <OwnClosureHistory key={staffId} />;
+  const history = <OwnClosureHistory key={'closure:' + staffId} />;
   return <PageLayout>
     <PageBody maxWidth={false}>
       <PageHeader title="マイ勤怠" />

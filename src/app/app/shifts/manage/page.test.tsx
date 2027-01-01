@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   fetchCount: vi.fn(),
   shiftRead: 'ready' as 'loading' | 'failed' | 'ready',
   params: new URLSearchParams(), gotoDate: vi.fn(), push: vi.fn(), replace: vi.fn(),
+  calendarReady: true,
   rows: [] as ShiftListItem[],
   roster: [] as { id: string; name: string }[],
   manageStaff: true,
@@ -32,7 +33,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/dynamic', () => ({
   default: (loader: () => unknown) => {
     if (String(loader).includes('ShiftCalendarViewer')) return (props: ComponentProps<typeof ShiftCalendarViewer>) => { state.calendar = props;
-      if (props.calendarRef) Object.assign(props.calendarRef, { current: { getApi: () => ({ gotoDate: state.gotoDate, getDate: () => new Date(2026, 9, 1) }) } });
+      if (props.calendarRef && state.calendarReady) Object.assign(props.calendarRef, { current: { getApi: () => ({ gotoDate: state.gotoDate, getDate: () => new Date(2026, 9, 1) }) } });
       return null; };
     if (String(loader).includes('ShiftFormModal')) return (props: ComponentProps<typeof ShiftFormModal>) => { state.form = props; return null; };
     return () => null;
@@ -78,6 +79,7 @@ import ShiftManagePage from './page';
 beforeEach(async () => {
   vi.clearAllMocks();
   state.params = new URLSearchParams(); state.rows = [];
+  state.calendarReady = true;
   state.roster = []; state.manageStaff = true;
   state.shiftRead = 'ready';
   state.view = 'all'; state.create = 'all'; state.edit = 'all'; state.delete = 'all';
@@ -257,8 +259,8 @@ it.each([staffId, 'all', 'invalid', staffId + '&staff=' + staffId])('does not wi
 it('navigates the start deep link, opens shiftId when fetched and handles it only once', async () => {
   cleanup(); state.params = new URLSearchParams('shiftId=shift-deep&start=2026-12-05&month=2026-12&shiftTab=patterns&calendarMonth=2026-09');
   const view = render(<ShiftManagePage />); await act(async () => {});
-  expect(state.calendar!.initialDate).toBeUndefined();
-  expect(state.gotoDate).toHaveBeenCalledWith(new Date('2026-12-05'));
+  expect(state.calendar!.initialDate).toBe('2026-12-01');
+  expect(state.gotoDate).toHaveBeenCalledWith(new Date(2026, 11, 5));
   expect(state.form!.open).toBe(false);
   state.rows = [shift];
   await act(async () => { view.rerender(<ShiftManagePage />); });
@@ -269,6 +271,36 @@ it('navigates the start deep link, opens shiftId when fetched and handles it onl
   fireEvent.click(screen.getByRole('tab', { name: '基本パターン(ひな形)' })); await act(async () => {});
   expect(screen.getByDisplayValue('2026-12')).toBeDefined();
 });
+it('reads the linked shift month before a lazy calendar mounts, ignoring unrelated month parameters', async () => {
+  cleanup();
+  state.calendarReady = false;
+  state.params = new URLSearchParams('shiftId=shift-deep&start=2026-11-09T02%3A00%3A00.000Z&calendarMonth=2026-09&month=2027-01');
+  const view = render(<ShiftManagePage />);
+  await act(async () => {});
+  expect(state.fetch).toHaveBeenCalledWith(true, { start: new Date(2026, 10, 1), end: new Date(2026, 11, 1) });
+  expect(state.gotoDate).not.toHaveBeenCalled();
+  expect(state.calendar!.initialDate).toBe('2026-11-01');
+  const linked = { ...shift, start_at: '2026-11-09T02:00:00.000Z', end_at: '2026-11-09T03:00:00.000Z' };
+  state.rows = [linked];
+  await act(async () => view.rerender(<ShiftManagePage />));
+  expect(state.form!.initialData).toBe(linked);
+  expect(state.form!.open).toBe(true);
+  state.calendarReady = true;
+  await act(async () => view.rerender(<ShiftManagePage />));
+  const range = { start: new Date(2026, 10, 1), end: new Date(2026, 11, 13) };
+  act(() => state.calendar!.onDatesSet!(range as never));
+  expect(state.fetch).toHaveBeenLastCalledWith(true, range);
+});
+
+it.each(['start=2026-02-31', 'start=invalid', 'start=2026-11-01&start=2026-10-01', 'start=2026-11-01&shiftId=ambiguous'])(
+  'ignores invalid or ambiguous shift dates without borrowing calendarMonth (%s)', async query => {
+    cleanup();
+    state.params = new URLSearchParams('shiftId=shift-deep&calendarMonth=2026-09&' + query);
+    await act(async () => { render(<ShiftManagePage />); });
+    expect(state.calendar!.initialDate).toBeUndefined();
+    expect(state.gotoDate).not.toHaveBeenCalled();
+  });
+
 it('preserves calendar month range fetching and resets initialization after the pattern tab', async () => {
   const range = { start: new Date('2026-12-01'), end: new Date('2027-01-01') };
   await act(async () => { state.calendar!.onDatesSet!(range as never); });

@@ -94,6 +94,20 @@ it('opens the JST month with one personal read and keeps the same date through d
   expect(screen.queryByRole('button', { name: /公開する|給与を確定|CSV/ })).toBeNull();
 });
 
+it('replaces the old day when the router propagates a date to the full personal area', async () => {
+  show(destinations.personal + '?day=2027-01-06');
+  const page = render(<MyAttendance />);
+  await screen.findByRole('region', { name: /01\/06.*内訳/ });
+  act(() => {
+    fireEvent.click(dateButton('2027-01-07'));
+    page.rerender(<MyAttendance />);
+  });
+  await screen.findByRole('region', { name: /01\/07.*内訳/ });
+  expect(screen.queryByRole('region', { name: /01\/06.*内訳/ })).toBeNull();
+  expect(screen.getAllByRole('button', { name: '日別の内訳を閉じる' })).toHaveLength(1);
+  expect(mock.read).toHaveBeenCalledTimes(1);
+});
+
 it('never shows a previous office or a different person from a late response', async () => {
   const old = Promise.withResolvers<ReturnType<typeof result>>();
   mock.read.mockReturnValueOnce(old.promise).mockResolvedValueOnce(result([{ ...person, id: 'foreign', mine: false }]));
