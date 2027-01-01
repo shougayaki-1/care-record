@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  AppButton, CheckboxGroupField, DataTable, MonthField, PageBody, PageHeader, PageLayout, SectionCard,
-  SelectField, StatusChip,
+  AppButton, CheckboxGroupField, DataTable, MonthField, PageBody, PageHeader, PageLayout, SelectField,
 } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { applyPayrollOperation, getPayrollRegister, getPayrollTarget } from '@/app/actions/normalPayroll';
@@ -17,7 +16,7 @@ import {
   yen, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import {
-  payrollHref, payrollLocation, payrollReturnQuery, periodKey, periodLabel, type PayrollLocation,
+  payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, periodKey, periodLabel, type PayrollLocation,
 } from '@/features/attendance/payroll/location';
 import type { Adoption, PayrollRegister, Row } from '@/features/attendance/payroll/schema';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
@@ -26,6 +25,17 @@ import { PayrollTarget } from './PayrollTarget';
 type Choice = { adoption: Adoption; gross: number };
 const pageSize = 12;
 const noStaff = 'all';
+const statuses = { missing: '給与条件未設定', ...stateLabel };
+
+function rowLocation(scope: PayrollLocation, row: Row): PayrollLocation {
+  return { ...scope, row: rowKey(row), statement: row.statementId ?? undefined, day: undefined };
+}
+
+function focusRow(key: string) {
+  const button = document.getElementById('payroll-row-' + key);
+  button?.focus({ preventScroll: true });
+  button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
 
 export function PayrollRegisterPage() {
   const workspace = usePayrollWorkspace();
@@ -36,7 +46,10 @@ export function PayrollRegisterPage() {
 function Register({ org }: { org: string }) {
   const scope = payrollLocation(useSearchParams());
   const { month, staff, filter } = scope;
-  const [open, setOpen] = useState('');
+  const [statusFilter, setStatusFilter] = useState<keyof typeof statuses | undefined>();
+  const [finalized, setFinalized] = useState<{ row: string; previous?: string; receipt: string }>();
+  const listPosition = useRef(0);
+  const body = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Record<string, Choice>>({});
   const [results, setResults] = useState<Record<string, Notice>>({});
   const [busy, setBusy] = useState(false);
@@ -51,20 +64,47 @@ function Register({ org }: { org: string }) {
   const periods = Array.from(new Set(rows.map(periodKey)));
   if (filter !== 'all' && !periods.includes(filter)) periods.push(filter);
   const filtered = rows.filter(row => (staff === noStaff || row.staffId === staff)
-    && (filter === 'all' || periodKey(row) === filter));
-  const page = Math.min(scope.page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
-  const back = payrollReturnQuery({ ...scope, page });
+    && (filter === 'all' || periodKey(row) === filter)
+    && (!statusFilter || (periodOf(row) ? row.state : 'missing') === statusFilter));
+  // Only the operation performed in this open register can advance its own
+  // version. PayrollTarget also checks the receipt against the read-back.
+  const receipt = finalized && finalized.row === scope.row && finalized.previous === scope.statement
+    ? finalized.receipt : undefined;
+  const index = filtered.findIndex(row => payrollRowMatches(scope, row) || (!!receipt && rowKey(row) === scope.row));
+  const page = index >= 0 ? Math.floor(index / pageSize)
+    : Math.min(scope.page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
-  const active = visible.find(row => rowKey(row) === open);
+  const current = filtered[index];
+  const active = current && periodOf(current) ? current : undefined;
+  const missingKey = current && !active ? rowKey(current) : undefined;
+  useEffect(() => {
+    if (missingKey) focusRow(missingKey);
+  }, [missingKey]);
   const chosen = visible.filter(row => row.canManage && selected[rowKey(row)]);
   const canEdit = rows.some(row => row.canManage);
   const locked = busy || query.loading;
 
   function changeScope(changes: Partial<PayrollLocation>) {
-    window.history.replaceState(null, '', payrollHref({ ...scope, page: 0, ...changes }));
-    setOpen('');
+    window.history.replaceState(null, '', payrollHref({ ...scope, page: 0, row: undefined, statement: undefined, day: undefined, ...changes }));
+    setFinalized(undefined);
     setSelected({});
     setResults({});
+  }
+
+  function open(row: Row) {
+    if (!active) listPosition.current = body.current?.scrollTop ?? 0;
+    setFinalized(undefined);
+    window.history.replaceState(null, '', payrollHref(rowLocation({ ...scope, page }, row)));
+  }
+
+  function close() {
+    const key = scope.row;
+    setFinalized(undefined);
+    window.history.replaceState(null, '', payrollHref({ ...scope, page, row: undefined, statement: undefined, day: undefined }));
+    requestAnimationFrame(() => {
+      if (body.current) body.current.scrollTop = listPosition.current;
+      if (key) focusRow(key);
+    });
   }
 
   async function check(row: Row) {
@@ -85,6 +125,10 @@ function Register({ org }: { org: string }) {
       const item = await readActionResult(getPayrollTarget(org, period));
       if (lifetime.aborted) return;
       const stage = item.state === 'reviewed' ? 'finalize' : item.canPublish ? 'release' : null;
+      if (item.history[0]?.id !== (row.statementId ?? undefined)) {
+        setResults({ ...results, [key]: { severity: 'warning', text: heldMessage('stale') } });
+        return;
+      }
       if (!stage || !item.canManage || !item.pin || !item.detail) {
         const text = item.reason ? heldMessage(item.reason)
           : item.state === 'published' ? '公開済みです。'
@@ -142,37 +186,41 @@ function Register({ org }: { org: string }) {
 
   function dates(row: Row) {
     const activePeriod = contractRange(row);
-    return <Stack>
+    return <Stack sx={{ fontVariantNumeric: 'tabular-nums' }}>
       <Typography variant="body2">{periodLabel(periodKey(row))}</Typography>
       {activePeriod && <Typography variant="body2" color="text.secondary">{activePeriod}</Typography>}
     </Stack>;
   }
   function status(row: Row) {
-    const label = row.queue === 'queued' ? '再計算待ち' : row.queue === 'retry' ? '再試行中'
+    const label = !periodOf(row) ? statuses.missing : row.queue === 'queued' ? '再計算待ち' : row.queue === 'retry' ? '再試行中'
       : row.state === 'pending' && row.confirmed != null ? '確定履歴あり' : stateLabel[row.state];
-    return <Stack spacing={0.5} alignItems="flex-start">
-      <StatusChip label={label} tone={row.state === 'held' ? 'warning' : row.state === 'published' ? 'success' : 'default'} />
-      {row.reason && <Typography variant="body2">{heldMessage(row.reason)}</Typography>}
+    return <Stack>
+      <Typography>{label}</Typography>
+      {row.reason && row.reason !== 'terms' && <Typography variant="body2" color="text.secondary">{heldMessage(row.reason)}</Typography>}
     </Stack>;
   }
   function amounts(row: Row) {
-    return <Stack>
-      {row.calculated != null && row.calculated !== row.confirmed && <Typography>計算 {yen(row.calculated)}</Typography>}
+    return <Stack sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+      {row.calculated != null && (row.calculated !== row.confirmed || row.state === 'candidate' || row.state === 'reviewed')
+        && <Typography>計算 {yen(row.calculated)}</Typography>}
       {row.confirmed != null && <Typography>確定 {yen(row.confirmed)}</Typography>}
-      {row.calculated == null && row.confirmed == null && <Typography variant="body2">未計算</Typography>}
+      {row.calculated == null && row.confirmed == null && <Typography variant="body2" color="text.secondary">未計算</Typography>}
     </Stack>;
   }
   function controls(row: Row) {
     const key = rowKey(row);
-    const notice = results[key];
-    return <Stack spacing={1}>
-      <Stack direction="row" alignItems="center" spacing={0.5} flexWrap="wrap">
-        {row.canManage && query.data?.enabled && row.contractId && <CheckboxGroupField
+    const notice = row.canManage && results[key];
+    const id = 'payroll-row-' + key;
+    const back = payrollReturnQuery(rowLocation({ ...scope, page }, row));
+    return <Stack spacing={0.5}>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap">
+        {row.canManage && query.data?.enabled && periodOf(row) && <CheckboxGroupField
           disabled={locked} options={[row]} getOptionLabel={() => '選択'} getOptionValue={rowKey}
           value={selected[key] ? [key] : []} onChange={() => void check(row)} />}
-        {row.contractId ? <AppButton variant="outlined" disabled={locked} sx={{ minHeight: 44 }}
-          onClick={() => setOpen(key)}>計算・履歴</AppButton> :
-          row.canManage && <AppButton variant="outlined"
+        {periodOf(row) ? <AppButton id={id} variant="text" disabled={locked} onClick={() => open(row)}
+          aria-description={personLabel(row, rows) + '　' + periodLabel(periodKey(row))}
+          aria-expanded={active === row} aria-controls={active === row ? 'payroll-detail' : undefined}>計算・履歴</AppButton> :
+          row.canManage && <AppButton id={id} disabled={locked} variant="text"
             href={'/app/attendance-v2/settings/payroll?staff=' + row.staffId + '&month=' + month + '&' + back}>給与条件を設定</AppButton>}
       </Stack>
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
@@ -180,61 +228,86 @@ function Register({ org }: { org: string }) {
   }
   function name(row: Row) {
     return <Stack sx={{ overflowWrap: 'anywhere' }}>
-      <Typography fontWeight="bold">{personLabel(row, rows)}</Typography>
-      {row.groupName && <Typography variant="body2">{row.groupName}</Typography>}
+      <Typography>{personLabel(row, rows)}</Typography>
+      {row.groupName && <Typography variant="body2" color="text.secondary">{row.groupName}</Typography>}
+      {active && dates(row)}
     </Stack>;
   }
   const finalCount = chosen.filter(row => selected[rowKey(row)].adoption.stage === 'finalize').length;
   const publicCount = chosen.length - finalCount;
-  return <PageLayout><PageBody>
-    <PageHeader title="給与管理" description="締日がある月を選びます。金額は控除前の総支給額です。"
-      actions={<AppButton variant="outlined" disabled={locked} onClick={query.refresh}>一覧を再読</AppButton>} />
-    <Stack spacing={2}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <MonthField label="締め月" value={month} disabled={busy} fullWidth onChange={e => {
-          if (validMonth(e.target.value)) changeScope({ month: e.target.value, filter: 'all' });
-        }} />
-        <SelectField label="給与期間" value={filter} disabled={busy} onChange={v => changeScope({ filter: v })}
-          options={[{ value: 'all', label: 'すべての期間' }, ...periods.map(p => ({ value: p, label: periodLabel(p) }))]} />
-        <SelectField label="職員" value={staff} disabled={busy} onChange={v => changeScope({ staff: v })}
-          options={[{ value: noStaff, label: '担当する全職員' },
-            ...people.map(p => ({ value: p.staffId, label: personLabel(p, people) })),
-            ...(staff !== noStaff && !people.some(p => p.staffId === staff) ? [{ value: staff, label: '指定した職員' }] : [])]} />
-      </Stack>
-      {query.data && !query.data.enabled && <Alert severity="info">{heldMessage('paused')}</Alert>}
-      {canEdit && query.data?.enabled && <Stack spacing={1}>
-        <Typography variant="body2">一括処理では、確認済みの職員を選んで確定、確定済みの職員を選んで公開できます。</Typography>
-        {chosen.length > 0 && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+  const parallel = '@container (min-width: 63rem)';
+  return <PageLayout><PageBody maxWidth={false} ref={body} sx={{ containerType: 'inline-size' }}>
+    <PageHeader title="給与管理" actions={<Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+      <MonthField label="締め月" value={month} disabled={busy} sx={{ width: '13rem', maxWidth: '100%' }} onChange={e => {
+        if (validMonth(e.target.value)) changeScope({ month: e.target.value, filter: 'all' });
+      }} />
+      <AppButton variant="outlined" disabled={locked} onClick={query.refresh}>一覧を再読</AppButton>
+    </Stack>} />
+    <Box sx={{ display: 'grid', minWidth: 0, gap: 2, gridTemplateColumns: 'minmax(0,1fr)',
+      ...(active && { [parallel]: { gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' } }) }}>
+      <Stack spacing={2} sx={{ minWidth: 0, ...(active && { display: 'none', [parallel]: { display: 'flex' } }) }}>
+        {query.data && <Stack direction="row" flexWrap="wrap" gap={2} sx={{ pb: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+          <Typography>対象職員　{people.length}人</Typography>
+          <Typography>確定・非公開　{rows.filter(r => r.state === 'finalized').length}件</Typography>
+          <Typography>本人公開済み　{rows.filter(r => r.state === 'published').length}件</Typography>
+        </Stack>}
+        <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13rem), 1fr))' }}>
+          <SelectField label="給与期間" value={filter} disabled={busy} onChange={v => changeScope({ filter: v })}
+            options={[{ value: 'all', label: 'すべての期間' }, ...periods.map(p => ({ value: p, label: periodLabel(p) }))]} />
+          <SelectField label="職員" value={staff} disabled={busy} onChange={v => changeScope({ staff: v })}
+            options={[{ value: noStaff, label: '担当する全職員' },
+              ...people.map(p => ({ value: p.staffId, label: personLabel(p, people) })),
+              ...(staff !== noStaff && !people.some(p => p.staffId === staff) ? [{ value: staff, label: '指定した職員' }] : [])]} />
+          <SelectField label="状態" value={statusFilter ?? 'all'} disabled={busy} onChange={value => {
+            setStatusFilter(value === 'all' ? undefined : value as keyof typeof statuses);
+            changeScope({});
+          }} options={[{ value: 'all', label: 'すべて' }, ...Object.entries(statuses).map(([value, label]) => ({ value, label }))]} />
+        </Box>
+        {query.data && !query.data.enabled && <Alert severity="info">{heldMessage('paused')}</Alert>}
+        {query.data && scope.row && !current && <Alert severity="info"
+          action={<AppButton variant="text" disabled={busy} onClick={close}>解除</AppButton>}>
+          選択した契約・期間または確定版が変わりました。対象を選び直してください。
+        </Alert>}
+        {canEdit && query.data?.enabled && chosen.length > 0 && <Stack direction="row" gap={1} flexWrap="wrap">
           {finalCount > 0 && <AppButton disabled={locked} onClick={() => batch('finalize')}>選択した{finalCount}件を確定</AppButton>}
           {publicCount > 0 && <AppButton disabled={locked} onClick={() => batch('release')}>選択した{publicCount}件を公開</AppButton>}
         </Stack>}
-      </Stack>}
-      {!query.data ? <LoadState error={query.error} retry={query.refresh} /> : <SectionCard>
-        <DataTable rows={visible} getRowKey={rowKey} emptyTitle="対象の職員がいません"
-          emptyDescription="締め月や職員の絞り込み、担当範囲を確認してください。"
-          columns={[
-            { key: 'person', header: '職員', render: name },
-            { key: 'dates', header: '給与期間', render: dates },
-            { key: 'state', header: '状態', render: status },
-            { key: 'gross', header: '控除前総額', render: amounts },
-            { key: 'actions', header: '操作', render: controls },
-          ]}
-          mobileCardRender={row => <Stack spacing={1}>
-            {name(row)}{dates(row)}{status(row)}{amounts(row)}{controls(row)}
-          </Stack>} />
-        {filtered.length > pageSize && <Stack direction="row" spacing={1} justifyContent="center" mt={2} alignItems="center">
-          <AppButton disabled={locked || page === 0} variant="text" onClick={() => changeScope({ page: page - 1 })}>前へ</AppButton>
-          <Typography>{page + 1} / {Math.ceil(filtered.length / pageSize)}</Typography>
-          <AppButton disabled={locked || (page + 1) * pageSize >= filtered.length} variant="text"
-            onClick={() => changeScope({ page: page + 1 })}>次へ</AppButton>
-        </Stack>}
-      </SectionCard>}
-    </Stack>
-    {active && <PayrollTarget org={org} key={open} row={active} label={personLabel(active, rows)} month={month} back={back}
-      close={() => setOpen('')} onChanged={async () => {
-        setSelected({});
-        setResults({});
-        await query.refresh();
-      }} />}
+        {!query.data ? <LoadState error={query.error} retry={query.refresh} /> : <Box>
+          <Typography component="h2" variant="h6" mb={1}>給与一覧　{filtered.length}件</Typography>
+          <DataTable rows={visible} getRowKey={rowKey} emptyTitle="対象の職員がいません"
+            getRowSx={row => row === current ? { bgcolor: 'action.selected' } : {}}
+            minWidth={active ? 520 : 680}
+            emptyDescription="締め月や職員の絞り込み、担当範囲を確認してください。"
+            columns={[
+              { key: 'person', header: active ? '職員・給与期間' : '職員', render: name },
+              ...active ? [] : [{ key: 'dates', header: '給与期間', render: dates }],
+              { key: 'state', header: '状態', render: status },
+              { key: 'gross', header: '控除前総額', align: 'right', render: amounts },
+              { key: 'actions', header: '操作', render: controls },
+            ]}
+            mobileCardRender={row => <Stack spacing={0.5}>
+              {name(row)}{!active && dates(row)}
+              <Stack direction="row" justifyContent="space-between" gap={1} flexWrap="wrap">{status(row)}{amounts(row)}</Stack>
+              {controls(row)}
+            </Stack>} />
+          {filtered.length > pageSize && <Stack direction="row" spacing={1} justifyContent="center" mt={2} alignItems="center">
+            <AppButton disabled={locked || page === 0} variant="text" onClick={() => changeScope({ page: page - 1 })}>前へ</AppButton>
+            <Typography>{page + 1} / {Math.ceil(filtered.length / pageSize)}</Typography>
+            <AppButton disabled={locked || (page + 1) * pageSize >= filtered.length} variant="text"
+              onClick={() => changeScope({ page: page + 1 })}>次へ</AppButton>
+          </Stack>}
+        </Box>}
+      </Stack>
+      {active && <Box sx={{ minWidth: 0, [parallel]: { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
+        <PayrollTarget org={org} key={rowKey(active)} row={active} label={personLabel(active, rows)}
+          scope={{ ...scope, page }} receipt={receipt} locked={locked} setBusy={setBusy} close={close}
+          onChanged={async id => {
+            if (id) setFinalized({ row: rowKey(active), previous: scope.statement, receipt: id });
+            setSelected({});
+            setResults({});
+            await query.refresh();
+          }} />
+      </Box>}
+    </Box>
   </PageBody></PageLayout>;
 }
