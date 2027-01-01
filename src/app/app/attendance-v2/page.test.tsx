@@ -7,14 +7,14 @@ import { attendanceNavigation, destinations, home, listLocation } from '@/featur
 import type { AttendanceAccess } from '@/features/attendance/settings';
 
 const mock = vi.hoisted(() => ({
-  org: 'first', user: 'member', path: '', get: vi.fn(), history: vi.fn(), replace: vi.fn(),
+  org: 'first', user: 'member', path: '', search: '', get: vi.fn(), history: vi.fn(), replace: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: mock.org, role: 'member' }, userId: mock.user, loading: false }),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mock.replace }), usePathname: () => mock.path,
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mock.search),
 }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: mock.get }));
 vi.mock('@/app/actions/attendanceClosures', () => ({ getOwnClosureHistory: mock.history }));
@@ -37,6 +37,7 @@ beforeEach(() => {
   mock.org = 'first';
   mock.user = 'member';
   mock.path = home;
+  mock.search = '';
   mock.history.mockResolvedValue({ ok: true, data: { entries: [], before: null } });
 });
 afterEach(cleanup);
@@ -116,6 +117,22 @@ describe('attendance entry and tabs', () => {
     await screen.findByText(/利用できません/);
     await act(async () => { release(allow({ payroll_manage: true })); });
     expect(screen.queryByText('private')).toBeNull();
+  });
+
+  it('keeps the top-level personal menu reachable and forwards the same day to work', async () => {
+    mock.get.mockResolvedValue(allow());
+    const dates = '?start=2027-01-01&end=2027-02-01&day=2027-01-07&view=list';
+    mock.path = destinations.personal;
+    mock.search = dates + '&staff=ignored&q=discard';
+    const body = () => <AttendanceMenuScope visible><AttendanceLayout><MyAttendance /></AttendanceLayout></AttendanceMenuScope>;
+    const view = render(body());
+    const top = (await screen.findByRole('link', { name: 'マイ勤怠' })).getAttribute('href');
+    expect(top).toBe(destinations.self + dates);
+    mock.path = destinations.self;
+    mock.search = dates;
+    view.rerender(body());
+    expect((await screen.findByRole('link', { name: '自分の勤務' })).getAttribute('href')).toBe(destinations.personal + dates);
+    expect(screen.getByRole('link', { name: '勤務予定を確認' }).getAttribute('href')).toBe('/app/shifts/my');
   });
 
   it('retains an unsent personal correction after an unrelated payroll grant and clears it on revocation', async () => {
