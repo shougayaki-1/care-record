@@ -1,3 +1,4 @@
+import { clickMenu } from '../helpers';
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 
@@ -24,11 +25,7 @@ function lastDay(c: PayrollCase) {
 
 async function navigate(page: Page, ...labels: string[]) {
   if (!new URL(page.url()).pathname.startsWith('/app/attendance-v2')) {
-    const menu = page.getByRole('button', { name: 'メニューを開く' });
-    const entry = page.getByRole('link', { name: '勤怠・給与', exact: true });
-    await expect(menu.or(entry).first()).toBeVisible(wait);
-    if (await menu.isVisible()) await menu.click();
-    await entry.click();
+    await clickMenu(page, labels.shift()!);
   }
   for (const label of labels) {
     const link = page.getByRole('link', { name: label, exact: true });

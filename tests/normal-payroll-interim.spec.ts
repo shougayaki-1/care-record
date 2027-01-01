@@ -43,8 +43,7 @@ test('次の単価を登録済みでも、同じ契約の期中単価を追加�
   await test.step('通常の設定で自分の名簿と12月の単価、翌年の単価を登録', async () => {
     await setupNewOrg(page, owner);
     await registerStaff(page, owner.name, owner.email);
-    await clickMenu(page, '勤怠・給与');
-    await page.getByRole('link', { name: '勤怠・給与設定', exact: true }).click();
+    await clickMenu(page, '勤怠・給与設定');
     await page.getByRole('switch', { name: 'この事業所を単独の雇用主として給与を計算する' }).check();
     await page.getByRole('button', { name: '運用設定を保存' }).click();
     await expect(page.getByText('保存後の内容を読み込みました。')).toBeVisible();
