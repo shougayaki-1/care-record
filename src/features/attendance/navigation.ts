@@ -61,7 +61,7 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> 
     if (value && schema.safeParse(value).success) saved.set(key, value);
   }
   if (params.get('view') === 'list') saved.set('view', 'list');
-  if (personal) return saved.size ? destinations.self + '?' + saved : destinations.self;
+  if (personal) return saved.size ? path + '?' + saved : destinations.self;
   const status = params.get('workStatus');
   if (status && ['attention', 'pending', 'ready'].includes(status) && (params.getAll?.('workStatus').length ?? 1) === 1) {
     saved.set('workStatus', status);
