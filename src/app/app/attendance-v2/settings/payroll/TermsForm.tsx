@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField } from '@/components/ui';
 import { Alert, Box, Divider, Stack, Typography } from '@/components/ui/mui';
-import type { PayrollSettings, PayrollTerm, Policy, TermsInput } from '@/features/attendance/payroll/schema';
+import type { KnownTerms, PayrollSettings, PayrollTerm, Policy, TermsInput } from '@/features/attendance/payroll/schema';
 import { shiftDay } from '@/features/attendance/payroll/presentation';
 
 const cuts = [
@@ -18,7 +18,7 @@ const units = [
 ] as const;
 type Item = Policy['items'][number];
 type Props = {
-  person: PayrollSettings['staff'][number]; term?: PayrollTerm; disabled: boolean; saving: boolean;
+  person: PayrollSettings['staff'][number]; term?: PayrollTerm; known?: KnownTerms; disabled: boolean; saving: boolean;
   save: (input: TermsInput) => Promise<void>;
 };
 
@@ -31,11 +31,13 @@ function Decimal({ name, label, initial, required, places = 18 }: {
       title: '半角数字で入力してください。小数点以下は' + places + '桁までです。' } }} />;
 }
 
-export function TermsForm({ person, term, disabled, saving, save }: Props) {
+export function TermsForm({ person, term, known, disabled, saving, save }: Props) {
   const old = term?.policy;
-  const [source, setSource] = useState<Policy['source'] | ''>(old?.source ?? '');
-  const [unit, setUnit] = useState<Policy['unit'] | ''>(old?.unit ?? '');
-  const [cut, setCut] = useState(old ? String(old.closingDay) : '');
+  const cutDay = old?.closingDay ?? known?.closingDay;
+  const end = term ? term.until : known?.until;
+  const [source, setSource] = useState<Policy['source'] | ''>(old?.source ?? known?.source ?? '');
+  const [unit, setUnit] = useState<Policy['unit'] | ''>(old?.unit ?? known?.unit ?? '');
+  const [cut, setCut] = useState(cutDay == null ? '' : String(cutDay));
   const [short, setShort] = useState<Policy['shortMonth']>(old?.shortMonth ?? 'hold');
   const [partial, setPartial] = useState<Policy['partial']>(old?.partial ?? 'hold');
   const [rounding, setRounding] = useState<Policy['rounding']>(old?.rounding ?? 'none');
@@ -103,13 +105,15 @@ export function TermsForm({ person, term, disabled, saving, save }: Props) {
       <Stack spacing={2}>
         <SectionCard><Stack spacing={2}>
           <Typography variant="h6" component="h2">{person.name}の給与条件</Typography>
+          {known && <Alert severity="info">この期間の承認済み契約から、適用期間と算定元などを反映しました。
+            金額や規程が未設定の項目は、契約書に沿って入力してください。</Alert>}
           {term && <Alert severity="info">同じ開始日で保存すると訂正になります。
             {!laterTerm && '新しい単価は適用を始める日を指定してください。'}確定済みの明細は変更されません。</Alert>}
           <Box sx={pair}>
-            <DateTimeField kind="date" label="適用開始日" name="from" defaultValue={term?.from ?? person.from ?? ''} required
+            <DateTimeField kind="date" label="適用開始日" name="from" defaultValue={term?.from ?? known?.from ?? person.from ?? ''} required
               slotProps={{ htmlInput: { min: term?.from, readOnly: !!laterTerm } }} />
             <DateTimeField kind="date" label="最終適用日" name="last" helperText="期限がなければ空欄"
-              defaultValue={term?.until ? shiftDay(term.until, -1) : ''} />
+              defaultValue={end ? shiftDay(end, -1) : ''} />
             <SelectField label="算定元" value={source} onChange={setSource} required disabled={disabled} options={[
               { value: 'internal', label: 'CareRecordで算定' }, { value: 'external-confirmed', label: '外部の確定結果と照合' },
             ]} />
@@ -125,7 +129,7 @@ export function TermsForm({ person, term, disabled, saving, save }: Props) {
               { value: 'day', label: '日給' }, { value: 'month', label: '月給' },
             ]} />
             {unit && !split && <Decimal key={unit} name="base" required
-              label={({ hour: '時給', day: '日給', month: '月給' })[unit] + '（円）'} initial={old?.unit === unit ? old.baseYen : null} />}
+              label={({ hour: '時給', day: '日給', month: '月給' })[unit] + '（円）'} initial={old?.unit === unit ? old.baseYen : known?.unit === unit ? known.baseYen : null} />}
             {split && <>
               <Decimal name="visit" label="訪問時給（円）" initial={old?.visitYen} />
               <Decimal name="internal" label="内勤時給（円）" initial={old?.internalYen} />
@@ -151,7 +155,7 @@ export function TermsForm({ person, term, disabled, saving, save }: Props) {
           <Box sx={pair}>
             {premiumLabels.map((label, i) => <Decimal key={label} name={'premium' + i} label={label + '（%）'} places={2}
               initial={old?.premiumBps[i] == null ? null : String(old.premiumBps[i] / 100)} />)}
-            <Decimal name="premiumBasis" label="割増基礎時給（円）" initial={old?.premiumBasisYen} />
+            <Decimal name="premiumBasis" label="割増基礎時給（円）" initial={old?.premiumBasisYen ?? known?.premiumBasisYen} />
             <SelectField label="有給休暇" value={leave} disabled={disabled} onChange={setLeave} options={[
               { value: 'hold', label: '実績がある期間を保留' }, { value: 'hour', label: '有給の時間単価で加算' },
               { value: 'included-monthly', label: '月給に含める', disabled: unit !== 'month' },

@@ -1,4 +1,4 @@
-import type { PayrollOutcome, Period, Row, Target } from './schema';
+import type { KnownTerms, PayrollOutcome, Period, Row, Target } from './schema';
 
 const money = new Intl.NumberFormat('ja-JP');
 const dayInJapan = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -14,6 +14,11 @@ export function shiftDay(day: string, offset: number) {
   const date = new Date(day + 'T00:00:00Z');
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
+}
+
+export function approvedForMonth(entries: KnownTerms[] | undefined | null, month: string) {
+  const matching = entries?.filter(t => shiftDay(t.until, -1).slice(0, 7) === month);
+  return matching?.length === 1 && !matching[0].covered ? matching[0] : undefined;
 }
 
 export function dateRange(start: string, end: string) {

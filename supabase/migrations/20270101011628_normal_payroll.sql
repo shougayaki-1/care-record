@@ -205,10 +205,13 @@ begin
 end $$;
 
 create function private.payroll_audit(p_org uuid,p_action text,p_id uuid,p_request uuid,p_details jsonb default '{}')
-returns void language sql volatile security invoker set search_path='' as $$
+returns void language plpgsql volatile security invoker set search_path='' as $$
+begin
+  if private.is_session_active_at_write() is not true or auth.jwt()->>'client_id' is not null
+  then raise insufficient_privilege;end if;
   insert into public.audit_events(organization_id,actor_id,action_type,resource_type,resource_id,session_id,request_id,outcome,details)
-  values(p_org,auth.uid(),'payroll.'||p_action,'payroll',p_id::text,auth.jwt()->>'session_id',p_request::text,'success',p_details)
-$$;
+  values(p_org,auth.uid(),'payroll.'||p_action,'payroll',p_id::text,auth.jwt()->>'session_id',p_request::text,'success',p_details);
+end $$;
 
 -- The four premium rates are basis points, in the existing ordinary, >60 h,
 -- statutory holiday, night order. Missing rules may be left unconfigured;
@@ -334,7 +337,9 @@ begin
       and not exists(select from private.attendance_v2_statement_terms z where z.contract_id=x.contract_id
         and z.effective_from>x.effective_from and z.effective_from<=p_from))
     or exists(select from private.attendance_v2_statements d where (d.employer_id,d.worker_id)=(employer,worker)
-      and d.contract_id<>proposed and d.period_end>p_from and d.period_start<coalesce(p_until,'infinity'))
+      and d.contract_id<>proposed and d.period_end>p_from and d.period_start<coalesce(p_until,'infinity')
+      and coalesce((d.snapshot->>'actualEnd')::date,d.period_end)>p_from
+      and coalesce((d.snapshot->>'actualStart')::date,d.period_start)<coalesce(p_until,'infinity'))
   then return '{"status":"held","reason":"allocation"}'::jsonb;end if;
   pin:=private.attendance_v2_month_close_hash(jsonb_build_array(p_org,p_staff,employer,worker,proposed,
     p_previous,p_from,p_until,p_policy));
@@ -649,6 +654,16 @@ begin
     end if;
   end loop;
   if first_id is null then return '{"reason":"outside"}'::jsonb;end if;
+  -- A missing rate at either edge is not a hiring or termination event.
+  -- A different, adjacent contract can legitimately cover those days.
+  if (starts>p_start or ends<p_end) and exists (
+    select from generate_series(0,p_end-p_start-1) x(i)
+    where (p_start+i<starts or p_start+i>=ends)
+      and (private.attendance_staff_scope(p_org,p_staff,p_start+i)->>'payrollEligible')::boolean
+      and not exists(select from private.payroll_schedule(p_org,p_staff) t
+        where t.contract_id<>p_contract and (t.employer_id,t.worker_id)=(employer,worker)
+          and t.starts<=p_start+i and coalesce(t.ends,'infinity')>p_start+i))
+  then return '{"reason":"gap"}'::jsonb;end if;
   if exists(select from private.attendance_v2_statements s where (s.employer_id,s.worker_id)=(employer,worker)
     and s.period_end>starts and s.period_start<ends
     and ((s.contract_id,s.period_start,s.period_end)<>(p_contract,p_start,p_end))
@@ -798,7 +813,8 @@ declare
   result jsonb;
   last_result jsonb;
   n int:=0;
-  pins text[]:='{}'::text[];
+  contract_pins jsonb:='{}'::jsonb;
+  contract_reasons jsonb:='{}'::jsonb;
   held boolean:=false;
 begin
   if p_day is null or not isfinite(p_day) or p_day not between '1001-01-01' and '9998-12-31'
@@ -809,15 +825,19 @@ begin
     result:=private.payroll_projection(p_org,p_staff,span.contract_id,span.period_start,span.period_end);
     if result->>'status'='ready' then
       perform private.payroll_store_candidate(p_org,p_staff,span.contract_id,span.period_start,span.period_end,result);
-      pins:=array_append(pins,result->>'pin');
-    else held:=true;end if;
+      contract_pins:=contract_pins||jsonb_build_object(span.contract_id,result->>'pin');
+    else
+      held:=true;
+      contract_reasons:=contract_reasons||jsonb_build_object(span.contract_id,result->>'reason');
+    end if;
     last_result:=jsonb_build_object('status',result->>'status','reason',result->>'reason','pin',result->>'pin',
       'periodStart',span.period_start,'periodEnd',span.period_end);
   end loop;
   if n=0 then return '{"status":"held","reason":"terms","pin":null}'::jsonb;end if;
   if n=1 then return last_result;end if;
   return jsonb_build_object('status',case when held then 'held' else 'ready' end,
-    'pin',private.attendance_v2_month_close_hash(to_jsonb(pins)));
+    'contractPins',contract_pins,'contractReasons',contract_reasons,
+    'pin',private.attendance_v2_month_close_hash(jsonb_build_array(contract_pins,contract_reasons)));
 end $$;
 
 
@@ -1061,6 +1081,78 @@ end $$;
 
 -- The roster is the starting point even in a completely unconfigured office.
 -- Settings use employment identifiers, not names or the viewing user's role.
+-- Only prefill facts confirmed for the original employee and effective dates.
+-- A comparison grant alone is never a salary or a monthly base rate. A
+-- multirate mandate often coexists with a verification-only hourly setup.
+create function private.payroll_known_terms(p_org uuid,p_staff uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  with source as (
+    select t.first_period_start,t.first_period_end,t.calculation,t.premium_basis_yen,
+      s.source_kind,s.employer_id,s.staff_id,s.contract_id,m.items,
+      case when t.calculation='ordinary' and r.hourly_yen=d.hourly_yen
+         and (r.effective_from,r.effective_until)=(d.scope_from,d.scope_until)
+         and not exists(select from private.attendance_v2_ordinary_payroll_rates n where n.replaces_version=r.version)
+         and not exists(select from private.attendance_v2_ordinary_payroll_rates n
+           where (n.organization_id,n.employer_id,n.staff_id)=(s.organization_id,s.employer_id,s.staff_id)
+            and n.version<>r.version and n.effective_from<t.first_period_end and n.effective_until>t.first_period_start
+            and not exists(select from private.attendance_v2_ordinary_payroll_rates x where x.replaces_version=n.version))
+        then r.hourly_yen::text end hourly
+    from private.attendance_v2_statement_terms t
+    join private.attendance_v2_payroll_source_offers s on (s.organization_id,s.offer_id)=(p_org,t.source_id)
+    join private.attendance_v2_payroll_item_master_offers m
+      on (m.offer_id,m.organization_id,m.employer_id,m.office_id,m.staff_id,m.binding_version,m.payroll_version,m.contract_id)
+       =(t.master_id,p_org,s.employer_id,s.office_id,s.staff_id,s.binding_version,s.payroll_version,s.contract_id)
+    join private.attendance_v2_ordinary_payroll_setup_receipts b
+      on (b.decision_id,b.organization_id,b.binding_version,b.payroll_version)=(t.setup_id,p_org,s.binding_version,s.payroll_version)
+    join private.attendance_v2_ordinary_payroll_setup_cases d on (d.decision_id,d.organization_id,d.employer_id,d.office_id,d.staff_id)
+       =(b.decision_id,p_org,s.employer_id,s.office_id,s.staff_id)
+    join private.attendance_v2_ordinary_payroll_rates r
+      on (r.version,r.organization_id,r.employer_id,r.office_id,r.staff_id,r.assignment_version,r.employment_version,r.payroll_version)
+       =(b.rate_version,p_org,s.employer_id,s.office_id,s.staff_id,d.assignment_version,d.employment_version,s.payroll_version)
+    where t.organization_id=p_org and t.staff_id is null and t.recorded_at<=statement_timestamp()
+      and t.valid_until>statement_timestamp()
+      and s.source_kind='internal'
+      and t.first_period_start>=greatest(s.effective_from,m.effective_from,d.scope_from)
+      and t.first_period_end<=least(s.effective_until,m.effective_until,d.scope_until)
+      and not exists(select from private.attendance_v2_statement_terms n where n.supersedes=t.mandate_id)
+      and not exists(select from private.attendance_v2_payroll_source_selections n where n.replaces_selection_id=s.offer_id)
+      and not exists(select from private.attendance_v2_payroll_source_withdrawals w where w.offer_id=s.offer_id)
+      and not exists(select from private.attendance_v2_payroll_item_master_selections n where n.replaces_selection_id=m.offer_id)
+      and not exists(select from private.attendance_v2_payroll_item_master_withdrawals w where w.offer_id=m.offer_id)
+      and not exists(select from private.attendance_v2_ordinary_payroll_setup_withdrawals w
+        join private.attendance_v2_ordinary_payroll_setup_sources k using(source_key) where k.decision_id=b.decision_id)
+      and (select count(*) from private.attendance_v2_identity_live_revisions(s.employer_id,s.staff_id,statement_timestamp()) v
+        where v.effective_from<=t.first_period_start and coalesce(v.effective_until,'infinity')>=t.first_period_end
+          and (v.kind='assignment' and (v.version,v.legacy_staff_id,v.organization_id)=(d.assignment_version,p_staff,p_org)
+            or v.kind='employment' and v.version=d.employment_version
+            or v.kind='payroll' and (v.version,v.entity_id)=(b.payroll_version,s.contract_id)))=3
+      and not (select blocked from private.attendance_v2_identity_incident_state(s.employer_id,s.staff_id,
+        t.first_period_start,t.first_period_end,statement_timestamp()))
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'from',s.first_period_start,'until',s.first_period_end,'source',s.source_kind,
+    -- Old month anchors that can shift in February do not prove a cutoff.
+    'closingDay',case when extract(day from s.first_period_start)<=28 then extract(day from s.first_period_start)::integer-1 end,
+    'unit',case when a.basis in ('hour','month','day') then a.basis end,
+    'baseYen',case when a.basis='hour' then s.hourly end,
+    'premiumBasisYen',s.premium_basis_yen::text,
+    'covered',exists(select from private.attendance_v2_statements old
+      join private.attendance_v2_statement_events f on f.statement_id=old.statement_id and f.stage='finalize'
+      where (old.organization_id,old.employer_id,old.worker_id)=(p_org,s.employer_id,s.staff_id)
+        and old.period_end>s.first_period_start and old.period_start<s.first_period_end
+        and private.payroll_statement_staff(old)=p_staff and private.payroll_statement_intact(old))
+  ) order by s.first_period_start),'[]'::jsonb)
+  from source s
+  cross join lateral (
+    select case when count(*)=1 then min(item->>'valuationUnit') end basis
+    from jsonb_array_elements(s.items) item where item->>'kind'='base-pay'
+  ) a
+  cross join lateral private.attendance_staff_scope(p_org,p_staff,s.first_period_start) v
+  where (v->>'payrollEligible')::boolean and coalesce((v->>'until')::date,'infinity')>=s.first_period_end
+    and ((v->>'employerId')::uuid,(v->>'workerId')::uuid)=(s.employer_id,s.staff_id)
+$$;
+revoke all on function private.payroll_known_terms(uuid,uuid) from public,anon,authenticated,service_role,mcp_import;
+
 create function public.read_payroll_terms(p_org uuid)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
@@ -1071,7 +1163,9 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('staffId',s.id,'name',s.name,
     'archived',s.archived_at is not null,'employerKnown',scope->>'employerId' is not null,
     'from',scope->'from','until',scope->'until','groupName',scope->'groupName',
-    'former',case when (scope->>'until')::date<=today then private.payroll_former_settings(p_org,s.id) end,'terms',
+    'former',case when (scope->>'until')::date<=today then private.payroll_former_settings(p_org,s.id) end,
+    'known',case when exists(select from private.attendance_v2_statement_terms t
+      where t.organization_id=p_org and t.staff_id is null) then private.payroll_known_terms(p_org,s.id) end,'terms',
     coalesce((select jsonb_agg(jsonb_build_object(
       'id',x.mandate_id,'contractId',x.contract_id,'from',x.effective_from,'until',x.effective_until,
       'effectiveUntil',a.ends,'reason',x.change_reason,'policy',x.policy,'at',x.recorded_at,
@@ -1147,9 +1241,11 @@ begin
           and private.payroll_statement_staff(d)=s.id
         order by d.created_at desc limit 1;
       if last_doc.statement_id is null and (
-        (scope->>'from')::date>=span.period_end or (scope->>'until')::date<=span.period_start)
+        (scope->>'from')::date>=span.period_end or (scope->>'until')::date<=span.period_start
+        or exists(select from private.attendance_employments(p_org,s.id)))
         and not exists(select from private.attendance_employments(p_org,s.id) e where
-          daterange(e.starts_on,e.ends_before,'[)') && daterange(span.period_start,span.period_end,'[)'))
+          not e.excluded and not e.payroll_excluded
+          and daterange(e.starts_on,e.ends_before,'[)') && daterange(span.period_start,span.period_end,'[)'))
       then continue;end if;
       added:=true;
       queue:=null;
@@ -1161,10 +1257,11 @@ begin
       elsif span.period_end>(statement_timestamp() at time zone 'Asia/Tokyo')::date then reason:='future';
       elsif may_edit then
         queue:=private.recalc_status(p_org,s.id,span.period_start,span.period_end,'payroll');
-        if queue->>'state'='current' then
+        if queue->>'state'='current' or (queue->>'state'='held' and queue->'contractPins' ? span.contract_id::text) then
           select * into candidate from private.payroll_candidates c
             where (c.organization_id,c.staff_id,c.contract_id,c.period_start,c.period_end,c.evidence_pin)
-                 =(p_org,s.id,span.contract_id,span.period_start,span.period_end,queue->>'pin');
+                 =(p_org,s.id,span.contract_id,span.period_start,span.period_end,
+                    coalesce(queue->'contractPins'->>span.contract_id::text,queue->>'pin'));
           if found and candidate.candidate_id=last_doc.candidate_id then
             state:=case when exists(select from private.attendance_v2_statement_events
               where statement_id=last_doc.statement_id and stage='release') then 'published' else 'finalized' end;
@@ -1173,7 +1270,7 @@ begin
               where candidate_id=candidate.candidate_id and stage='review') then 'reviewed' else 'candidate' end;
           end if;
         elsif queue->>'state' in ('held','failed','excluded') then
-          reason:=coalesce(queue->>'reason',queue->>'state');
+          reason:=coalesce(queue->'contractReasons'->>span.contract_id::text,queue->>'reason',queue->>'state');
         end if;
       end if;
       if reason is not null then state:='held';end if;

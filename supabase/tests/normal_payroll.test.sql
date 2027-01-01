@@ -249,17 +249,55 @@ select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,detail,
 -- Also prove a confirmed zero is distinct from an employee with no terms.
 reset role;
 insert into public.staffs(id,organization_id,name) values
-  (pg_temp.staff(5),pg_temp.org(),'途中入職'),(pg_temp.staff(6),pg_temp.org(),'非勤務');
+  (pg_temp.staff(5),pg_temp.org(),'途中入職'),(pg_temp.staff(6),pg_temp.org(),'非勤務'),
+  (pg_temp.staff(7),pg_temp.org(),'契約交代'),(pg_temp.staff(8),pg_temp.org(),'給与対象外');
 set local role authenticated;
 select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(5),0,0,'2026-12-14',null,null,false,false,false,false);
 select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(5),null,null,'2026-12-14',null,
  pg_temp.policy()||'{"baseYen":"1200"}',null,gen_random_uuid())->>'status','recorded','onboarding on the 14th');
 select is(pg_temp.close_days(5,'2026-12-14','2026-12-16','2026-12-14',false),'applied','only the active employment segment seals');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(6),0,0,'2026-12-31',null,null,false,false,false,false);
 select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(6),null,null,'2026-12-31',null,
  pg_temp.policy()||'{"closingDay":0}',null,gen_random_uuid())->>'status','recorded','end of month hire');
 select is(pg_temp.close_days(6,'2026-12-31','2027-01-01',null,false),'applied','explicit nonwork close');
 select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(6),pg_temp.contract(6),'2026-12-01','2027-01-01')#>>'{detail,gross}',
  '0','confirmed zero is 0 yen');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(8),0,0,'2026-12-31',null,null,false,true,false,false);
+select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(8),null,null,'2026-12-31',null,
+ pg_temp.policy()||'{"closingDay":0}',null,gen_random_uuid())->>'status','recorded','payroll exclusion does not remove settings');
+select ok(not exists(select from jsonb_array_elements(public.read_payroll_register(pg_temp.org(),'2026-12-01')->'rows') s
+ where (s->>'staffId')::uuid=pg_temp.staff(8)),'explicit payroll exclusion with no history is respected');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(7),0,0,'2026-12-30',null,null,false,false,false,false);
+select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(7),null,null,'2026-12-30','2026-12-31',
+ pg_temp.policy()||'{"closingDay":0}',null,gen_random_uuid())->>'status','recorded','transition contract A');
+select set_config('test.contract7',pg_temp.contract(7)::text,true);
+select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(7),pg_temp.contract(7),'2026-12-01','2027-01-01')->>'reason',
+ 'gap','a rate ending before last day of employment is not a retirement');
+select is(public.save_payroll_terms(pg_temp.org(),pg_temp.staff(7),null,null,'2026-12-31',null,
+ pg_temp.policy()||'{"closingDay":0,"baseYen":"1200"}',null,gen_random_uuid())->>'status','recorded','transition contract B');
+select is(pg_temp.close_days(7,'2026-12-30','2026-12-31','2026-12-30',false),'applied','sealed first contract only');
+reset role;
+select ok((select r->>'status'='held' and r->'contractPins' ? current_setting('test.contract7')
+ and r->'contractReasons' ? pg_temp.contract(7)::text
+ from (select private.payroll_refresh(pg_temp.org(),pg_temp.staff(7),'2026-12-31','2026-12-01','2027-01-01') r) t),
+ 'a held second contract does not hide the first ready version');
+set local role authenticated;
+select public.rerun_attendance_calculation(pg_temp.org(),pg_temp.staff(7),'2026-12-31','payroll',gen_random_uuid());
+select is((select string_agg(s->>'state',',' order by s->>'state')
+ from jsonb_array_elements(public.read_payroll_register(pg_temp.org(),'2026-12-01')->'rows') s
+ where (s->>'staffId')::uuid=pg_temp.staff(7)),'candidate,held','manual rerun preserves a ready contract next to a held one');
+select is(pg_temp.close_days(7,'2026-12-31','2027-01-01','2026-12-31',false),'applied','sealed second contract');
+reset role;
+select is((select count(*)::int from jsonb_object_keys(private.payroll_refresh(pg_temp.org(),pg_temp.staff(7),'2026-12-31',
+ '2026-12-01','2027-01-01')->'contractPins')),2,'two separate pins under one cutoff after switch');
+set local role authenticated;
+select public.rerun_attendance_calculation(pg_temp.org(),pg_temp.staff(7),'2026-12-31','payroll',gen_random_uuid());
+select is((select string_agg(s->>'state',',' order by s->>'state')
+ from jsonb_array_elements(public.read_payroll_register(pg_temp.org(),'2026-12-01')->'rows') s
+ where (s->>'staffId')::uuid=pg_temp.staff(7)),'candidate,candidate','manual rerun exposes both ready contracts in the same payroll month');
+select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(7),pg_temp.contract(7),'2026-12-01','2027-01-01')#>>'{detail,gross}',
+ '1200','second contract only covers its own day');
+
 select set_config('test.contract5',pg_temp.contract(5)::text,true);
 select is(public.read_payroll_target(pg_temp.org(),pg_temp.staff(5),pg_temp.contract(5),
  '2026-11-16','2026-12-16')#>>'{detail,gross}','1200','no future days or calendar month closure');

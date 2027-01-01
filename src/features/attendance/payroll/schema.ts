@@ -66,12 +66,16 @@ const former = z.strictObject({
     receipt: id, purpose: z.enum(['disclosure', 'inquiry', 'correction']), day: iso.nullable(), filed: iso,
   })),
 });
+const knownTerms = z.strictObject({
+  from: iso, until: iso, covered: z.boolean(), source: z.literal('internal'), closingDay: z.int().min(0).max(27).nullable(),
+  unit: z.enum(['month', 'day', 'hour']).nullable(), baseYen: rate, premiumBasisYen: rate,
+}).refine(t => t.from < t.until && (t.baseYen === null || t.unit === 'hour'));
 const person = { staffId: id, name, groupName: z.string().nullable() };
 export const settings = z.strictObject({
   enabled: z.boolean(),
   staff: z.array(z.strictObject({
     ...person, archived: z.boolean(), employerKnown: z.boolean(),
-    from: iso.nullable(), until: iso.nullable(), terms: z.array(term), former: former.nullish(),
+    from: iso.nullable(), until: iso.nullable(), terms: z.array(term), former: former.nullish(), known: z.array(knownTerms).nullish(),
   })),
 });
 const state = z.enum(['pending', 'candidate', 'reviewed', 'finalized', 'published', 'held']);
@@ -106,6 +110,7 @@ export const statements = z.array(z.strictObject({
 
 export type Policy = z.infer<typeof policy>;
 export type PayrollTerm = z.infer<typeof term>;
+export type KnownTerms = z.infer<typeof knownTerms>;
 export type PayrollSettings = z.infer<typeof settings>;
 export type Former = z.infer<typeof former>;
 export type FormerWindowInput = z.infer<typeof formerWindowInput>;

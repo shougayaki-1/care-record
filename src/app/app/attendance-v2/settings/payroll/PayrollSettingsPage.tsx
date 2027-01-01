@@ -9,7 +9,7 @@ import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import type { PayrollSettings, TermsInput } from '@/features/attendance/payroll/schema';
 import {
-  currentMonth, personLabel, resultNotice, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
+  approvedForMonth, currentMonth, dateRange, personLabel, resultNotice, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
 import { TermsForm } from './TermsForm';
@@ -39,7 +39,9 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
   const chosen = choice === undefined
     ? active.find(t => t.contractId === contract) ?? active[0] : active.find(t => t.id === choice);
   const disabled = saving || query.loading || !query.data?.enabled;
-  const destination = '/app/attendance-v2/payroll?month=' + (validMonth(month) ? month : currentMonth())
+  const selectedMonth = month && validMonth(month) ? month : currentMonth();
+  const known = !chosen && !person?.terms.length ? approvedForMonth(person?.known, selectedMonth) : undefined;
+  const destination = '/app/attendance-v2/payroll?month=' + selectedMonth
     + (person ? '&staff=' + person.staffId : '');
 
   async function save(input: TermsInput) {
@@ -86,7 +88,16 @@ function Settings({ org, staff, month, contract }: Initial & { org: string }) {
         {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
         {person?.former && person.until && <FormerWindow key={person.staffId} org={org} former={person.former}
           staffId={person.staffId} firstDay={person.until} disabled={disabled} saving={setSaving} refresh={query.refresh} />}
-        {person && <TermsForm key={person.staffId + (chosen?.id ?? 'new')} person={person}
+        {person?.known?.some(t => t.covered) && <SectionCard><Stack spacing={1}>
+          <Typography variant="h6" component="h2">明細のある期間の承認済み条件</Typography>
+          {person.known.filter(t => t.covered).map((t, i) =>
+            <Typography key={i} variant="body2">{dateRange(t.from, t.until)}
+              {t.unit && '　' + ({ month: '月給', day: '日給', hour: '時給' })[t.unit]}
+              {t.baseYen && ' ' + t.baseYen + '円'}
+              {t.premiumBasisYen && '　割増基礎時給 ' + t.premiumBasisYen + '円'}</Typography>)}
+          <AppButton variant="text" href={destination}>給与一覧で明細を確認</AppButton>
+        </Stack></SectionCard>}
+        {person && <TermsForm key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
           term={chosen} save={save} disabled={disabled} saving={saving} />}
         {person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">設定の変更履歴</Typography>

@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candidate/statement';
 import { decodePayrollFile } from './verifiedCsv';
-import { dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
-import { register, target } from './schema';
+import { approvedForMonth, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
+import { register, settings, target } from './schema';
 
 vi.mock('server-only', () => ({}));
 
@@ -33,6 +33,19 @@ describe('normal payroll readback', () => {
     tampered.lines[2].units = '108000000000000000000001';
     expect(statementDetail.safeParse(tampered).success).toBe(false);
     expect(target.parse({ state: 'candidate', reason: null, history: [], pin, detail }).detail).toEqual(detail);
+  });
+
+  it('carries forward only an unambiguous approved period, never a verification hourly rate as monthly pay', () => {
+    const verified = { covered: false, from: '2026-12-16', until: '2027-01-16', source: 'internal', closingDay: 15,
+      unit: 'month', baseYen: null, premiumBasisYen: '1500' };
+    const staff = { staffId, name: 'テスト', groupName: null, employerKnown: true, archived: false,
+      from: null, until: null, terms: [], known: [verified] };
+    const inputs = settings.parse({ enabled: true, staff: [staff] }).staff[0].known!;
+    expect(approvedForMonth(inputs, '2027-01')).toEqual(verified);
+    expect(approvedForMonth(inputs, '2026-12')).toBeUndefined();
+    expect(approvedForMonth([{ ...inputs[0], covered: true }], '2027-01')).toBeUndefined();
+    expect(approvedForMonth([...inputs, ...inputs], '2027-01')).toBeUndefined();
+    expect(settings.safeParse({ enabled: true, staff: [{ ...staff, known: [{ ...verified, baseYen: '1500' }] }] }).success).toBe(false);
   });
 
   it('keeps a confirmed zero separate from a missing contract, including homonyms', () => {
