@@ -13,7 +13,7 @@ import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import type { SettingCommand, WorkSettings } from '@/features/attendance/work/contract';
-import { duration, dateShift, timestamp, weekLabels } from '@/features/attendance/work/format';
+import { duration, dateShift, holidayLabels, timestamp, weekLabels } from '@/features/attendance/work/format';
 import { WorkNotice, useWorkOperations } from '@/features/attendance/work/WorkOperations';
 
 import { LimitSettings } from './LimitSettings';
@@ -71,19 +71,47 @@ function Holidays({settings,save,busy}:{settings:WorkSettings;save:Save;busy:boo
   const [date,setDate] = useState('');
   const [choice,setChoice] = useState('');
   const [reason,setReason] = useState('');
+  const [staff,setStaff] = useState('all');
+  const [action,setAction] = useState('designation');
+  const [replacement,setReplacement] = useState('');
+  const pair = action!=='designation';
+  const complete = staff && date && reason.trim() && (pair ? staff!=='all' && replacement && date!==replacement : choice);
+  const submit = () => {
+    if (action==='predesignated_substitute' || action==='retroactive_rest' || action==='restore') {
+      return save({kind:'holiday_pair',action,effectiveFrom:date,replacement,staffId:staff,reason});
+    }
+    return save({kind:'holiday',effectiveFrom:date,statutory:choice==='true',reason,...(staff!=='all' && {staffId:staff})});
+  };
   return <SectionCard>
     <Heading>日付別の休日指定</Heading>
     <Stack spacing={2}>
-      <Typography variant="body2">勤務規則に対して、指定した日のみ法定休日の扱いを変更します。後日の代休では元の休日区分は変わりません。</Typography>
+      <Typography variant="body2">職員ごとの指定を優先します。振替や代休は対象職員と両日をまとめて記録します。</Typography>
       <Stack direction={row} spacing={2}>
-        <DateTimeField required kind="date" label="休日指定日" value={date} onChange={e => setDate(e.target.value)}/>
-        <SelectField required label="休日区分" options={booleanOptions} value={choice} onChange={setChoice}/>
+        <SelectField label="休日の扱い" options={Object.entries(holidayLabels).map(([value,label])=>({value,label}))}
+          value={action} onChange={next=>{
+            setAction(next);
+            if (next!=='designation' && staff==='all') setStaff('');
+            else if (next==='designation' && !staff) setStaff('all');
+          }}/>
+        <SelectField label="休日を指定する職員" required={pair} options={[
+          ...(pair ? [] : [{value:'all',label:'全員'}]),
+          ...settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(-8)+'）'})),
+        ]} value={staff} onChange={setStaff}/>
+      </Stack>
+      {action==='predesignated_substitute' && <Alert severity="info">両日の開始前に登録してください。振替先には対象職員の勤務予定が必要です。</Alert>}
+      {action==='retroactive_rest' && <Alert severity="info">勤務を確認した休日の代休を記録します。元の休日の割増区分は変わりません。</Alert>}
+      {action==='restore' && <Alert severity="info">登録時と同じ職員・両日を指定して、元の休日区分に戻します。</Alert>}
+      <Stack direction={row} spacing={2}>
+        <DateTimeField required kind="date" label={pair?'元の法定休日':'休日指定日'} value={date} onChange={e => setDate(e.target.value)}/>
+        {pair ? <DateTimeField required kind="date" label="振替先・代休日" value={replacement} onChange={e=>setReplacement(e.target.value)}/>
+          : <SelectField required label="休日区分" options={booleanOptions} value={choice} onChange={setChoice}/>}
       </Stack>
       <AppTextField required label="指定理由" value={reason} onChange={e => setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
-      <AppButton variant="outlined" disabled={busy || !date || !choice || !reason.trim()}
-        onClick={() => void save({kind:'holiday', effectiveFrom:date, statutory:choice==='true', reason})}>休日指定を保存</AppButton>
-      {settings.holidays.map(h => <Typography key={h.at} variant="body2" sx={{overflowWrap:'anywhere'}}>
-        {h.workDate}　{h.statutory ? '法定休日' : '法定休日以外'}　{h.reason}（{timestamp(h.at)} 登録）
+      <AppButton variant="outlined" disabled={busy || !complete} onClick={() => void submit()}>休日指定を保存</AppButton>
+      {settings.holidays.map(h => <Typography key={h.at+h.workDate} variant="body2" sx={{overflowWrap:'anywhere'}}>
+        {h.staffId ? (h.name || '職員')+'（'+h.staffId.slice(-8)+'）' : '全員'}　{h.workDate}　{h.statutory ? '法定休日' : '法定休日以外'}
+        {h.pairedDate && <>　{h.kind==='restore'?'振替・代休の取消':holidayLabels[h.kind]}（{h.originalSide?'対応日':'元の休日'} {h.pairedDate}）</>}
+        　{h.reason}（{timestamp(h.at)} 登録）
       </Typography>)}
     </Stack>
   </SectionCard>;

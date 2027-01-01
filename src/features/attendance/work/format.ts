@@ -40,7 +40,19 @@ export function clockSeconds(time: string) {
   return h*3600 + m*60 + s;
 }
 
+export const holidayLabels = {
+  designation:'日付ごとに指定',
+  predesignated_substitute:'事前の振替休日',
+  retroactive_rest:'勤務後の代休',
+  restore:'振替・代休を取り消す',
+};
+
 const reasons: Record<string,string> = {
+  holiday_pair:'対象の職員と元の法定休日、法定休日以外の振替先を確認してください。取消は登録した日付の組を指定します。',
+  holiday_overlap:'対応する日の振替・代休を取り消してから変更してください。',
+  holiday_plan:'振替先に勤務予定がありません。対象の職員と勤務予定を確認してください。',
+  holiday_work:'元の休日に終了を確認できる実働が必要です。勤務内容を確認してください。',
+  holiday_timing:'振替は両日より前、代休は勤務終了後であることを確認してください。',
   pending:'申請や原本の承認待ちです。未承認の内容を確認してください。',
   planned:'予定のみです。実績を確認してください。',
   unconfirmed:'実績を確認し、勤務がなかった場合は非勤務にしてください。',

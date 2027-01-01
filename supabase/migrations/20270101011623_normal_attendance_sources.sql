@@ -74,7 +74,15 @@ create table private.attendance_work_holidays (
  holiday_id uuid primary key default gen_random_uuid(),
  organization_id uuid not null references public.organizations,
  work_date date not null check(isfinite(work_date)),
+ staff_id uuid references public.staffs,
  statutory boolean not null,
+ change_kind text not null default 'designation'
+   check(change_kind in ('designation','predesignated_substitute','retroactive_rest','restore')),
+ pair_id uuid, paired_date date, original_side boolean, pair_proof jsonb,
+ check(case when change_kind='designation' then num_nonnulls(pair_id,paired_date,original_side,pair_proof)=0
+   else num_nonnulls(staff_id,pair_id,paired_date,original_side,pair_proof)=5
+      and work_date<>paired_date and isfinite(paired_date) end),
+ unique(pair_id,original_side),
  actor_id uuid not null,
  reason text not null check(length(reason) between 1 and 500),
  request_id uuid not null,
@@ -253,15 +261,17 @@ returns integer language sql immutable strict security invoker set search_path='
  select coalesce(sum(upper(r)-lower(r)),0)::int from unnest(p_spans) r
 $$;
 
-create function private.attendance_rule_at(p_org uuid,p_day date)
+create function private.attendance_rule_at(p_org uuid,p_day date,p_staff uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$
  select jsonb_build_object('ruleId',r.rule_id,'effectiveFrom',r.effective_from,
    'weekStart',r.week_start,'weeklyHours',r.weekly_hours,'premiumStart',r.premium_start,
-   'holiday',r.holiday,'holidayId',h.holiday_id,
+   'holiday',r.holiday,'holidayId',h.holiday_id,'holidayKind',h.change_kind,
+   'pairedDate',h.paired_date,'originalSide',h.original_side,
    'statutory',coalesce(h.statutory,case when r.holiday>=0 then extract(dow from p_day)::int=r.holiday end))
  from private.attendance_work_rules r left join lateral (
-   select holiday_id,statutory from private.attendance_work_holidays
-   where organization_id=p_org and work_date=p_day order by recorded_at desc,holiday_id desc limit 1
+   select holiday_id,statutory,change_kind,paired_date,original_side from private.attendance_work_holidays
+   where organization_id=p_org and work_date=p_day and (staff_id is null or staff_id=p_staff)
+   order by (staff_id is not null) desc,recorded_at desc,holiday_id desc limit 1
  ) h on true
  where r.organization_id=p_org and r.effective_from<=p_day
  order by r.effective_from desc,r.recorded_at desc,r.rule_id desc limit 1
@@ -433,7 +443,7 @@ returns jsonb language plpgsql volatile security invoker set search_path='' set 
 declare
  scope jsonb:=private.attendance_staff_scope(p_org,p_staff,p_day);
  work_scope jsonb;
- rules jsonb:=private.attendance_rule_at(p_org,p_day);
+ rules jsonb:=private.attendance_rule_at(p_org,p_day,p_staff);
  plans int4multirange:=private.attendance_planned(p_org,p_staff,p_day);
  visits int4multirange:='{}'::int4multirange; office_work int4multirange:='{}'::int4multirange; additions int4multirange:='{}'::int4multirange;
  deductions int4multirange:='{}'::int4multirange; absence int4multirange:='{}'::int4multirange; worked int4multirange;
@@ -576,7 +586,8 @@ begin
    proof:=proof||jsonb_build_array(assignment.version,other->>'pin');
    if other->>'status' is distinct from 'ready' or other#>>'{scope,employerId}' is distinct from employer::text
      or other#>>'{scope,workerId}' is distinct from worker::text
-     or ((other->'rule')-'ruleId'-'effectiveFrom'-'holidayId') is distinct from ((d->'rule')-'ruleId'-'effectiveFrom'-'holidayId')
+     or exists(select from unnest(array['statutory','weekStart','premiumStart','weeklyHours']) k
+          where other->'rule'->k is distinct from d->'rule'->k)
      or absence && (other->>'worked')::int4multirange or (other->>'absence')::int4multirange && total
      or absence && (other->>'absence')::int4multirange
      or (paid>0 and (other->>'paidLeaveSeconds')::int>0) then
@@ -608,7 +619,7 @@ end $$;
 create function private.attendance_period_preview(p_org uuid,p_staff uuid,p_start date,p_end date)
 returns jsonb language plpgsql volatile security invoker set search_path='' as $$
 declare
- rule jsonb:=private.attendance_rule_at(p_org,p_start);
+ rule jsonb:=private.attendance_rule_at(p_org,p_start,p_staff);
  week_start int:=(rule->>'weekStart')::int; month_start int:=(rule->>'premiumStart')::int;
  week_limit int:=(rule->>'weeklyHours')::int*3600;
  since_day date; month_day date; d date; x jsonb; day_rules jsonb;
@@ -1139,9 +1150,11 @@ begin
        'weeklyHours',weekly_hours,'premiumStart',premium_start,'holiday',holiday,'at',recorded_at)
        order by effective_from desc,recorded_at desc) from private.attendance_work_rules
        where organization_id=p_org),'[]'),
-    'holidays',coalesce((select jsonb_agg(jsonb_build_object('workDate',work_date,'statutory',statutory,'reason',reason,
-       'at',recorded_at) order by work_date desc,recorded_at desc) from private.attendance_work_holidays
-       where organization_id=p_org),'[]'),
+    'holidays',coalesce((select jsonb_agg(jsonb_build_object('workDate',h.work_date,'statutory',h.statutory,
+       'reason',h.reason,'staffId',h.staff_id,'name',s.name,'kind',h.change_kind,'pairedDate',h.paired_date,
+       'originalSide',h.original_side,'at',h.recorded_at) order by h.work_date desc,h.recorded_at desc)
+       from private.attendance_work_holidays h left join public.staffs s on (s.organization_id,s.id)=(h.organization_id,h.staff_id)
+       where h.organization_id=p_org),'[]'),
     'staff',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) order by s.sort_order,s.name,s.id)
        from public.staffs s where s.organization_id=p_org and s.deleted_at is null and s.archived_at is null),'[]'),
     'limits',coalesce((select jsonb_agg(jsonb_build_object('name',s.name,'startsOn',l.period_from,
@@ -1159,19 +1172,117 @@ begin
  return result;
 end $$;
 
+-- One command records both ends. Replacing just one end would change
+-- the meaning of another period. Withdrawal likewise appends two rows.
+create function private.attendance_write_holidays(p_org uuid,p_request uuid,p_hash text,p_values jsonb)
+returns jsonb language plpgsql volatile security invoker set search_path='' as $$
+declare
+ staff uuid:=(p_values->>'staffId')::uuid;
+ original_day date:=(p_values->>'effectiveFrom')::date;
+ replacement_day date:=(p_values->>'replacement')::date;
+ action text:=case when p_values->>'kind'='holiday' then 'designation' else p_values->>'action' end;
+ why text:=nullif(btrim(p_values->>'reason'),'');
+ head private.attendance_work_holidays; peer private.attendance_work_holidays;
+ original jsonb; replacement jsonb; calendar jsonb; actual jsonb;
+ original_statutory boolean; replacement_statutory boolean;
+ proof jsonb; ended timestamptz; decided timestamptz;
+ root uuid:=gen_random_uuid(); pair uuid;
+begin
+ if why is null then return '{"status":"held","reason":"reason"}'::jsonb; end if;
+ if action is null or (action='designation' and p_values->>'kind'<>'holiday')
+    or action not in ('designation','predesignated_substitute','retroactive_rest','restore')
+    or (action<>'designation' and (staff is null or replacement_day is null or not isfinite(replacement_day)
+       or original_day=replacement_day)) then return '{"status":"held","reason":"holiday_pair"}'::jsonb; end if;
+ if staff is not null then
+   if private.attendance_can(p_org,staff,'attendance') is not true then
+     raise exception 'work_denied' using errcode='42501'; end if;
+   if (private.attendance_staff_scope(p_org,staff,original_day))->>'eligible' is distinct from 'true'
+      or (action<>'designation' and
+        (private.attendance_staff_scope(p_org,staff,replacement_day))->>'eligible' is distinct from 'true')
+      then return '{"status":"held","reason":"outside"}'::jsonb; end if;
+   perform private.attendance_lock_period(p_org,staff);
+ end if;
+ select * into head from private.attendance_work_holidays h where h.organization_id=p_org and h.work_date=original_day
+   and h.staff_id is not distinct from staff order by h.recorded_at desc,h.holiday_id desc limit 1;
+ if action<>'designation' then
+   select * into peer from private.attendance_work_holidays h where h.organization_id=p_org and h.work_date=replacement_day
+     and h.staff_id=staff order by h.recorded_at desc,h.holiday_id desc limit 1;
+ end if;
+ if action='restore' then
+   if not coalesce(head.change_kind in ('predesignated_substitute','retroactive_rest')
+       and head.change_kind=peer.change_kind and head.pair_id=peer.pair_id
+       and head.paired_date=peer.work_date and peer.paired_date=head.work_date
+       and head.original_side and not peer.original_side,false)
+       then return '{"status":"held","reason":"holiday_pair"}'::jsonb; end if;
+   -- A designation recorded before the pair was explicitly verified as a
+   -- statutory holiday followed by a non-statutory replacement.
+   original_statutory:=true; replacement_statutory:=false;
+   proof:=jsonb_build_object('reverses',head.pair_id);
+ elsif head.change_kind in ('predesignated_substitute','retroactive_rest')
+    or peer.change_kind in ('predesignated_substitute','retroactive_rest') then
+   return '{"status":"held","reason":"holiday_overlap"}'::jsonb;
+ elsif action='designation' then
+   insert into private.attendance_work_holidays(holiday_id,organization_id,staff_id,work_date,statutory,reason,
+      actor_id,request_id,request_pin)
+    values(root,p_org,staff,original_day,(p_values->>'statutory')::boolean,why,auth.uid(),p_request,p_hash);
+   return jsonb_build_object('status','applied','id',root);
+ else
+   original:=private.attendance_rule_at(p_org,original_day,staff);
+   replacement:=private.attendance_rule_at(p_org,replacement_day,staff);
+   if original->'statutory' is distinct from 'true'::jsonb or replacement->'statutory' is distinct from 'false'::jsonb
+     then return '{"status":"held","reason":"holiday_pair"}'::jsonb; end if;
+   proof:=jsonb_build_object('original',original,'replacement',replacement);
+   if action='predesignated_substitute' then
+      -- The replacement must have an actual assignment. An empty roster
+      -- alone cannot establish that it is a normal scheduled workday.
+      if isempty(private.attendance_planned(p_org,staff,replacement_day)) then
+         return '{"status":"held","reason":"holiday_plan"}'::jsonb; end if;
+      proof:=proof||jsonb_build_object('replacementPlan',private.attendance_planned(p_org,staff,replacement_day)::text);
+   else
+      actual:=private.attendance_day(p_org,staff,original_day);
+      if actual->>'status' is distinct from 'ready' or coalesce((actual->>'workedSeconds')::int,0)<=0
+        or actual->>'continues'<>'{}' then return '{"status":"held","reason":"holiday_work"}'::jsonb; end if;
+      select (original_day::timestamp at time zone 'Asia/Tokyo')+max(upper(s))*interval '1 second'
+        into ended from unnest((actual->>'worked')::int4multirange) s;
+      proof:=proof||jsonb_build_object('workPin',actual->'pin');
+   end if;
+   decided:=clock_timestamp();
+   calendar:=jsonb_build_object('status','approved','days',jsonb_build_array(
+      jsonb_build_object('day',original_day,'statutoryHoliday',true,'version',root),
+      jsonb_build_object('day',replacement_day,'statutoryHoliday',false,'scheduledHoliday',false,'version',root)),
+      'adjustments',jsonb_build_array(jsonb_build_object('kind',action,'decidedAt',decided,'originalDutyEndedAt',ended,
+        'originalDay',original_day,'replacementDay',replacement_day,'originalVersion',root,'replacementVersion',root)));
+   -- Reuse the confirmed #296 distinction, including the strict JST
+   -- midnight cutoff. A later rest does not remove a holiday premium.
+   original_statutory:=(private.attendance_v2_classify_holiday_day(calendar,original_day)->>'statutoryHoliday')::boolean;
+   replacement_statutory:=(private.attendance_v2_classify_holiday_day(calendar,replacement_day)->>'statutoryHoliday')::boolean;
+   if original_statutory is null or replacement_statutory is null then
+     return '{"status":"held","reason":"holiday_timing"}'::jsonb; end if;
+   proof:=proof||jsonb_build_object('adjustments',calendar->'adjustments');
+ end if;
+ pair:=root;
+ insert into private.attendance_work_holidays(holiday_id,organization_id,staff_id,work_date,statutory,reason,actor_id,
+    request_id,request_pin,change_kind,pair_id,paired_date,original_side,pair_proof)
+ values
+   (root,p_org,staff,original_day,original_statutory,why,auth.uid(),p_request,p_hash,action,pair,replacement_day,true,proof),
+   (gen_random_uuid(),p_org,staff,replacement_day,replacement_statutory,why,auth.uid(),gen_random_uuid(),p_hash,
+       action,pair,original_day,false,proof);
+ return jsonb_build_object('status','applied','id',root);
+end $$;
+
 create function public.set_attendance_work_settings(p_org uuid,p_request uuid,p_pin text,p_command jsonb)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
  k text:=p_command->>'kind'; d date:=(p_command->>'effectiveFrom')::date;
  staff uuid:=(p_command->>'staffId')::uuid; expiry date:=(p_command->>'until')::date;
- reason text:=nullif(btrim(p_command->>'reason'),''); label_text text:=nullif(btrim(p_command->>'label'),'');
+ label_text text:=nullif(btrim(p_command->>'label'),'');
  request_hash text:=private.attendance_v2_month_close_hash(jsonb_build_array(p_pin,p_command));
- replay record; result_id uuid;
+ replay record; result_id uuid; response jsonb;
 begin
  perform private.attendance_actor(p_org);
  if private.attendance_can(p_org,null,'work_settings') is not true then
    raise exception 'work_denied' using errcode='42501'; end if;
- if not coalesce(k in ('rule','holiday','grant','limit') and isfinite(d) and p_request is not null,false) then
+ if not coalesce(k in ('rule','holiday','holiday_pair','grant','limit') and isfinite(d) and p_request is not null,false) then
    raise exception 'invalid_settings' using errcode='22023'; end if;
  perform pg_advisory_xact_lock(hashtextextended('attendance-rules:'||p_org::text,0));
  select * into replay from (
@@ -1195,11 +1306,10 @@ begin
      holiday,actor_id,request_id,request_pin)
    values(p_org,d,(p_command->>'weekStart')::int,(p_command->>'weeklyHours')::int,(p_command->>'premiumStart')::int,
      (p_command->>'holiday')::int,auth.uid(),p_request,request_hash) returning rule_id into result_id;
- elsif k='holiday' then
-   if reason is null then return '{"status":"held","reason":"reason"}'::jsonb; end if;
-   insert into private.attendance_work_holidays(organization_id,work_date,statutory,reason,actor_id,request_id,request_pin)
-   values(p_org,d,(p_command->>'statutory')::boolean,reason,auth.uid(),p_request,request_hash)
-   returning holiday_id into result_id;
+ elsif k in ('holiday','holiday_pair') then
+   response:=private.attendance_write_holidays(p_org,p_request,request_hash,p_command);
+   if response->>'status'<>'applied' then return response; end if;
+   result_id:=(response->>'id')::uuid;
  elsif k='limit' then
    if staff is null or private.attendance_can(p_org,staff,'attendance') is not true then
      raise exception 'work_denied' using errcode='42501'; end if;
@@ -1248,7 +1358,9 @@ begin
  if fact->>'status'='excluded' then return fact-'pin'; end if;
  card:=jsonb_build_object('workDate',p_day,'pin',fact->'pin','status',fact->'status','reason',fact->'reason',
     'workedSeconds',fact->'workedSeconds','plannedSeconds',fact->'plannedSeconds','nonwork',fact->'nonwork',
-    'holiday',fact#>'{rule,statutory}','paidLeaveSeconds',fact->'paidLeaveSeconds','fullLeave',fact->'fullLeave',
+    'holiday',fact#>'{rule,statutory}','holidayKind',fact#>'{rule,holidayKind}',
+    'pairedDate',fact#>'{rule,pairedDate}','originalSide',fact#>'{rule,originalSide}',
+    'paidLeaveSeconds',fact->'paidLeaveSeconds','fullLeave',fact->'fullLeave',
     'pending',coalesce((select jsonb_agg(e.event_id order by e.revision) from private.attendance_live_events(p_org,p_staff,p_day) e
       where e.state='pending'),'[]'));
  if not p_detail then return card; end if;
@@ -1470,7 +1582,8 @@ revoke all on function
  private.attendance_lock_period(uuid,uuid),
  private.attendance_work_audit(uuid,text,text,uuid,uuid),
  private.attendance_duration(int4multirange),
- private.attendance_rule_at(uuid,date),
+ private.attendance_rule_at(uuid,date,uuid),
+ private.attendance_write_holidays(uuid,uuid,text,jsonb),
  private.attendance_planned(uuid,uuid,date),
  private.attendance_claim_state(uuid,uuid),
  private.attendance_can_claim(uuid,uuid,uuid),

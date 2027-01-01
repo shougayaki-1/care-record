@@ -350,6 +350,55 @@ select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12
 select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')#>>'{days,11,overtimeNightSeconds}',
  '7200','night and overtime intersection retains its seconds');
 
+-- Individual holiday dates do not change a colleague's calendar. The
+-- replacement really is assigned in the ordinary schedule before the swap.
+select set_config('work.sunday',(date_trunc('week',statement_timestamp() at time zone 'Asia/Tokyo')::date+20)::text,true);
+insert into public.shifts(id,organization_id,client_id,start_at,end_at) values
+ (pg_temp.w(42),pg_temp.w(11),pg_temp.w(30),
+   (current_setting('work.sunday')::date+1+time '09:00') at time zone 'Asia/Tokyo',
+   (current_setting('work.sunday')::date+1+time '17:00') at time zone 'Asia/Tokyo');
+insert into public.shift_staffs(shift_id,staff_id) values(pg_temp.w(42),pg_temp.w(24));
+set local role authenticated;
+select pg_temp.login(1);
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-12-13',
+ 'staffId',pg_temp.w(24),'statutory',false,'reason','individual calendar'))->>'status','applied',
+ 'explicit date for an individual employee');
+select is(pg_temp.day('2026-12-13',24)->>'holiday','false','the selected employee has a regular day');
+select is(pg_temp.day('2026-12-13',23)->>'holiday','true','another same-office Sunday stays statutory');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom',current_setting('work.sunday'),
+ 'replacement',current_setting('work.sunday')::date+1,'staffId',pg_temp.w(24),'action','predesignated_substitute',
+ 'reason','prior arrangement'))->>'status','applied','both future dates are designated together');
+select is(pg_temp.day(current_setting('work.sunday')::date,24)->>'holiday','false','former holiday now a workday');
+select is(pg_temp.day(current_setting('work.sunday')::date+1,24)->>'holiday','true','substitute is statutory');
+select is(pg_temp.day(current_setting('work.sunday')::date+1,24)->>'workedSeconds',null::text,
+ 'the schedule does not become an actual attendance or nonwork statement');
+select is(pg_temp.day(current_setting('work.sunday')::date,23)->>'holiday','true','a peer keeps the original Sunday');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom',current_setting('work.sunday'),
+ 'staffId',pg_temp.w(24),'statutory',true,'reason','only one side'))->>'reason','holiday_overlap',
+ 'a currently paired date cannot be replaced alone');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom',current_setting('work.sunday'),
+ 'replacement',current_setting('work.sunday')::date+1,'staffId',pg_temp.w(24),'action','restore',
+ 'reason','agreement withdrawn'))->>'status','applied','two dates restored in the same operation');
+select is(pg_temp.day(current_setting('work.sunday')::date,24)->>'holiday','true','original Sunday restored');
+select is(pg_temp.day(current_setting('work.sunday')::date+1,24)->>'holiday','false','original workday restored');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom','2026-10-18',
+ 'replacement','2026-10-19','staffId',pg_temp.w(21),'action','predesignated_substitute',
+ 'reason','late designation'))->>'reason','holiday_timing','no retroactive predesignation');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday_pair','effectiveFrom','2026-12-06',
+ 'replacement','2026-12-14','staffId',pg_temp.w(23),'action','retroactive_rest',
+ 'reason','compensatory rest'))->>'status','applied','later compensatory rest stays distinct');
+select is(pg_temp.day('2026-12-14',23)->>'holiday','false','a rest day does not itself become a statutory holiday');
+select is(pg_temp.day('2026-12-14',23)->>'workedSeconds',null::text,'rest does not silently declare no work');
+select is(pg_temp.day('2026-12-06',23)->>'pairedDate','2026-12-14','rest date appears in the actual day history');
+select throws_ok($$select pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-12-13',
+ 'staffId',pg_temp.w(22),'statutory',false,'reason','other office'))$$,'42501','work_denied',
+ 'individual designation is scoped to the office');
+reset role;
+select is(private.attendance_period_preview(pg_temp.w(11),pg_temp.w(23),'2026-12-01','2026-12-13')->>'holidaySeconds',
+ '28800','later rest preserves all holiday premium seconds');
+select is((select count(*) from private.attendance_work_holidays where staff_id=pg_temp.w(24) and paired_date is not null),
+ 4::bigint,'restoration appends two records and preserves both original dates');
+
 -- Long continuous duty runs from 20:00 until 07:00 with one explicit hour
 -- of leave from work, giving two daily overtime hours at the end.
 set local role authenticated;

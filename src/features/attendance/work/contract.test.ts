@@ -46,6 +46,15 @@ describe('JST dates, partial work and original precision',()=>{
     expect(accepts({...cmd,intervals:[{...line,staffName:'private'}]})).toBe(false);
     expect(accepts({...cmd,intervals:[],verb:'resubmit',eventId:staff})).toBe(false);
   });
+  it('requires a specific employee and two distinct days for any paired holiday change',()=>{
+    const valid=(command:unknown)=>workMutation.safeParse({operation:'settings',request,pin:event.pin,command}).success;
+    const pair={kind:'holiday_pair',effectiveFrom:'2027-01-03',replacement:'2027-01-04',staffId:staff,reason:'振替'};
+    expect(valid({...pair,action:'predesignated_substitute'})).toBe(true);
+    expect(valid({...pair,action:'restore',replacement:pair.effectiveFrom})).toBe(false);
+    expect(valid({...pair,action:'retroactive_rest',staffId:undefined})).toBe(false);
+    expect(valid({...pair,action:'restore',reason:' '})).toBe(false);
+    expect(valid({...pair,action:'predesignated_substitute',decidedAt:'2026-12-01'})).toBe(false);
+  });
   it('requires a confirmed target or check and rejects mismatched leave limits',()=>{
     const valid=(command:unknown)=>workMutation.safeParse({operation:'settings',request,pin:event.pin,command}).success;
     const term={staffId:staff,effectiveFrom:'2026-12-01',until:'2027-01-01'};

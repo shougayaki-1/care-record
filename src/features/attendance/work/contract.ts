@@ -56,13 +56,17 @@ const reviewCommand = z.discriminatedUnion('verb', [
   z.strictObject({verb: z.literal('remand'), reason}),
   z.strictObject({verb: z.literal('resubmit'), startAt: instant, endAt: instant, hours: z.number().positive().max(24), reason}),
 ]);
+const adjustment = z.enum(['predesignated_substitute','retroactive_rest','restore']);
+const holidayKind = z.enum(['designation',...adjustment.options]);
 const settingsCommand = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('rule'), regime: z.literal('ordinary'), effectiveFrom: day,
     weekStart: count.max(6), weeklyHours: z.union([z.literal(40), z.literal(44)]),
     premiumStart: count.positive().max(28), holiday: z.int().min(-1).max(6),
   }),
-  z.strictObject({ kind: z.literal('holiday'), effectiveFrom: day, statutory: z.boolean(), reason }),
+  z.strictObject({ kind: z.literal('holiday'), effectiveFrom: day, staffId:id.optional(), statutory: z.boolean(), reason }),
+  z.strictObject({kind:z.literal('holiday_pair'),effectiveFrom:day,staffId:id,replacement:day,reason,action:adjustment})
+    .refine(c=>c.effectiveFrom!==c.replacement),
   z.strictObject({
     kind:z.literal('limit'),staffId:id,effectiveFrom:day,until:day,
     target:count.positive().max(2678400).optional(),cap:count.max(2678400).optional(),
@@ -132,6 +136,7 @@ const pair = z.tuple([count,count]);
 const workDay = z.object({
   workDate: day, status: z.enum(['ready','held','excluded']), reason: z.string().nullable(),
   workedSeconds: count.nullable(), plannedSeconds: count.optional(), nonwork: z.boolean().optional(),
+  holidayKind:holidayKind.nullable().optional(),pairedDate:day.nullable().optional(),originalSide:z.boolean().nullable().optional(),
   holiday: z.boolean().nullable().optional(), paidLeaveSeconds: count.optional(), fullLeave: z.boolean().optional(),
   previousDuty:id.nullable().optional(), pin: pin.optional(), pending: z.array(id).default([]), sources: z.array(source).default([]),
   history: z.array(event).default([]), lots: z.array(lot).default([]),
@@ -175,7 +180,9 @@ export const workSettings = z.object({
   pin,
   rules: z.array(z.object({effectiveFrom: day, weekStart: count, weeklyHours: count, premiumStart: count,
     holiday: z.int(), at: instant})),
-  holidays: z.array(z.object({workDate:day, statutory:z.boolean(), reason:z.string(), at:instant})),
+  holidays: z.array(z.object({workDate:day, statutory:z.boolean(), reason:z.string(), at:instant,
+    staffId:id.nullable(),name:z.string().nullable(),kind:holidayKind,pairedDate:day.nullable(),originalSide:z.boolean().nullable(),
+  })),
   staff: z.array(z.object({id,name:z.string()})),
   limits:z.array(z.object({
     staffId:id,name:z.string(),startsOn:day,until:day,target:count.nullable(),cap:count.nullable(),

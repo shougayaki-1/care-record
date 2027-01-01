@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Chip, Divider, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField, SwitchField } from '@/components/ui';
 import type { EventCommand, WorkDay, WorkEvent, WorkStaff } from '@/features/attendance/work/contract';
-import { clock, clockSeconds, dateShift, dayLabel, duration, monthOf, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
+import { clock, clockSeconds, dateShift, dayLabel, duration, holidayLabels, monthOf, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
 import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
 import { ExternalEvidence, ExternalForm } from './ExternalWork';
 import { ClaimReview } from './ClaimReview';
@@ -204,6 +204,8 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
           <Typography component="h2" variant="h6">{shortDate(day.workDate)}の勤務</Typography>
           <Chip label={dayLabel(day)} color={complete?'success':'default'} size="small"/>
           {day.holiday && <Chip label="法定休日" size="small"/>}
+          {day.pairedDate && day.holidayKind && day.holidayKind!=='restore' &&
+            <Typography variant="body2">{holidayLabels[day.holidayKind]}　{day.originalSide?'対応日':'元の休日'} {day.pairedDate}</Typography>}
         </Stack>
         {day.workedSeconds!==null && <Typography variant="h5" component="p" data-testid="day-worked">
           {complete?'実働':'反映済み'}　{duration(day.workedSeconds)}
