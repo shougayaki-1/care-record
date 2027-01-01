@@ -110,7 +110,7 @@ export function WorkNotice({ operations }: {operations: WorkOperations}) {
 }
 
 function BoxedRows({rows}: {rows: Row[]}) {
-  return <Stack sx={{maxHeight: 250, overflow: 'auto', overflowWrap: 'anywhere'}}>
+  return <Stack tabIndex={0} role="group" aria-label="対象ごとの処理結果" sx={{maxHeight: 250, overflow: 'auto', overflowWrap: 'anywhere'}}>
     {rows.map(r => <Typography key={r.request} variant="body2">{r.label}　{describe(r.outcome)}</Typography>)}
   </Stack>;
 }

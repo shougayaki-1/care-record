@@ -56,7 +56,7 @@ function Selection({subject, options, operations, mode}:{
     if (!await confirm({
       title:action,
       message:<>{subject}　{targets.length}件
-        <Box component="ul" sx={{pl:2,maxHeight:230,overflow:'auto',overflowWrap:'anywhere'}}>
+        <Box component="ul" tabIndex={0} aria-label="一括操作の対象" sx={{pl:2,maxHeight:230,overflow:'auto',overflowWrap:'anywhere'}}>
           {targets.map(t=><li key={t.id}>{t.label}</li>)}
         </Box></>,
       confirmText:action,
@@ -74,7 +74,8 @@ function Selection({subject, options, operations, mode}:{
         {targets.length ? '選択を解除' : options.length>100 ? '先頭100件を選択' : nonwork ? '未確認日を選択' : '承認待ちを選択'}
       </AppButton>
     </Stack>
-    <Box sx={{maxHeight:220,overflow:'auto',overflowWrap:'anywhere'}}>
+    <Box sx={{maxHeight:220,overflow:'auto',overflowWrap:'anywhere',
+      '& .MuiFormControlLabel-root':{ml:0,mr:1,maxWidth:'100%'}}}>
       <CheckboxGroupField options={options} row={nonwork} value={selected} onChange={setSelected}
         getOptionValue={t=>t.id} getOptionLabel={t=>t.label} disabled={operations.disabled}/>
     </Box>

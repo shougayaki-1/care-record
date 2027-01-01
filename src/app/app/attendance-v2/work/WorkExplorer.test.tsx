@@ -93,7 +93,7 @@ it('一覧で承認待ちを探し、選択職員の暦と日別原本を追加�
   for (const link of links) {
     const back = new URL(sourceReturnHref(new URL(link.href).searchParams)!,window.location.origin);
     expect(back.pathname).toBe(destinations.work);
-    expect(Object.fromEntries(back.searchParams)).toMatchObject({...range,staff:id(1),day:date});
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({...range,staff:id(1),day:date,workStatus:'pending'});
     expect(back.searchParams.has('filter')).toBe(false);
   }
   fireEvent.keyDown(detail,{key:'Escape'});
@@ -158,6 +158,7 @@ it('給与の選択条件を権限がある時だけ戻り先に保持し、勤�
 });
 
 it('内勤原本を一度だけ承認し、読戻した実働で締めを可能にする',async()=>{
+  vi.setSystemTime(new Date('2027-02-03T03:00:00Z'));
   show(period+'&staff='+staff.id+'&day='+date);
   const totals = {officeOnly:false,overtimeSeconds:0,over60Seconds:0,nightSeconds:0,holidaySeconds:0,paidLeaveSeconds:0};
   const periodData:WorkPeriod = {
@@ -265,4 +266,37 @@ it('本人の原本からも同じ日の同じリンクに戻り、管理一覧�
   await waitFor(()=>expect(document.activeElement?.getAttribute('data-work-source')).toBe(id(5)));
   expect(mock.read).toHaveBeenCalledTimes(2);
   for (const [,q] of mock.read.mock.calls) expect(q).toMatchObject({employee:true,selected:'',filter:''});
+});
+
+it('締め後の差分と訂正理由を表示し、同じ職員・期間の前版を指定して締め直す',async()=>{
+  vi.setSystemTime(new Date('2027-02-03T03:00:00Z'));
+  show(period+'&staff='+staff.id+'&day='+date);
+  const totals = {officeOnly:false,overtimeSeconds:0,over60Seconds:0,nightSeconds:0,holidaySeconds:0,paidLeaveSeconds:0};
+  const prior = {...totals,id:id(60),version:1,actor:'担当者',at:'2027-02-01T00:00:00Z',current:false,reason:null,
+    workedSeconds:10800,previousSeconds:null,changes:[]};
+  const seal:WorkPeriod = {...totals,pin,status:'ready',reason:null,checkDate:null,workedSeconds:14400,
+    dailySeconds:0,additionalWeeklySeconds:0,history:[prior]};
+  const corrected:WorkStaff = {...staff,period:seal,days:days.map(d=>d.workDate!==date ? d :
+    {...d,status:'ready',reason:null,workedSeconds:7200,sources:d.sources.map(s=>({...s,state:'approved'}))})};
+  const reason = '内勤の訂正を反映';
+  const next = {...prior,id:id(61),version:2,reason,current:true,workedSeconds:14400,previousSeconds:10800,
+    changes:[{workDate:date,before:3600,after:7200}]};
+  mock.read.mockResolvedValueOnce(result([corrected],[])).mockResolvedValue(result([{
+    ...corrected,period:{...seal,pin:'b'.repeat(64),history:[next,prior]},
+  }],[]));
+  mock.save.mockResolvedValue({ok:true,data:[{status:'applied'}]});
+  render(view());
+  await screen.findByText(/前回との差\s+＋1時間/);
+  const close = button('訂正後の勤務を締める');
+  expect(close.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByLabelText(/^締め直す理由/),{target:{value:reason}});
+  fireEvent.click(close);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'締めを確定'}));
+  await screen.findByText('締め済み（第2版）');
+  expect(mock.save).toHaveBeenCalledExactlyOnceWith('org',[expect.objectContaining({
+    operation:'close',staff:staff.id,...range,pin,prior:prior.id,reason,
+  })]);
+  expect(screen.getByText(/過去の締め.*第1版.*実働 3時間/)).toBeTruthy();
+  expect(screen.getByText(/2027-01-07 1時間 → 2時間/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'訂正後の勤務を締める'})).toBeNull();
 });

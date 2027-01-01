@@ -72,8 +72,8 @@ function Sources({day,staff,operations,enabled,returnHref,reviews,onSource}:{
     </>}
     {day.sources.map((s,i) => {
       const path = workSourceHref(s,day.workDate,returnHref);
-      const review = s.kind==='internal' && s.state==='pending' && staff.review &&
-        reviews.find(r=>r.id===s.recordId && r.staffId===staff.id && r.review && r.status==='pending');
+      const reviewIndex = path && s.kind==='internal' && s.state==='pending' && staff.review
+        ? reviews.findIndex(r=>r.id===s.recordId && r.staffId===staff.id && r.review && r.status==='pending') : -1;
       return <Stack key={s.revision+i} sx={{borderTop:1,borderColor:'divider',pt:1}}>
         <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
         <Stack flex="1 1 13rem" sx={{minWidth:0}}>
@@ -87,8 +87,8 @@ function Sources({day,staff,operations,enabled,returnHref,reviews,onSource}:{
           onClick={e=>{if (s.recordId && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) onSource(s.recordId);}}
           aria-description={(s.kind==='visit'?'提供記録':'内勤')+' '+clock(s.start)+'〜'+clock(s.end)}>原本を開く</AppButton>}
         </Stack>
-        {path && review && <AppButton variant="outlined" onClick={()=>{
-          const target = document.getElementById('work-review-'+review.id);
+        {reviewIndex>=0 && <AppButton variant="outlined" onClick={()=>{
+          const target = document.getElementById('work-review-'+reviewIndex);
           if (target instanceof HTMLDetailsElement) {
             target.open = true;
             target.querySelector('summary')?.focus();
