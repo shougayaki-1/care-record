@@ -10,22 +10,22 @@
 |---|---|---|---|---|---|
 |M0|[#316](https://github.com/shougayaki-1/care-record/issues/316)（更新）|F01|P0 W0|A|なし|
 |M1|[#725](https://github.com/shougayaki-1/care-record/issues/725)（更新）|F02＋F03の既存手順表示|P0 W0→W1|F|M0|
-|G1|[MCP][P1] 手順・設定検索と原因診断、正規の解決導線（新規）|F03＋F13共通説明|P1 W1|F|M0、M1|
-|R1|[MCP][P1] 提供記録の入力・未承認修正・差戻し再提出の縦断（新規）|F04|P1 W1→W2|B|M0、M1|
-|R2|[MCP][P1] AI取込候補の照会・選択・正式記録作成（新規）|F05|P1 W1→W2|B|M0、M1、R1|
+|G1|[#851](https://github.com/shougayaki-1/care-record/issues/851) [MCP][P1] 手順・設定検索と原因診断、正規の解決導線（新規）|F03＋F13共通説明|P1 W1|F|M0、M1|
+|R1|[#852](https://github.com/shougayaki-1/care-record/issues/852) [MCP][P1] 提供記録の入力・未承認修正・差戻し再提出の縦断（新規）|F04|P1 W1→W2|B|M0、M1|
+|R2|[#853](https://github.com/shougayaki-1/care-record/issues/853) [MCP][P1] AI取込候補の照会・選択・正式記録作成（新規）|F05|P1 W1→W2|B|M0、M1、R1|
 |R2a|[#314](https://github.com/shougayaki-1/care-record/issues/314)（更新）|F05の既存認可境界|P1 W1→W2|B|M0|
-|R3|[MCP][P1] 提供記録の品質点検・単件/一括承認と差戻しの正式処理（新規）|F06|P1 W1→W2|B|M0、M1|
-|R4|[MCP][P1] 紙帳票・資料からの利用者別フォーム候補と正式適用（新規）|F14＋F17のフォーム影響|P1 W2→W3|B|M0、M1|
-|T0|[MCP][P1] 本人の予定・記録・勤怠・公開明細ダッシュボード（新規）|F08|P1 W1|C|M0、M1|
-|T1|[MCP][P1] 内勤・手入力補完・休暇の登録と申請/承認（新規）|F07|P1 W1→W2|C|M0、M1|
-|T2|[MCP][P1] 管理者の勤務実績・原本確認・訂正再計算・月締め（新規）|F09＋F17の勤怠影響|P1 W1→W2|C|M0、M1|
-|P1|[MCP][P1] 給与の正式計算・確認・確定・明細公開と既存出力（新規）|F10＋F17の給与影響|P1 W1→W2|D|M0、M1|
+|R3|[#854](https://github.com/shougayaki-1/care-record/issues/854) [MCP][P1] 提供記録の品質点検・単件/一括承認と差戻しの正式処理（新規）|F06|P1 W1→W2|B|M0、M1|
+|R4|[#855](https://github.com/shougayaki-1/care-record/issues/855) [MCP][P1] 紙帳票・資料からの利用者別フォーム候補と正式適用（新規）|F14＋F17のフォーム影響|P1 W2→W3|B|M0、M1|
+|T0|[#856](https://github.com/shougayaki-1/care-record/issues/856) [MCP][P1] 本人の予定・記録・勤怠・公開明細ダッシュボード（新規）|F08|P1 W1|C|M0、M1|
+|T1|[#857](https://github.com/shougayaki-1/care-record/issues/857) [MCP][P1] 内勤・手入力補完・休暇の登録と申請/承認（新規）|F07|P1 W1→W2|C|M0、M1|
+|T2|[#858](https://github.com/shougayaki-1/care-record/issues/858) [MCP][P1] 管理者の勤務実績・原本確認・訂正再計算・月締め（新規）|F09＋F17の勤怠影響|P1 W1→W2|C|M0、M1|
+|P1|[#859](https://github.com/shougayaki-1/care-record/issues/859) [MCP][P1] 給与の正式計算・確認・確定・明細公開と既存出力（新規）|F10＋F17の給与影響|P1 W1→W2|D|M0、M1|
 |P2|[#287](https://github.com/shougayaki-1/care-record/issues/287)（更新）|F13＋F17（勤務/給与規程の構造差分）|P1 W2→W3|D|M0、M1|
 |P3|[#304](https://github.com/shougayaki-1/care-record/issues/304)（更新）|F17の厳密な非保存試算|P1（条件付き） W3|D|M0|
-|S1|[MCP][P1] シフトの参照・候補比較・正式作成/変更/取消/復元（新規）|F11|P1 W1→W3|E|M0、M1|
-|S2|[MCP][P2] 勤務表からひな形・例外抽出、保存と月次展開（新規）|F15＋F17のひな形比較|P2 W4（前提をW2に共用）|E|M0、M1、S1|
-|S3|[MCP][P1] 運営・予実・統計の横断分析と既存正式帳票/独自レポート（新規）|F12|P1 W1→W3|E|M0、M1|
-|M2|[MCP][P2] 職員・利用者・担当・交通費・ロール等の設定支援と正式操作（新規）|F16＋F17の共通設定影響|P2 W4（限定カタログをW1–2共用）|E（A/Dと権限境界調整）|M0、M1|
+|S1|[#860](https://github.com/shougayaki-1/care-record/issues/860) [MCP][P1] シフトの参照・候補比較・正式作成/変更/取消/復元（新規）|F11|P1 W1→W3|E|M0、M1|
+|S2|[#861](https://github.com/shougayaki-1/care-record/issues/861) [MCP][P2] 勤務表からひな形・例外抽出、保存と月次展開（新規）|F15＋F17のひな形比較|P2 W4（前提をW2に共用）|E|M0、M1、S1|
+|S3|[#862](https://github.com/shougayaki-1/care-record/issues/862) [MCP][P1] 運営・予実・統計の横断分析と既存正式帳票/独自レポート（新規）|F12|P1 W1→W3|E|M0、M1|
+|M2|[#863](https://github.com/shougayaki-1/care-record/issues/863) [MCP][P2] 職員・利用者・担当・交通費・ロール等の設定支援と正式操作（新規）|F16＋F17の共通設定影響|P2 W4（限定カタログをW1–2共用）|E（A/Dと権限境界調整）|M0、M1|
 |N1|[#315](https://github.com/shougayaki-1/care-record/issues/315)（更新）|F18|P2 W4|E|M0|
 
 ### 6担当での進め方

@@ -16,3 +16,6 @@
 5. モックの合成挙動は業務仕様を制定しない。 [設定支援7体験](mocks/settings.html) と [代表業務の統合モック](mocks/integrated.html) は実際の処理や本人確認が成立したことを示さない。[既存#725の資料/PR #726](https://github.com/shougayaki-1/care-record/pull/726) のマニュアル/承認モックは重複保存しない。
 
 正式仕様との矛盾がある場合、[AGENTS.md](../../AGENTS.md) と [通常版確定仕様](../attendance-normal-update-spec-20261231.md)・[既存業務の正本](../system-decisions.md) のデータ保全・計算・認可・監査を維持。実装着手時に最新main・V5統合PRの共有契約だけ局所確認。全調査を再実施しない。外部提供や本人確認の技術成立が未確認の場合、作業を製品完了扱いしない。今回作成の設計は実装許可や本番有効化ではない。
+
+## GitHub実装計画
+親 [#850](https://github.com/shougayaki-1/care-record/issues/850)・[19実装単位の登録済みIssue索引](issue-index.md)。実装開始は別途指示。
