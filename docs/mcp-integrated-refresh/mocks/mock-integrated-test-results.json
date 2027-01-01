@@ -1,5 +1,5 @@
 {
-  "total": 114,
+  "total": 128,
   "checks": [
     {
       "engine": "chromium",
@@ -133,6 +133,11 @@
     },
     {
       "engine": "chromium",
+      "check": "own text same empty month",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
       "check": "own link context mock",
       "ok": true
     },
@@ -159,6 +164,16 @@
     {
       "engine": "chromium",
       "check": "non-ui fallback",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "planned text same metric and period",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "actual text same missing values",
       "ok": true
     },
     {
@@ -279,6 +294,26 @@
     {
       "engine": "chromium",
       "check": "no overflow 320 stats (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings sample generates",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings rejected input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings blank input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings changed input cannot preview old candidate",
       "ok": true
     },
     {
@@ -418,6 +453,11 @@
     },
     {
       "engine": "webkit",
+      "check": "own text same empty month",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
       "check": "own link context mock",
       "ok": true
     },
@@ -444,6 +484,16 @@
     {
       "engine": "webkit",
       "check": "non-ui fallback",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "planned text same metric and period",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "actual text same missing values",
       "ok": true
     },
     {
@@ -564,6 +614,26 @@
     {
       "engine": "webkit",
       "check": "no overflow 320 stats (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings sample generates",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings rejected input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings blank input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings changed input cannot preview old candidate",
       "ok": true
     },
     {

@@ -19,9 +19,10 @@ function changeMode(n){mode=n;reset();render();document.querySelector('h2')?.foc
 function rstate(r){return r.st==='hold'?'対象外':r.st==='question'&&!String(r.val).trim()?'要確認':r.edited?'編集済み':'候補'}
 function eligible(r){return r.st!=='hold'&&String(r.val).trim()!==''}
 function selected(){return rows.filter(r=>r.sel&&eligible(r))}
-function generate(){if(input.trim()!==defs[mode].task.trim()&&input.trim()!==''){out='この文章は模擬解析の対象外です。サンプルの指示を使用するか、内容を手動編集する例を試してください。任意の文は解析しません。';render();return}if(input.trim()===''){out='指示を入力してください。';render();return}rows=defs[mode].rows.map((r,i)=>({id:i,name:r[0],scope:r[1],cur:r[2],val:r[3],evidence:r[4],st:r[5],opts:r[6],sel:r[5]==='ok',edited:false}));stage=1;out='';stale=false;render()}
-function preview(){const picked=selected();if(!picked.length){out='確認できる候補を1件以上選択してください。';render();return}stage=2;out='';render()}
-function result(){if(stale){out='対象版が変更されました。この候補は確認不可。再取得・再作成してください。';render();return}confirm.querySelector('#confirmText').textContent=selected().length+'件の候補をローカルで確認します。対象外・未確認・未選択は反映しません。';confirm.showModal()}
+function invalidate(message){rows=[];stage=0;filter='all';stale=false;out=message;render()}
+function generate(){if(input.trim()!==defs[mode].task.trim()&&input.trim()!==''){invalidate('この文章は模擬解析の対象外です。サンプルの指示を使用するか、内容を手動編集する例を試してください。任意の文は解析しません。');return}if(input.trim()===''){invalidate('指示を入力してください。');return}rows=defs[mode].rows.map((r,i)=>({id:i,name:r[0],scope:r[1],cur:r[2],val:r[3],evidence:r[4],st:r[5],opts:r[6],sel:r[5]==='ok',edited:false}));stage=1;out='';stale=false;render()}
+function preview(){if(input.trim()!==defs[mode].task.trim()){invalidate('依頼文が変わりました。候補を再生成してください。');return}const picked=selected();if(!picked.length){out='確認できる候補を1件以上選択してください。';render();return}stage=2;out='';render()}
+function result(){if(input.trim()!==defs[mode].task.trim()){invalidate('依頼文が変わりました。候補を再生成してください。');return}if(stale){out='対象版が変更されました。この候補は確認不可。再取得・再作成してください。';render();return}confirm.querySelector('#confirmText').textContent=selected().length+'件の候補をローカルで確認します。対象外・未確認・未選択は反映しません。';confirm.showModal()}
 document.querySelector('#cancelReview').addEventListener('click',()=>confirm.close());
 document.querySelector('#finishReview').addEventListener('click',()=>{confirm.close();stage=3;out='';render()});
 function refreshSummary(){const s=selected().length;document.querySelector('#selectedN').textContent=s;document.querySelector('#unresolvedN').textContent=rows.filter(r=>r.st==='question'&&!String(r.val).trim()).length;document.querySelector('#toPreview').disabled=s===0||stale;}

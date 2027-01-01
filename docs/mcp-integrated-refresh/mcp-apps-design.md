@@ -73,3 +73,5 @@ Q36–44の万能UI化を避け、必要な設定候補・比較と読取を先�
 ### 追加操作モックの合成確認結果
 
 ChromiumとWebKitの隔離・オフラインブラウザにより各57項目、計114/114の合成チェックが合格。6体験の操作、対象外選択禁止・承認/差戻し対象の区別・共通理由・確定前の選択固定・Web確認の模擬往復・確認中止・版変更/権限失効・結果不明時の照会・シフト候補編集と個別結果・月締めの別合成状態読取・未設定給与の未計算・日別/一覧の選択保持・統計欠測と期間/指標切替・テキスト代替、各体験の1280/820/390/320px（48のエンジン×幅×体験確認）とJavaScript例外なし。外部通信を遮断した試験であり、実ChatGPT/Codex/Dotsや実認可・実際の給与計算/承認・業務結果の受入ではない。[合成検証結果](mocks/mock-integrated-test-results.json) に実測記録、PC/スマホ参考画像 [PC](mocks/mock-integrated-pc.png) / [スマートフォン](mocks/mock-integrated-mobile.png)。旧第4次42/42の合成確認とは別試験。必要ならPlaywright環境で `node docs/mcp-integrated-refresh/mocks/test-integrated-mock.cjs` を実行（ローカルにブラウザ導入済みの検証環境を用いる、製品CIへの常設追加を要求しない）。
+
+2027-01-01追補：初回114/114検証後、選択条件を保持するテキスト代替と設定候補の再生成拒否・依頼文不一致の7項目×2ブラウザを追加して128/128合格。[結果JSON](mocks/mock-integrated-test-results.json)。
