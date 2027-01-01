@@ -4480,6 +4480,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_attendance_own_closes: {
+        Args: { p_before?: string; p_org: string }
+        Returns: Json
+      }
       read_attendance_recalculation: {
         Args: {
           p_day?: string

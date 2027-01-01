@@ -6,7 +6,7 @@ import { attendanceNavigation, destinations, home, listLocation } from '@/featur
 import type { AttendanceAccess } from '@/features/attendance/settings';
 
 const mock = vi.hoisted(() => ({
-  org: 'first', user: 'member', path: '', get: vi.fn(), replace: vi.fn(),
+  org: 'first', user: 'member', path: '', get: vi.fn(), history: vi.fn(), replace: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: mock.org, role: 'member' }, userId: mock.user, loading: false }),
@@ -16,6 +16,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: mock.get }));
+vi.mock('@/app/actions/attendanceClosures', () => ({ getOwnClosureHistory: mock.history }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
 
 const none: AttendanceAccess = {
@@ -33,12 +34,14 @@ beforeEach(() => {
   mock.org = 'first';
   mock.user = 'member';
   mock.path = home;
+  mock.history.mockResolvedValue({ ok: true, data: { entries: [], before: null } });
 });
 afterEach(cleanup);
 
 describe('attendance entry and tabs', () => {
   it.each([
     [{ attendance: true, payroll_manage: true }, destinations.work],
+    [{ enabled: false, attendance: true, payroll_manage: true }, destinations.self],
     [{ any_internal_approve: true }, destinations.work],
     [{ any_payroll_read: true }, destinations.payroll],
     [{ any_payroll_manage: true }, destinations.payroll],
@@ -61,14 +64,37 @@ describe('attendance entry and tabs', () => {
     expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
-  it('offers only work and published statements in the employee area', async () => {
+  it('offers personal work, closure history and published statements in the employee area', async () => {
     mock.get.mockResolvedValue(allow());
     mock.path = destinations.self;
     render(<AttendanceLayout><MyAttendance /></AttendanceLayout>);
     expect((await screen.findByRole('link', { name: '自分の勤務' })).getAttribute('href')).toBe(destinations.personal);
     expect(screen.getByRole('link', { name: '自分の給与明細' }).getAttribute('href')).toBe(destinations.statements);
+    expect(await screen.findByText('表示できる締め履歴はありません。')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '給与管理' })).toBeNull();
     expect(screen.queryByRole('link', { name: '勤怠・給与設定' })).toBeNull();
+  });
+
+  it('reads closed and reopened months while stopped, and removes them after permission loss', async () => {
+    mock.path = destinations.self;
+    mock.get.mockResolvedValue(allow({ enabled: false }));
+    mock.history.mockResolvedValueOnce({ ok: true, data: {
+      entries: [{ month: '2026-10-01', reopened: false }], before: '2026-10-01',
+    } }).mockResolvedValueOnce({ ok: true, data: {
+      entries: [{ month: '2026-09-01', reopened: true }], before: null,
+    } });
+    render(<AttendanceLayout><MyAttendance /></AttendanceLayout>);
+    await screen.findByText('締め記録あり');
+    expect(mock.history).toHaveBeenCalledWith('first', null);
+    expect(screen.getAllByRole('heading', { level: 2 })[0].textContent).toBe('自分の締め履歴');
+    fireEvent.click(screen.getByRole('button', { name: '以前の締め履歴' }));
+    await screen.findByText('締め解除済み');
+    expect(mock.history).toHaveBeenCalledWith('first', '2026-10-01');
+    expect(screen.queryByText('締め記録あり')).toBeNull();
+    mock.get.mockResolvedValue({ ok: true, data: none });
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText(/利用できません/);
+    expect(screen.queryByText('締め解除済み')).toBeNull();
   });
 
   it('discards an in-flight read immediately across A→B→A and session changes', async () => {
