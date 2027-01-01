@@ -1,3 +1,7 @@
 'use client';
 
-export { AttendanceSettingsWorkspace as default } from './AttendanceSettingsWorkspace';
+import { AttendanceSettingsWorkspace } from './AttendanceSettingsWorkspace';
+
+export default function Page() {
+  return <AttendanceSettingsWorkspace />;
+}
