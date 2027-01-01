@@ -1,5 +1,7 @@
 # 勤怠V2：再計算の読取と正本発行の境界（#455）
 
+> 旧方式の設計と試験の記録です。現在の対象日・給与期間の処理、運用、障害復旧は[差分反映と再計算](audits/attendance-normal-recalculation-455.md)を参照してください。
+
 #281 第9節 Q03/Q07/Q08/Q10–Q14/Q18、#455 の決定を実装上の責務へ分ける。ここで決めていない制度・計算やインフラの値は決めない。
 
 ## 実読取に接続した範囲
@@ -54,7 +56,7 @@
 - 両方の応答に時間の根拠があれば、締め版・出典・規則を含めて全体の一致を確かめる。保留の応答や締め済み個票に含まれない版は照合できない。同じ締め版の保証や再締め完了は表示しない。作業先が途中で変わった場合、根拠の不一致や締め解除を観測した場合は再確認を案内する。支給額の読取が許可されない場合は支給額の状態やリンクを出さない。
 - 再照合中は前回の数値・リンクを隠す。確認できた候補について保留や詳細への案内を表示し、外部算定との比較用であっても不足の可能性を併記する。再照合の応答に時間数・金額・版の識別子を含めない。各詳細を開く際にもう一度認可する。
 
-2026-12-29 JST、基点 `ad1d8e70`、実装 `0c9efcb90609` の[合成単体試験](../src/app/app/attendance-v2/admin/ordinary-calculation/candidateRecheck.test.tsx)では、2027年3月の実働保留から4月1日を含む35日分の根拠が揃う応答に切り替え、時間候補のみ復帰し支給額は保留、次に両候補を確認できる経過を検証した。締め版・出典・規則版の相違、期限切れ、途中のセッション変更、締め解除も検査した。[Chromium の画面試験](../src/app/app/attendance-v2/admin/ordinary-calculation/CandidateRecheck.stories.tsx)ではキーボード操作、片方のみ閲覧できる個票、保留画面の再照合前後の横幅を確認した。
+2026-12-29 JST、基点 `ad1d8e70`、実装 `0c9efcb90609` の[合成単体試験](https://github.com/shougayaki-1/care-record/blob/a594bd2a4d4d1f7a6805e5aa5f049942877703e3/src/app/app/attendance-v2/admin/ordinary-calculation/candidateRecheck.test.tsx)では、2027年3月の実働保留から4月1日を含む35日分の根拠が揃う応答に切り替え、時間候補のみ復帰し支給額は保留、次に両候補を確認できる経過を検証した。締め版・出典・規則版の相違、期限切れ、途中のセッション変更、締め解除も検査した。[Chromium の画面試験](https://github.com/shougayaki-1/care-record/blob/a594bd2a4d4d1f7a6805e5aa5f049942877703e3/src/app/app/attendance-v2/admin/ordinary-calculation/CandidateRecheck.stories.tsx)ではキーボード操作、片方のみ閲覧できる個票、保留画面の再照合前後の横幅を確認した。
 
 今回追加したのは手動の読取操作のみ。既定OFFを維持し、変更の永続記録、再計算ジョブの起動、旧出力の再有効化、正式な採用・発行・支払を行わない。実際に隣接日の申告・承認を経て復帰することは認証付き実DBでの検証が残る。切り戻しは追加した画面操作と読取の変更を戻す。DBの巻き戻しは不要。
 
@@ -66,14 +68,14 @@
 - `inspect` は古い結果を現行と扱わない。`claim` は同時に一件だけを取得し、計算中に DB のロックを持ち越さない。期限内に同じ受付と出典を照合できた場合だけ候補のダイジェストを追記する。欠損は保留、一時失敗は指定時間経過後の再試行、途中停止は期限後の再取得。競合・再送は旧候補の採用に使えない。再照合時は V1 の原版も再読する。
 - 処理中に根拠が変わった場合、変更は受領履歴に残る。元の処理が期限内なら、別の取得や定期照合には `running` を返す。元の処理が完了を通知した時点で結果を `stale` とし、最新の根拠だけを待機にする。通知がないまま期限切れになっても次の取得で回復する。
 - [完了時の再照合](../supabase/migrations/20261230093400_attendance_v2_recalc_finish_race.sql)の途中で新しい変更が確定した場合も、有効な実行者の完了通知で待機に戻す。古い結果を残さず、次の取得は期限を待たずに根拠を読み直す。締め票がある場合、受領記録のロック中には日別の根拠を再計算しない。
-- [計算器の接続](../src/lib/attendance/recalculation/ordinaryRecalculation.ts) は対象になった月だけ #283・#301 の全必要期間を計算する。専用の実行権限と出典の独立した再読を要求する。観測値は件数、分類、遅延、再試行数に限る。給与額や利用者・職員の情報をログに残さない。
+- [計算器の接続](https://github.com/shougayaki-1/care-record/blob/a594bd2a4d4d1f7a6805e5aa5f049942877703e3/src/lib/attendance/recalculation/ordinaryRecalculation.ts) は対象になった月だけ #283・#301 の全必要期間を計算する。専用の実行権限と出典の独立した再読を要求する。観測値は件数、分類、遅延、再試行数に限る。給与額や利用者・職員の情報をログに残さない。
 - 新しい実行用ロール、公開 RPC、定期実行設定、V1 書込、候補の正式採用は追加しない。専用の実行主体と配信頻度の運用決定は別工程。保留・停止時は消費を止め、再開時は全対象を照合する。既存の確定・承認と月ごとの検証出力は独立して根拠を読み直す。
 
-[処理履歴の合成検査](../supabase/tests/attendance_v2_recalculation_queue.test.sql) は受領50件、対象外9人、翌月の時給、処理中断、再送、停止・復帰を区別する。計算結果の検査は既存の [通常制の単体テスト](../src/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidate.test.ts) と同じ例を使用する。
+[処理履歴の合成検査](../supabase/tests/attendance_v2_recalculation_queue.test.sql) は受領50件、対象外9人、翌月の時給、処理中断、再送、停止・復帰を区別する。計算結果の検査は既存の [通常制の単体テスト](https://github.com/shougayaki-1/care-record/blob/a594bd2a4d4d1f7a6805e5aa5f049942877703e3/src/features/attendance-v2/ordinary-payroll-candidate/ordinaryPayrollCandidate.test.ts) と同じ例を使用する。
 
 ### 隔離環境での読戻し
 
-[処理履歴の照合](../scripts/testing/attendance-v2-recalculation-observations.psql) は、K の初回と再締め、F の再締め後の隣接週の訂正を対象とする。E2E_TEST_ENV=true の専用 DB に限り、psql 変数 `example` に K または F、`verification_id` に最後の検証案件を指定する。履歴やデータベースの時刻を変更しない。
+[処理履歴の照合](https://github.com/shougayaki-1/care-record/blob/a594bd2a4d4d1f7a6805e5aa5f049942877703e3/scripts/testing/attendance-v2-recalculation-observations.psql) は、K の初回と再締め、F の再締め後の隣接週の訂正を対象とする。E2E_TEST_ENV=true の専用 DB に限り、psql 変数 `example` に K または F、`verification_id` に最後の検証案件を指定する。履歴やデータベースの時刻を変更しない。
 
 - K は初回の時間側で一時失敗を記録する。指定の待機時間後に**同じ根拠**で再取得し、現行の勤務と出典を認証付きで2回取得する。両読取が一致し、全期間の結果と照合できたときだけ候補を記録する。再締め後は別の対象で時間と給与を再計算する。
 - F は時間側を処理中に保ち、隣接週の10月1日の終了時刻を1分ずつ50回訂正する。承認前の1〜51版と本人の監査50件を保持し、前の処理対象に続く1件の待機を確認する。再確認前は給与が保留され、本人と独立した確認者が出典を照合した後、同じ締め版の変更後の候補と照合する。
