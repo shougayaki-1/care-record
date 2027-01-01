@@ -99,9 +99,13 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
       const open = admin.getByRole('button', { name: '計算・履歴', exact: true });
       await expect(open).toHaveCount(2);
       await open.first().click();
+      const selected = await admin.getByRole('heading', { name: /の給与$/ }).innerText();
       await admin.getByRole('link', { name: '勤怠・締めを確認' }).click();
       await expect(admin.getByTestId('day-worked')).toBeVisible();
       await admin.getByRole('link', { name: '給与管理へ戻る' }).click();
+      const restored = admin.getByRole('region', { name: selected, exact: true });
+      await expect(restored.getByText('給与期間　2026-11-16 ～ 2026-12-15')).toBeVisible();
+      await restored.getByRole('button', { name: '一覧へ戻る' }).click();
       await expect(staff).toHaveText('担当する全職員');
       await expect(range).toHaveText('2026-11-16 ～ 2026-12-15');
       await expect(open).toHaveCount(2);

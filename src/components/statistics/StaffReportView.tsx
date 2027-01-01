@@ -1,25 +1,17 @@
 'use client';
 
-import React, { useId } from 'react';
-import { Button } from '@/components/ui/mui';
-import type { Dispatch, SetStateAction } from 'react';
-import type { LaborPremiumType } from '@/utils/laborPremium';
-import type { OvertimeReferenceView } from '@/utils/overtimeReferenceDisplay';
-import { getStatisticsRowKey, type AggregatedData, type StaffDetailItem } from '@/utils/statisticsAggregation';
-import { Box, Chip, Collapse, Divider, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
-import { AppButton } from '@/components/ui';
-import EditNoteIcon from '@mui/icons-material/EditNote';
-import EventNoteIcon from '@mui/icons-material/EventNote';
+import React, { useId, useState, type Dispatch, type SetStateAction } from 'react';
+import { Box, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@/components/ui/mui';
+import { AppButton, AppTextField } from '@/components/ui';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
-import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
+import type { LaborPremiumType } from '@/utils/laborPremium';
+import type { OvertimeReferenceView } from '@/utils/overtimeReferenceDisplay';
+import { getStatisticsRowKey, type AggregatedData, type AggregatedRow, type StaffDetailItem } from '@/utils/statisticsAggregation';
+import { getReportStatusLabel } from '@/utils/reportStatus';
 import { formatDetailDateTime } from './formatDetailDateTime';
-import { PremiumHours, PremiumHoursChip } from './PremiumHours';
+import { PremiumHours } from './PremiumHours';
 import { OvertimeReferenceValues } from './OvertimeReferenceValues';
-
-function reviewStatus(item: StaffDetailItem) {
-  return item.status === 'pending' || item.status === 'remanded' ? getReportStatusLabel(item.status) : undefined;
-}
 
 type Props = {
   tabIndex: number;
@@ -32,256 +24,180 @@ type Props = {
   getDetailShiftHref: (item: StaffDetailItem) => string | null;
 };
 
-export const StaffReportView = React.memo(function StaffReportView({ tabIndex, premiumTypes, visibleAggregatedData, overtimeReference, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref }: Props) {
+function Comparison({ row, name, id }: { row: AggregatedRow; name: string; id: string }) {
+  const planned = row.staffPlanHeld ? null : row.plannedHours;
+  const max = Math.max(planned ?? 0, row.actualHours);
+  return <Stack component="section" id={id} tabIndex={-1} aria-label="予実の内訳" aria-live="polite" spacing={1.5}
+    sx={{ minWidth: 0, overflowWrap: 'anywhere', pt: 1, '@container (min-width: 62rem)': { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
+    <Typography component="h3" variant="subtitle1">予実の内訳　{name}</Typography>
+    {([['予定', planned], ['実績', row.actualHours]] as const).map(([label, value]) =>
+      <Stack spacing={0.5} key={label}>
+        <Stack direction="row" gap={1} justifyContent="space-between" flexWrap="wrap">
+          <Typography>{label}</Typography><Typography>{value === null ? '保留' : value.toFixed(2) + 'h'}</Typography>
+        </Stack>
+        {value !== null && <Box aria-hidden="true" sx={{ height: 10, bgcolor: label === '予定' ? 'grey.600' : 'primary.main',
+          width: (max > 0 ? value / max * 100 : 0) + '%' }} />}
+      </Stack>)}
+    <Typography variant="body2" color="text.secondary">予定と記録から集計した参考値です。勤怠の確定や給与計算には使用しません。</Typography>
+    <AppButton variant="text" onClick={event => event.currentTarget.ownerDocument.getElementById(id + '-selected')?.focus()}>選択した行へ戻る</AppButton>
+  </Stack>;
+}
+
+function Details({ items, rowName, getDetailRecordHref, getDetailShiftHref }: {
+  items: StaffDetailItem[]; rowName: string;
+} & Pick<Props, 'getDetailRecordHref' | 'getDetailShiftHref'>) {
+  return <Stack gap={1}>
+    {items.map((item, index) => {
+      const recordHref = getDetailRecordHref(item);
+      const shiftHref = getDetailShiftHref(item);
+      const times = formatDetailDateTime(item.startAt) + ' - ' + formatDetailDateTime(item.endAt);
+      const ordinal = items.length > 1 ? '（明細 ' + (index + 1) + '）' : '';
+      const context = rowName + '、' + item.clientName + '、' + times + ordinal;
+      const status = item.status === 'pending' || item.status === 'remanded' ? getReportStatusLabel(item.status) : undefined;
+      const action = item.reportId ? '実績確認' : '実績作成';
+      return <Stack key={item.id} direction="row" gap={1} alignItems="center" flexWrap="wrap">
+        <Typography variant="body2">{item.kind === 'planned' ? '予定' : item.kind === 'internal' ? '内勤' : '実績'}</Typography>
+        <Box sx={{ flex: '1 1 14rem', minWidth: 0 }}>
+          <Typography variant="body2">{item.clientName} {times}
+            {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">{status}{item.isMonthClipped && '　月内分'}{ordinal}</Typography>
+        </Box>
+        <Typography variant="body2">{item.hours.toFixed(2)}h</Typography>
+        {recordHref && <AppButton variant="outlined" aria-description={status}
+          aria-label={action + '：' + context} href={recordHref}>{action}</AppButton>}
+        {shiftHref && <AppButton variant="text" aria-label={'シフト確認：' + context} href={shiftHref}>シフト確認</AppButton>}
+      </Stack>;
+    })}
+  </Stack>;
+}
+
+export const StaffReportView = React.memo(function StaffReportView({
+  tabIndex, premiumTypes, visibleAggregatedData, overtimeReference, expandedRows, setExpandedRows, getDetailRecordHref, getDetailShiftHref,
+}: Props) {
   const headingId = useId();
+  const comparisonId = useId();
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<string>();
   const title = tabIndex === 0 ? 'スタッフ別明細' : '利用者別明細';
-  // Both responsive layouts stay mounted; derive the same control state only once.
-  const rows = visibleAggregatedData.rows.map((row) => {
+  const premiums = tabIndex === 0 ? premiumTypes : [];
+  const query = search.trim().toLocaleLowerCase('ja-JP');
+  const rows = visibleAggregatedData.rows.map(row => {
     const key = getStatisticsRowKey(row);
     const diff = row.actualHours - row.plannedHours;
-    const premiumDiff = !row.staffPlanHeld && premiumTypes.some(type => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id]?.diff ?? 0) >= 1);
-    const hasDifference = (!row.staffPlanHeld && Math.abs(diff) >= 0.01) || premiumDiff;
+    const premiumDiff = premiums.some(type => Math.abs(visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id]?.diff ?? 0) >= 1);
+    const hasDifference = !row.staffPlanHeld && (Math.abs(diff) >= 0.01 || premiumDiff);
     const outstanding = row.statusCounts.pending > 0 || row.statusCounts.remanded > 0;
-    const hasDetails = (visibleAggregatedData.detailItemsPerStaff[key]?.length ?? 0) > 0;
-    const canExpand = hasDifference || (hasDetails && (!!row.staffIdentity || outstanding));
+    const items = visibleAggregatedData.detailItemsPerStaff[key] ?? [];
+    const canExpand = hasDifference || (items.length > 0 && (!!row.staffIdentity || outstanding));
     const detailLabel = row.staffIdentity ? '担当明細' : hasDifference ? '差異詳細' : '記録明細';
-    const rowName = `${row.name}${row.sameNameIndex ? `（同名 ${row.sameNameIndex}）` : ''}`;
-    return { row, rowName, key, diff, canExpand, detailLabel, isExpanded: Boolean(expandedRows[key]), isAlert: !row.staffPlanHeld && (diff < -2 || diff > 2 || premiumDiff) };
-  });
+    const rowName = row.name + (row.sameNameIndex ? '（同名 ' + row.sameNameIndex + '）' : '');
+    return { row, rowName, key, diff, items, canExpand, detailLabel, isExpanded: Boolean(expandedRows[key]) };
+  }).filter(item => item.rowName.toLocaleLowerCase('ja-JP').includes(query));
+  const current = selected === undefined ? rows[0] : rows.find(item => item.key === selected);
+  const columns = 6 + premiums.length;
 
-  return (
-    <>
-      <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1.5, bgcolor: 'background.tint', borderBottom: '1px solid', borderColor: 'divider' }}>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1, sm: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
-              <Typography id={headingId} variant="subtitle2" fontWeight="bold">{title}</Typography>
-          </Stack>
-      </Box>
+  return <Box sx={{ containerType: 'inline-size', minWidth: 0, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+    <Stack direction="row" gap={1.5} alignItems="center" justifyContent="space-between" flexWrap="wrap" mb={1.5}>
+      <Typography component="h2" id={headingId} variant="h6">{title}</Typography>
+      <AppTextField type="search" label={tabIndex === 0 ? '職員を検索' : '利用者を検索'} value={search}
+        sx={{ width: '18rem', maxWidth: '100%' }} helperText={query ? '一覧を絞り込み中です。合計とCSVは対象月全体です。' : undefined}
+        onChange={event => { setSearch(event.target.value); setSelected(undefined); }} />
+    </Stack>
+    <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: 'minmax(0, 1fr)',
+      ...(current && { '@container (min-width: 62rem)': { gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)' } }) }}>
       <TableContainer role="region" aria-labelledby={headingId} tabIndex={0}
-          sx={{ display: { xs: 'none', sm: 'block' }, overflowX: 'auto', minWidth: 0, maxWidth: '100%',
-              '&:focus-visible': { outlineOffset: -3 } }}>
-          <Table aria-labelledby={headingId}>
-              <TableHead sx={{ bgcolor: 'background.tint' }}>
-                  <TableRow>
-                      <TableCell sx={{ fontWeight: 'bold' }}>{tabIndex === 0 ? 'スタッフ名' : '利用者名'}</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>予定時間 (h)</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>実績時間 (h)</TableCell>
-                      <TableCell sx={{ fontWeight: 'bold' }}>実績内訳</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 'bold' }}>差異 (h)</TableCell>
-                      <TableCell sx={{ fontWeight: 'bold' }}>状態</TableCell>
-                      {tabIndex === 0 && premiumTypes.map(t => (
-                          <TableCell key={t.id} align="right" sx={{ fontWeight: 'bold' }}>
-                              {t.name}{overtimeReference?.totals.has(t.id) && '（従来集計）'}
-                          </TableCell>
-                      ))}
-                  </TableRow>
-              </TableHead>
-              <TableBody>
-                  {rows.length === 0 ? <TableRow><TableCell colSpan={6 + (tabIndex === 0 ? premiumTypes.length : 0)} align="center" sx={{ py: 5, color: 'text.secondary' }}>データがありません</TableCell></TableRow> : (
-                      rows.map(({ row, rowName, key, diff, canExpand, detailLabel, isExpanded, isAlert }) => {
-                          return (
-                              <React.Fragment key={key}>
-                                  <TableRow hover>
-                                      <TableCell sx={{ fontWeight: 'bold' }}>
-                                          <Stack direction="row" spacing={0.5} alignItems="center">
-                                              <IconButton
-                                                  size="small"
-                                                  disabled={!canExpand}
-                                                  onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
-                                                  aria-label={`${detailLabel}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
-                                                  aria-expanded={isExpanded}
-                                              >
-                                                  {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
-                                              </IconButton>
-                                              <Typography fontWeight="bold">{rowName}</Typography>
-                                          </Stack>
-                                      </TableCell>
-                                      <TableCell align="right">{row.staffPlanHeld ? '保留' : row.plannedHours.toFixed(2)}</TableCell>
-                                      <TableCell align="right" sx={{ fontWeight: 'bold', color: 'primary.dark' }}>{row.actualHours.toFixed(2)}</TableCell>
-                                      <TableCell>
-                                          <Stack direction="row" spacing={0.5} flexWrap="wrap" justifyContent="flex-start">
-                                              <Chip size="small" variant="outlined" label={`サービス ${row.serviceHours.toFixed(1)}h`} />
-                                              <Chip size="small" variant="outlined" label={`移動 ${row.travelHours.toFixed(1)}h`} />
-                                              {tabIndex === 0 && row.internalHours > 0 && <Chip size="small" variant="outlined" label={`内勤 ${row.internalHours.toFixed(1)}h`} />}
-                                          </Stack>
-                                      </TableCell>
-                                      <TableCell align="right" sx={{ color: isAlert ? 'error.main' : 'inherit', fontWeight: isAlert ? 'bold' : 'normal' }}>{row.staffPlanHeld ? '—' : diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)}</TableCell>
-                                      <TableCell>
-                                          <Stack direction="row" spacing={0.5} flexWrap="wrap">
-                                              {row.statusCounts.pending > 0 && <Chip size="small" color={getReportStatusChipColor('pending')} label={`${getReportStatusLabel('pending')}あり ${row.statusCounts.pending}`} />}
-                                              {row.statusCounts.remanded > 0 && <Chip size="small" color={getReportStatusChipColor('remanded')} label={`${getReportStatusLabel('remanded')}あり ${row.statusCounts.remanded}`} />}
-                                              {row.statusCounts.pending === 0 && row.statusCounts.remanded === 0 && <Typography variant="caption" color="text.secondary">—</Typography>}
-                                          </Stack>
-                                      </TableCell>
-                                      {tabIndex === 0 && premiumTypes.map(t => {
-                                          if (row.staffIdentity === 'unresolved' || row.staffPlanHeld) return <TableCell key={t.id} align="right">—</TableCell>;
-                                          const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
-                                          const diffHours = premium.diff / 60;
-                                          const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
-                                          return (
-                                              <TableCell key={t.id} align="right" sx={{ color: Math.abs(diffHours) >= 0.1 ? 'error.main' : 'inherit' }}>
-                                                  <PremiumHours premium={premium} />
-                                                  {reference && <OvertimeReferenceValues values={reference} />}
-                                              </TableCell>
-                                          );
-                                      })}
-                                  </TableRow>
-                                  <TableRow>
-                                      <TableCell colSpan={6 + (tabIndex === 0 ? premiumTypes.length : 0)} sx={{ p: 0, borderBottom: isExpanded ? undefined : 0 }}>
-                                          <Collapse in={isExpanded} timeout="auto" unmountOnExit>
-                                              <Box sx={{ px: 3, py: 2, bgcolor: 'background.tint' }}>
-                                                  <Typography variant="subtitle2" fontWeight="bold" mb={1}>{detailLabel === '差異詳細' ? '差異対象シフト・実績' : detailLabel}</Typography>
-                                                  <Stack spacing={1}>
-                                                      {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map((item, detailIndex, details) => {
-                                                          const recordHref = getDetailRecordHref(item);
-                                                          const shiftHref = getDetailShiftHref(item);
-                                                          const detailTimes = `${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`;
-                                                          const detailOrdinal = details.length > 1 ? `（明細 ${detailIndex + 1}）` : '';
-                                                          return (
-                                                              <Box key={item.id} sx={{ display: 'grid', gridTemplateColumns: '90px minmax(180px, 1fr) 110px minmax(180px, auto)', gap: 1, alignItems: 'center' }}>
-                                                                  <Chip size="small" label={item.kind === 'planned' ? '予定' : item.kind === 'internal' ? '内勤' : '実績'} color={item.kind === 'planned' ? 'default' : item.kind === 'internal' ? 'default' : 'primary'} variant={item.kind === 'planned' ? 'outlined' : 'filled'} />
-                                                                  <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                                                                      {reviewStatus(item) && <Typography component="span" fontWeight="bold">{reviewStatus(item)}・</Typography>}
-                                                                      {item.clientName} {detailTimes}
-                                                                      {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
-                                                                      {detailOrdinal && <Typography component="span" variant="caption" color="text.secondary">{detailOrdinal}</Typography>}
-                                                                      {item.isMonthClipped && <Chip size="small" label="月内分" variant="outlined" sx={{ ml: 1 }} />}
-                                                                  </Typography>
-                                                                  <Typography variant="body2" align="right">{item.hours.toFixed(2)}h</Typography>
-                                                                  <Stack direction="row" spacing={0.75} justifyContent="flex-end" useFlexGap flexWrap="wrap">
-                                                                      {recordHref && (
-                                                                          <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-description={reviewStatus(item)} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${detailTimes}${detailOrdinal}`} href={recordHref} component="a">
-                                                                              {item.reportId ? '実績確認' : '実績作成'}
-                                                                          </AppButton>
-                                                                      )}
-                                                                      {shiftHref && (
-                                                                          <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${detailTimes}${detailOrdinal}`} href={shiftHref} component="a">
-                                                                              シフト確認
-                                                                          </Button>
-                                                                      )}
-                                                                  </Stack>
-                                                              </Box>
-                                                          );
-                                                      })}
-                                                  </Stack>
-                                              </Box>
-                                          </Collapse>
-                                      </TableCell>
-                                  </TableRow>
-                              </React.Fragment>
-                          );
-                      })
-                  )}
-              </TableBody>
-          </Table>
+        sx={{ minWidth: 0, overflowX: 'auto', '&:focus-visible': { outlineOffset: -3 } }}>
+        <Table aria-labelledby={headingId} sx={{
+          '& td, & th': { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+          '& th': { minWidth: '4.75rem' }, '& th:first-of-type': { minWidth: '9rem' },
+          '& th[data-wide]': { minWidth: '8rem' },
+          '@container (max-width: 38rem)': {
+            display: 'block', '& thead': { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)', overflow: 'hidden' },
+            '& tbody, & tr, & td': { display: 'block' },
+            '& tr': { py: 1, borderBlockEnd: 1, borderColor: 'divider' },
+            '& td': { minHeight: 'unset', height: 'auto', border: 0, px: 1, py: 0.5 },
+            '& td[data-label]': { display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'space-between' },
+            '& td[data-label]::before': { content: 'attr(data-label)', color: 'text.secondary' },
+          },
+        }}>
+          <TableHead><TableRow>
+            <TableCell>{tabIndex === 0 ? '職員' : '利用者'}</TableCell>
+            <TableCell align="right">予定 (h)</TableCell>
+            <TableCell align="right">実績 (h)</TableCell>
+            <TableCell align="right">差異 (h)</TableCell>
+            <TableCell data-wide>実績内訳</TableCell>
+            <TableCell>状態</TableCell>
+            {premiums.map(type => <TableCell key={type.id} data-wide align="right">
+              {type.name}{overtimeReference?.totals.has(type.id) && '（従来集計）'}
+            </TableCell>)}
+          </TableRow></TableHead>
+          <TableBody>
+            {!rows.length && <TableRow><TableCell colSpan={columns} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+              {query ? '検索に一致する対象がありません' : 'データがありません'}
+            </TableCell></TableRow>}
+            {rows.map(({ row, rowName, key, diff, items, canExpand, detailLabel, isExpanded }) => (
+              <React.Fragment key={key}>
+                <TableRow hover selected={current?.key === key}>
+                  <TableCell>
+                    <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap">
+                      <IconButton size="small" disabled={!canExpand}
+                        onClick={() => {
+                          setSelected(key);
+                          setExpandedRows(previous => ({ ...previous, [key]: !previous[key] }));
+                        }}
+                        aria-label={detailLabel + (isExpanded ? 'を閉じる：' : 'を開く：') + rowName} aria-expanded={isExpanded}>
+                        {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
+                      </IconButton>
+                      <AppButton variant="text" sx={{ px: 0.5 }} aria-controls={comparisonId}
+                        id={current?.key === key ? comparisonId + '-selected' : undefined}
+                        onClick={event => {
+                          const owner = event.currentTarget.ownerDocument;
+                          setSelected(key);
+                          requestAnimationFrame(() => owner.getElementById(comparisonId)?.focus());
+                        }}
+                        aria-label={rowName + 'の予実を比較'} aria-pressed={current?.key === key}>{rowName}</AppButton>
+                    </Stack>
+                  </TableCell>
+                  <TableCell data-label="予定 (h)" align="right">{row.staffPlanHeld ? '保留' : row.plannedHours.toFixed(2)}</TableCell>
+                  <TableCell data-label="実績 (h)" align="right">{row.actualHours.toFixed(2)}</TableCell>
+                  <TableCell data-label="差異 (h)" align="right">{row.staffPlanHeld ? '—' : (diff > 0 ? '+' : '') + diff.toFixed(2)}</TableCell>
+                  <TableCell data-label="実績内訳">
+                    <Stack>
+                      <Typography variant="body2">サービス {row.serviceHours.toFixed(1)}h</Typography>
+                      <Typography variant="body2">移動 {row.travelHours.toFixed(1)}h</Typography>
+                      {tabIndex === 0 && row.internalHours > 0 && <Typography variant="body2">内勤 {row.internalHours.toFixed(1)}h</Typography>}
+                    </Stack>
+                  </TableCell>
+                  <TableCell data-label="状態">
+                    <Stack>
+                      {row.statusCounts.pending > 0 && <Typography variant="body2">{getReportStatusLabel('pending')}あり {row.statusCounts.pending}</Typography>}
+                      {row.statusCounts.remanded > 0 && <Typography variant="body2">{getReportStatusLabel('remanded')}あり {row.statusCounts.remanded}</Typography>}
+                      {row.statusCounts.pending === 0 && row.statusCounts.remanded === 0 && '—'}
+                    </Stack>
+                  </TableCell>
+                  {premiums.map(type => {
+                    const reference = overtimeReference?.byStaff.get(key)?.get(type.id);
+                    const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[type.id] ?? { planned: 0, actual: 0, diff: 0 };
+                    const label = type.name + (overtimeReference?.totals.has(type.id) ? '（従来集計）' : '');
+                    return <TableCell data-label={label} key={type.id} align="right">
+                      {row.staffIdentity === 'unresolved' || row.staffPlanHeld ? '—' : <Stack>
+                        <PremiumHours premium={premium} />
+                        {reference && <OvertimeReferenceValues values={reference} />}
+                      </Stack>}
+                    </TableCell>;
+                  })}
+                </TableRow>
+                {isExpanded && <TableRow><TableCell colSpan={columns} sx={{ bgcolor: 'background.tint', py: 1.5 }}>
+                  <Typography variant="subtitle2" mb={1}>{detailLabel === '差異詳細' ? '差異対象シフト・実績' : detailLabel}</Typography>
+                  <Details items={items} rowName={rowName} getDetailRecordHref={getDetailRecordHref} getDetailShiftHref={getDetailShiftHref} />
+                </TableCell></TableRow>}
+              </React.Fragment>
+            ))}
+          </TableBody>
+        </Table>
       </TableContainer>
-      <Stack spacing={1.5} sx={{ display: { xs: 'flex', sm: 'none' }, p: 1.5 }}>
-          {rows.length === 0 ? (
-              <Box sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>データがありません</Box>
-          ) : rows.map(({ row, rowName, key, diff, canExpand, detailLabel, isExpanded, isAlert }) => {
-              return (
-                  <Box key={key} sx={{ p: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
-                      <Stack direction="row" alignItems="center" spacing={0.5}>
-                          <IconButton
-                              size="small"
-                              disabled={!canExpand}
-                              sx={{ width: 44, height: 44 }}
-                              onClick={() => setExpandedRows(prev => ({ ...prev, [key]: !prev[key] }))}
-                              aria-label={`${detailLabel}を${isExpanded ? '閉じる' : '開く'}：${rowName}`}
-                              aria-expanded={isExpanded}
-                          >
-                              {isExpanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
-                          </IconButton>
-                          <Typography fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{rowName}</Typography>
-                      </Stack>
-                      <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={1} mt={1.5}>
-                          <Box>
-                              <Typography variant="caption" color="text.secondary">予定</Typography>
-                              <Typography fontWeight="bold">{row.staffPlanHeld ? '保留' : `${row.plannedHours.toFixed(2)}h`}</Typography>
-                          </Box>
-                          <Box>
-                              <Typography variant="caption" color="text.secondary">実績</Typography>
-                              <Typography fontWeight="bold" color="primary.main">{row.actualHours.toFixed(2)}h</Typography>
-                          </Box>
-                          <Box>
-                              <Typography variant="caption" color="text.secondary">差異</Typography>
-                              <Typography fontWeight={isAlert ? 'bold' : 'normal'} color={isAlert ? 'error.main' : 'text.primary'}>
-                                  {row.staffPlanHeld ? '—' : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}h`}
-                              </Typography>
-                          </Box>
-                      </Box>
-                      <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
-                          <Chip size="small" variant="outlined" label={`サービス ${row.serviceHours.toFixed(1)}h`} />
-                          <Chip size="small" variant="outlined" label={`移動 ${row.travelHours.toFixed(1)}h`} />
-                          {tabIndex === 0 && row.internalHours > 0 && <Chip size="small" variant="outlined" label={`内勤 ${row.internalHours.toFixed(1)}h`} />}
-                          {row.statusCounts.pending > 0 && <Chip size="small" color={getReportStatusChipColor('pending')} label={`${getReportStatusLabel('pending')}あり ${row.statusCounts.pending}`} />}
-                          {row.statusCounts.remanded > 0 && <Chip size="small" color={getReportStatusChipColor('remanded')} label={`${getReportStatusLabel('remanded')}あり ${row.statusCounts.remanded}`} />}
-                      </Stack>
-                      {tabIndex === 0 && premiumTypes.length > 0 && (
-                          <Stack direction="row" gap={1} flexWrap="wrap" mt={1.5}>
-                              {(row.staffIdentity === 'unresolved' || row.staffPlanHeld)
-                                ? <Typography variant="caption" color="text.secondary">割増：未確定</Typography>
-                                : premiumTypes.map(t => {
-                                  const premium = visibleAggregatedData.premiumComparisonPerStaff[key]?.[t.id] ?? { planned: 0, actual: 0, diff: 0 };
-                                  const reference = overtimeReference?.byStaff.get(key)?.get(t.id);
-                                  const chip = (
-                                      <PremiumHoursChip key={t.id} name={t.name} premium={premium}
-                                          reference={Boolean(reference)} alertColor="error" />
-                                  );
-                                  return reference ? (
-                                      <Box key={t.id} sx={{ minWidth: 0, maxWidth: '100%' }}>
-                                          {chip}
-                                          <OvertimeReferenceValues values={reference} />
-                                      </Box>
-                                  ) : chip;
-                              })}
-                          </Stack>
-                      )}
-                      <Collapse in={isExpanded} timeout="auto" unmountOnExit>
-                          <Divider sx={{ my: 1.5 }} />
-                          <Stack spacing={1}>
-                              {(visibleAggregatedData.detailItemsPerStaff[key] ?? []).map((item, detailIndex, details) => {
-                                  const recordHref = getDetailRecordHref(item);
-                                  const shiftHref = getDetailShiftHref(item);
-                                  const detailTimes = `${formatDetailDateTime(item.startAt)} - ${formatDetailDateTime(item.endAt)}`;
-                                  const detailOrdinal = details.length > 1 ? `（明細 ${detailIndex + 1}）` : '';
-                                  return (
-                                      <Box key={item.id}>
-                                          <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-                                              <Stack direction="row" spacing={0.75} alignItems="center" useFlexGap flexWrap="wrap">
-                                                  <Chip size="small" label={item.kind === 'planned' ? '予定' : item.kind === 'internal' ? '内勤' : '実績'} color={item.kind === 'planned' ? 'default' : item.kind === 'internal' ? 'default' : 'primary'} variant={item.kind === 'planned' ? 'outlined' : 'filled'} />
-                                                  {item.isMonthClipped && <Chip size="small" label="月内分" variant="outlined" />}
-                                              </Stack>
-                                              <Typography variant="body2" fontWeight="bold">{item.hours.toFixed(2)}h</Typography>
-                                          </Stack>
-                                          <Typography variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
-                                              {reviewStatus(item) && <Typography component="span" fontWeight="bold">{reviewStatus(item)}・</Typography>}
-                                              {item.clientName} {detailTimes}
-                                              {item.unresolvedStaffName && <>（記録上の氏名：{item.unresolvedStaffName}）</>}
-                                              {detailOrdinal && <Typography component="span" variant="caption" color="text.secondary">{detailOrdinal}</Typography>}
-                                          </Typography>
-                                          {(recordHref || shiftHref) && (
-                                              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" mt={1}>
-                                                  {recordHref && (
-                                                      <AppButton size="small" variant={item.reportId ? 'outlined' : 'contained'} startIcon={<EditNoteIcon />} aria-description={reviewStatus(item)} aria-label={`${item.reportId ? '実績確認' : '実績作成'}：${rowName}、${item.clientName}、${detailTimes}${detailOrdinal}`} href={recordHref} component="a">
-                                                          {item.reportId ? '実績確認' : '実績作成'}
-                                                      </AppButton>
-                                                  )}
-                                                  {shiftHref && (
-                                                      <Button size="small" variant="outlined" color="inherit" startIcon={<EventNoteIcon />} aria-label={`シフト確認：${rowName}、${item.clientName}、${detailTimes}${detailOrdinal}`} href={shiftHref} component="a">
-                                                          シフト確認
-                                                      </Button>
-                                                  )}
-                                              </Stack>
-                                          )}
-                                      </Box>
-                                  );
-                              })}
-                          </Stack>
-                      </Collapse>
-                  </Box>
-              );
-          })}
-      </Stack>
-    </>
-  );
+      {current && <Comparison id={comparisonId} row={current.row} name={current.rowName} />}
+    </Box>
+  </Box>;
 });
