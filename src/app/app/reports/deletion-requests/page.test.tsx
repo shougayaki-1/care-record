@@ -62,20 +62,26 @@ it.each(['承認', '却下'])('only reads the matching request after losing a %s
   expect(document.body.textContent).not.toContain('private fixture');
   expect(state.list).toHaveBeenCalledOnce();
   expect(state.list).toHaveBeenCalledWith('org', 'all', undefined);
-  const check = () => fireEvent.click(screen.getByRole('button', { name: '申請状況を再確認' }));
-  check();
+  // The response message can appear while the closing modal still hides its background.
+  // Wait for the recovery control to be accessible and enabled before clicking.
+  const check = async () => {
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: '申請状況を再確認' });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+  };
+  await check();
   await screen.findByText(/確認待ちです/);
   expect(screen.queryByRole('button', { name: '承認' })).toBeNull();
   expect(screen.queryByRole('button', { name: '却下' })).toBeNull();
   state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, resource_id: 'other', status: 'completed' }] });
-  check();
+  await check();
   await screen.findByText('この申請にアクセスできません。');
   expect(screen.queryByRole('button', { name: '申請状況を再確認' })).toBeNull();
   state.list.mockResolvedValueOnce({ ok: true, data: [row] });
   fireEvent.click(screen.getByRole('button', { name: '再試行' }));
   await screen.findByRole('button', { name: '申請状況を再確認' });
   state.list.mockResolvedValueOnce({ ok: true, data: [{ ...row, status: 'completed' }] });
-  check();
+  await check();
   await screen.findByText('削除完了');
   expect(state.list.mock.calls.slice(1)).toEqual([
     ['org', 'all', row.id], ['org', 'all', row.id], ['org', 'all', undefined], ['org', 'all', row.id],

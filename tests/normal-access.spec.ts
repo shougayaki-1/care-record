@@ -15,6 +15,13 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await registerStaff(admin, unused);
     // 保存後は登録した職員の詳細へ移るため、スマートフォンでは名簿の行が隠れる。
     await expect(admin.getByRole('heading', { name: unused, exact: true })).toBeVisible();
+    // スマートフォン幅では追加通知が画面下部の削除操作に重なり、
+    // マウスが重なると自動で閉じないため、表示中なら通常の閉じる操作を行う。
+    const added = admin.getByRole('alert').filter({ hasText: '追加しました' });
+    if (await added.isVisible()) {
+      await added.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(added).toBeHidden();
+    }
     await admin.getByRole('button', { name: unused + 'を名簿から削除', exact: true }).click();
     await admin.getByRole('button', { name: '削除する', exact: true }).click();
     await expect(admin.getByText('削除しました', { exact: true })).toBeVisible();
