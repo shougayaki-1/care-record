@@ -140,6 +140,23 @@ select ok(private.attendance_can(pg_temp.org(),null,'attendance'),'future rehire
 select is(private.attendance_staff_scope(pg_temp.org(),pg_temp.staff(2),pg_temp.today()+7)->>'eligible',
   'false','gap between employments is excluded');
 select pg_temp.actor(1);
+select is((select jsonb_array_length(x->'periods') from jsonb_array_elements(public.read_attendance_settings(pg_temp.org())->'staff') x
+  where x->>'id'=pg_temp.staff(2)::text),2,'current and future employment are separately selectable');
+select is((select x->>'version' from jsonb_array_elements(public.read_attendance_settings(pg_temp.org())->'staff') x
+  where x->>'id'=pg_temp.staff(2)::text),current_setting('test.first_spell'),'current period is initially selected');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.first_spell')::bigint,0,
+  pg_temp.today()-120,pg_temp.today()+5,null,false,false,false,false);
+select is(private.attendance_staff_scope(pg_temp.org(),pg_temp.staff(2),pg_temp.today())->>'groupId',
+  null::text,'change the current group after scheduling rehire');
+select throws_ok($$select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),current_setting('test.first_spell')::bigint,0,
+  pg_temp.today()-120,pg_temp.today()+5,null,true,false,false,false)$$,'40001','attendance_changed','older employment version rejected');
+select public.set_attendance_staff(pg_temp.org(),pg_temp.staff(2),
+  (select version from private.attendance_employments(pg_temp.org(),pg_temp.staff(2)) where starts_on>pg_temp.today()),0,
+  pg_temp.today()+9,null,current_setting('test.group_id')::uuid,false,false,false,false);
+select is(private.attendance_staff_scope(pg_temp.org(),pg_temp.staff(2),pg_temp.today()+9)->>'groupId',
+  current_setting('test.group_id'),'future edit is independent of the current period');
+select is(private.attendance_staff_scope(pg_temp.org(),pg_temp.staff(2),pg_temp.today())->>'groupId',
+  null::text,'no early reassignment');
 update public.staffs set deleted_at=clock_timestamp() where id=pg_temp.staff(4);
 select is((select jsonb_array_length(x->'permissions') from jsonb_array_elements(public.read_attendance_settings(pg_temp.org())->'members') x
   where x->>'id'=pg_temp.member(2)::text),1,'removed assignee does not block editing another job');

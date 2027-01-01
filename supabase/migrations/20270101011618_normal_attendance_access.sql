@@ -458,16 +458,25 @@ begin
     'staff',coalesce((select jsonb_agg(jsonb_build_object(
       'id',s.id,'name',s.name,'archived',s.archived_at is not null,'linked',s.user_id is not null,
       'memberId',(select m.id from public.organization_members m where (m.organization_id,m.user_id)=(p_org,s.user_id)),
-      'version',coalesce(a.version,0),'groupId',a.group_id,'startsOn',a.starts_on,'endsBefore',a.ends_before,
-      'excluded',coalesce(a.excluded,false),'payrollExcluded',coalesce(a.payroll_excluded,false),
-      'bindingVersion',coalesce(b.version,0),'needsConfirmation',s.user_id is not null
-         and b.version is not null and not b.initial_assignment and (a.binding_revision is distinct from b.version or a.recipient_id is distinct from s.user_id))
+      'bindingVersion',coalesce(b.version,0),'periods',periods.entries) || (periods.entries->0)
       order by s.sort_order,s.name,s.id)
       from public.staffs s
-      left join lateral (select * from private.attendance_staff_settings x
-        where (x.organization_id,x.staff_id)=(p_org,s.id) order by version desc limit 1) a on true
       left join lateral (select version,initial_assignment from private.attendance_account_bindings x
         where (x.organization_id,x.staff_id)=(p_org,s.id) order by version desc limit 1) b on true
+      cross join lateral (
+        -- Select today's employment by default. A scheduled rehire must
+        -- neither hide nor silently absorb edits to the current period.
+        select jsonb_agg(jsonb_build_object(
+          'employmentId',a.employment_id,'version',coalesce(a.version,0),'groupId',a.group_id,
+          'startsOn',a.starts_on,'endsBefore',a.ends_before,'excluded',coalesce(a.excluded,false),
+          'payrollExcluded',coalesce(a.payroll_excluded,false),'needsConfirmation',s.user_id is not null
+            and b.version is not null and not b.initial_assignment
+            and (a.binding_revision is distinct from b.version or a.recipient_id is distinct from s.user_id))
+          order by (daterange(a.starts_on,a.ends_before,'[)') @> j.today) desc,
+            (a.starts_on is null or a.starts_on<=j.today) desc, a.starts_on desc nulls last) entries
+        from (select (statement_timestamp() at time zone 'Asia/Tokyo')::date as today) j
+        left join private.attendance_employments(p_org,s.id) a on true
+      ) periods
       where s.organization_id=p_org and s.deleted_at is null),'[]'),
     'members',coalesce((select jsonb_agg(jsonb_build_object(
       'id',m.id,'name',coalesce(p.name,'名称未登録'),'owner',m.role='owner',
@@ -582,8 +591,11 @@ begin
   perform private.attendance_settings_owner(p_org);
   select * into s from public.staffs where (organization_id,id)=(p_org,p_staff) and deleted_at is null for update;
   if not found then raise exception 'attendance_denied' using errcode='42501'; end if;
-  select * into prior from private.attendance_staff_settings
-    where (organization_id,staff_id)=(p_org,p_staff) order by version desc limit 1;
+  -- Version pins a specific still-current spell, including a future one.
+  -- Lock the roster above before resolving it. Version zero can create
+  -- only the very first spell. A superseded version is never editable.
+  select * into prior from private.attendance_employments(p_org,p_staff) x
+    where x.version=p_version or p_version=0 limit 1;
   select coalesce(max(version),0) into binding from private.attendance_account_bindings
     where (organization_id,staff_id)=(p_org,p_staff);
   if p_version is distinct from coalesce(prior.version,0) or p_binding_version is distinct from binding then
@@ -592,7 +604,8 @@ begin
     or p_starts_on>=p_ends_before or not isfinite(p_starts_on) or not isfinite(p_ends_before)
     or (p_group is not null and not exists(select from private.attendance_groups
       where (organization_id,group_id)=(p_org,p_group)))
-    or (p_rehire and (prior.ends_before is null or p_starts_on is null or prior.ends_before>p_starts_on))
+    or (p_rehire and (prior.ends_before is null or p_starts_on is null or prior.ends_before>p_starts_on
+      or exists(select from private.attendance_employments(p_org,p_staff) x where x.starts_on>=prior.ends_before)))
     then raise exception 'invalid_employment' using errcode='22023'; end if;
   employment:=case when prior.version is null or p_rehire then gen_random_uuid() else prior.employment_id end;
   if exists(select from private.attendance_employments(p_org,p_staff) e where e.employment_id<>employment
