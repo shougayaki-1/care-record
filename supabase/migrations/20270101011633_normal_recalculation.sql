@@ -116,6 +116,8 @@ end $$;
 -- *later* in that worker's week or premium month. Never follow user IDs.
 create index attendance_recalc_assignment_subject on private.attendance_v2_identity_revisions
   (organization_id,legacy_staff_id,effective_from) where kind='assignment';
+create index attendance_recalc_overnight_subject on private.attendance_work_events
+  (organization_id,staff_id,work_date) where cross_midnight and state in ('confirmed','pending');
 create view private.recalc_work_links with (security_invoker=true) as
   select a.organization_id,a.legacy_staff_id,a.employer_id,a.staff_id,
     greatest(a.effective_from,e.effective_from) lo,
@@ -129,6 +131,17 @@ create view private.recalc_work_links with (security_invoker=true) as
       where n.replaces_version in (a.version,e.version) and n.approved_at<=statement_timestamp())
     and greatest(a.effective_from,e.effective_from)<least(a.effective_until,e.effective_until,'infinity'::date);
 revoke all on private.recalc_work_links from public,anon,authenticated,service_role,mcp_import;
+
+-- Only live transfer declarations depend on another office's midnight
+-- proof. A pending declaration may not yet have a pin: a later approval
+-- still has to reach it. No times or provenance leave this private view.
+create view private.recalc_transferred_duties with (security_invoker=true) as
+  select b.organization_id,b.legacy_staff_id,b.employer_id,b.staff_id,e.work_date
+  from private.recalc_work_links b join private.attendance_work_events e
+    on (e.organization_id,e.staff_id)=(b.organization_id,b.legacy_staff_id)
+  where e.cross_midnight and e.state in ('confirmed','pending') and e.work_date>=b.lo and e.work_date<b.hi
+    and not exists(select from private.attendance_work_events n where n.prior_id=e.event_id);
+revoke all on private.recalc_transferred_duties from public,anon,authenticated,service_role,mcp_import;
 
 -- Only jobs already requested at the destination. The supplied change must
 -- precede the last active day there and touch a possible premium dependency.
@@ -248,13 +261,27 @@ end $$;
 
 -- Only an actual extension of the preceding shift binds the following
 -- day to that shift. An independent 00:00 start has no such dependency.
-create function private.recalc_following_duty(p_org uuid,p_staff uuid,p_day date)
+create function private.recalc_following_duty(p_org uuid,p_staff uuid,p_day date,p_from date default null)
 returns void language plpgsql volatile security invoker set search_path='' as $$
+declare link record;
 begin
+  if p_day is null or (p_from is null and not isfinite(p_day)) then return; end if;
   if isfinite(p_day) and exists(select from private.attendance_live_events(p_org,p_staff,p_day)
-      where state='confirmed' and continuity_pin is not null) then
+      where state='confirmed' and continuity_pin is not null and not cross_midnight) then
     perform private.recalc_capture('schedule',p_org,p_staff,p_day,p_day+1);
   end if;
+  -- The receiving assignment can start at midnight. Intersect the old
+  -- assignment with the previous day, never with the new calendar day.
+  for link in
+    select distinct d.organization_id,d.legacy_staff_id,d.work_date
+    from private.recalc_work_links a join private.recalc_transferred_duties d using(employer_id,staff_id)
+    where a.organization_id=p_org and a.legacy_staff_id=p_staff and d.organization_id<>p_org
+      and d.work_date>greatest(a.lo,coalesce(p_from,p_day-1)) and d.work_date<=least(a.hi,p_day)
+    order by 1,2,3
+  loop
+    perform private.recalc_capture('identity-assignment',link.organization_id,link.legacy_staff_id,
+      link.work_date,link.work_date+1);
+  end loop;
 end $$;
 
 -- Preserve the affected roster key separately from the worker ID. Replacing
@@ -313,6 +340,21 @@ begin
       contract:=revision.entity_id;
     end if;
   end if;
+  -- A corrected canonical identity can remove the old link. Use the
+  -- preserved worker key even if no longer present in recalc_work_links.
+  -- The employer/staff proof covers both dates but affects no unrelated day.
+  for link in
+    select distinct d.organization_id,d.legacy_staff_id,d.work_date
+    from private.recalc_transferred_duties d where d.employer_id=employer
+      and (person is null or d.staff_id=person) and d.organization_id is distinct from source_org
+      and (changes @> (d.work_date-1) or (revision.kind in ('employer','staff') and changes @> d.work_date))
+    order by 1,2,3
+  loop
+    perform private.attendance_lock_period(link.organization_id,link.legacy_staff_id);
+    perform private.recalc_capture('identity-employment',link.organization_id,link.legacy_staff_id,
+      link.work_date,link.work_date+1);
+  end loop;
+  if revision.kind in ('employer','staff') then return null; end if;
   for affected in select unnest(changes) loop
     if source_org is null then
       -- Employment or incident can be narrowed, restored or withdrawn.
@@ -341,7 +383,7 @@ begin
   return null;
 end $$;
 create trigger attendance_assignment_revised after insert on private.attendance_v2_identity_revisions
-  for each row when (new.kind in ('assignment','employment')) execute function private.recalc_identity_change();
+  for each row when (new.kind in ('assignment','employment','employer','staff')) execute function private.recalc_identity_change();
 create trigger attendance_incident_revised after insert on private.attendance_v2_identity_incidents
   for each row execute function private.recalc_identity_change();
 
@@ -495,6 +537,7 @@ begin
   for org in select distinct v from (values(old.organization_id),(new.organization_id)) i(v) order by v loop
     perform private.attendance_lock_period(org,new.id);
     perform private.recalc_capture('identity-employment',org,new.id,'-infinity','infinity');
+    perform private.recalc_following_duty(org,new.id,'infinity','-infinity');
   end loop;
   return null;
 end $$;
@@ -563,19 +606,22 @@ begin
   if found then
     perform private.recalc_capture('identity-employment',employment.organization_id,employment.staff_id,
       coalesce(employment.starts_on,'-infinity'),coalesce(employment.ends_before,'infinity'));
-    perform private.recalc_following_duty(employment.organization_id,employment.staff_id,employment.ends_before);
+    perform private.recalc_following_duty(employment.organization_id,employment.staff_id,
+      coalesce(employment.ends_before,'infinity'),coalesce(employment.starts_on,'-infinity'));
   else
     -- The default, pre-employment roster was unbounded. An explicit
     -- start/end can now exclude a day previously covered by that default.
     if not exists(select from private.attendance_staff_settings where organization_id=new.organization_id
       and staff_id=new.staff_id and version<new.version) then
       perform private.recalc_capture('identity-employment',new.organization_id,new.staff_id,'-infinity','infinity');
+      perform private.recalc_following_duty(new.organization_id,new.staff_id,'infinity','-infinity');
       return null;
     end if;
   end if;
   perform private.recalc_capture('identity-employment',new.organization_id,new.staff_id,
     coalesce(new.starts_on,'-infinity'),coalesce(new.ends_before,'infinity'));
-  perform private.recalc_following_duty(new.organization_id,new.staff_id,new.ends_before);
+  perform private.recalc_following_duty(new.organization_id,new.staff_id,
+    coalesce(new.ends_before,'infinity'),coalesce(new.starts_on,'-infinity'));
   return null;
 end $$;
 create trigger attendance_recalc_evidence after insert on private.attendance_staff_settings
@@ -1056,7 +1102,7 @@ grant execute on function public.read_attendance_recalculation(uuid,uuid,date,te
 revoke all on function
   private.recalc_target(uuid,uuid,date,date,text),private.recalc_mark(uuid,xid8),
   private.recalc_enrol_payroll(uuid,uuid,date),private.recalc_deliver(private.attendance_v2_dependency_receipts,boolean),
-  private.recalc_linked_targets(uuid,uuid,date,date),private.recalc_following_duty(uuid,uuid,date),
+  private.recalc_linked_targets(uuid,uuid,date,date),private.recalc_following_duty(uuid,uuid,date,date),
   private.recalc_identity_change(),private.recalc_dispatch(),private.recalc_capture(text,uuid,uuid,date,date),
   private.recalc_interval(uuid,uuid,timestamptz,timestamptz,date,text),
   private.recalc_internal_change(),private.recalc_visit_change(),private.recalc_provider_change(),private.recalc_work_claim_change(),

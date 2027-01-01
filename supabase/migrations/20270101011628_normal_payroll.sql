@@ -629,6 +629,7 @@ declare
   row_policy record;
   scope jsonb;
   day_key text;
+  retired boolean:=false;
   versions text[]:='{}'::text[];
   employer uuid;
   worker uuid;
@@ -679,7 +680,31 @@ begin
         -- revision still belongs to the evidence for its effective days.
         day_key:=coalesce(scope->>'assignmentVersion','local');
         versions:=array_append(versions,day_key);
-      elsif scope->>'employerId' is null then return '{"reason":"employer"}'::jsonb;
+      elsif scope->>'employerId' is null then
+        -- An empty day alone proves nothing. Only the last assigned day's
+        -- approved employment can establish a terminal boundary. Rehires,
+        -- incidents, a revoked link or an earlier assignment gap stay held.
+        if not retired then
+          if ends is distinct from d or day_key is null or day_key='local'
+          then return '{"reason":"employer"}'::jsonb;end if;
+          with live as materialized (
+            select * from private.attendance_v2_identity_live_revisions(employer,worker,statement_timestamp())
+          )
+          select exists(select from live a1 join live e1 on e1.entity_id=a1.employment_contract_id
+            where a1.kind='assignment' and a1.version=day_key::bigint
+              and (a1.organization_id,a1.legacy_staff_id)=(p_org,p_staff)
+              and e1.kind='employment' and e1.effective_until=d)
+            and not exists(select from live e2 where e2.kind='employment' and e2.effective_from<p_end
+              and coalesce(e2.effective_until,'infinity')>d)
+            and not exists(select from private.attendance_v2_identity_revisions r
+              where (r.kind,r.organization_id,r.legacy_staff_id)=('assignment',p_org,p_staff)
+                and r.version<>day_key::bigint and r.effective_from<p_end and coalesce(r.effective_until,'infinity')>d
+                and r.approved_at<=statement_timestamp() and not exists(select from private.attendance_v2_identity_revisions n
+                  where n.replaces_version=r.version and n.approved_at<=statement_timestamp()))
+            and not (select blocked from private.attendance_v2_identity_incident_state(employer,worker,d,p_end,statement_timestamp()))
+          into retired;
+          if retired is not true then return '{"reason":"employer"}'::jsonb;end if;
+        end if;
       elsif (scope->>'from' is null or (scope->>'from')::date<=d)
         and (scope->>'until' is null or (scope->>'until')::date>d)
       then return '{"reason":"excluded"}'::jsonb;
@@ -1499,7 +1524,9 @@ begin
       order by end_date desc,published desc) into entries
     from (
       select o.name as office_name,d.statement_id id,r.recorded_at published,d.period_end as end_date,
-        row_number() over w as edition,d.snapshot->'detail' as detail,
+        -- A later release keeps its actual revision even when intervening
+        -- editions were private. Only released gross amounts enter lag().
+        coalesce(d.revision,row_number() over w) as edition,d.snapshot->'detail' as detail,
         exists(select from private.attendance_v2_statements n join private.attendance_v2_statement_events f
           on n.statement_id=f.statement_id and f.stage='finalize' where n.prior_id=d.statement_id) as previous,
         lag((d.snapshot#>>'{detail,gross}')::bigint) over w previous_gross
@@ -1630,6 +1657,7 @@ language sql volatile security invoker set search_path='' as $$
   with dt as (select (p_now at time zone 'Asia/Tokyo')::date as today)
   select g.* from private.attendance_v2_former_desks d
   join private.attendance_v2_identity_former_grants g on g.version=d.grant_version
+  join private.attendance_v2_office_controls c on c.organization_id=g.organization_id and c.mode in ('formal','normal-stop')
   join public.organizations o on o.id=g.organization_id and o.deleted_at is null
   cross join dt
   where d.desk_id=p_desk and g.actor_id=auth.uid() and d.approved_by<>g.actor_id
@@ -1728,6 +1756,7 @@ declare
   org_name text;
   can_file boolean;
   stopped boolean;
+  legacy_mode text;
   legacy_days jsonb:='[]'::jsonb;
   token uuid;
   correction bigint;
@@ -1769,6 +1798,11 @@ begin
     and revoked_at is null for share;
   if not found then return null;end if;
   stopped:=private.attendance_enabled(org) is not true;
+  if legacy.version is not null then
+    select mode into legacy_mode from private.attendance_v2_office_controls where organization_id=org for share;
+    if not found or legacy_mode not in ('formal','normal-stop') then return null;end if;
+    stopped:=stopped or legacy_mode<>'formal';
+  end if;
   if stopped and p_action<>'view' then return null;end if;
   if worker.version is not null then
     perform 1 from public.staffs where (organization_id,id)=(org,worker.staff_id) and deleted_at is null for share;
@@ -1848,6 +1882,7 @@ begin
   perform private.payroll_audit(org,'former.'||p_action,coalesce(token,p_desk),coalesce(p_request,gen_random_uuid()));
   if current_time_jst<>(clock_timestamp() at time zone 'Asia/Tokyo')::date
     or private.is_session_active_at_write() is not true
+    or (p_action<>'view' and private.attendance_enabled(org) is not true)
     or (worker.version is not null and
       (private.payroll_former_employment(p_desk,actor,current_time_jst)).version is distinct from worker.version)
     or (legacy.version is not null and ((private.payroll_legacy_desk(p_desk,clock_timestamp())).version is distinct from legacy.version

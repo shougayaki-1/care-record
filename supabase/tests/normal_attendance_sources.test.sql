@@ -13,15 +13,16 @@ create function pg_temp.login(n int) returns void language sql as $$
     'session_id','issue288-session-'||n)::text,true)
 $$;
 INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
-SELECT ('28800000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'issue288-' || n || '@example.invalid', 'x', now(), now(), now() FROM generate_series(1,3) n;
+SELECT ('28800000-0000-4000-8000-00000000000' || n)::uuid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'issue288-' || n || '@example.invalid', 'x', now(), now(), now() FROM generate_series(1,4) n;
 INSERT INTO public.profiles (id, name)
-SELECT ('28800000-0000-4000-8000-00000000000' || n)::uuid, 'Synthetic actor ' || n FROM generate_series(1,3) n ON CONFLICT (id) DO NOTHING;
+SELECT ('28800000-0000-4000-8000-00000000000' || n)::uuid, 'Synthetic actor ' || n FROM generate_series(1,4) n ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.organizations (id, name) VALUES
  ('28800000-0000-4000-8000-000000000011', 'Synthetic org A'),
  ('28800000-0000-4000-8000-000000000012', 'Synthetic org B');
 INSERT INTO public.organization_members (organization_id, user_id, role) VALUES
  ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000001', 'owner'),
  ('28800000-0000-4000-8000-000000000012', '28800000-0000-4000-8000-000000000001', 'owner'),
+ ('28800000-0000-4000-8000-000000000012', '28800000-0000-4000-8000-000000000004', 'owner'),
  ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000002', 'owner'),
  ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000003', 'member');
 INSERT INTO public.staffs (id, organization_id, user_id, name) VALUES
@@ -33,7 +34,7 @@ INSERT INTO public.organization_roles (id, organization_id, name, permissions) V
 INSERT INTO public.organization_member_roles (organization_id, user_id, role_id) VALUES
  ('28800000-0000-4000-8000-000000000011', '28800000-0000-4000-8000-000000000003', '28800000-0000-4000-8000-000000000031');
 INSERT INTO public.user_session_activity (session_hash, auth_session_id, user_id, last_activity, absolute_expires_at)
-SELECT 'issue288-hash-' || n, 'issue288-session-' || n, ('28800000-0000-4000-8000-00000000000' || n)::uuid, now(), now() + interval '1 hour' FROM generate_series(1,3) n;
+SELECT 'issue288-hash-' || n, 'issue288-session-' || n, ('28800000-0000-4000-8000-00000000000' || n)::uuid, now(), now() + interval '1 hour' FROM generate_series(1,4) n;
 
 
 insert into public.clients(id,organization_id,name) values(pg_temp.w(30),pg_temp.w(11),'Synthetic client');
@@ -307,6 +308,55 @@ select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','remand','reason'
  'eventId',pg_temp.day('2026-10-19')#>>'{pending,0}'))->>'state','remanded','updated leave facts can be requested');
 select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom','2026-10-19','staffId',pg_temp.w(21),
  'statutory',false,'reason','calendar confirmed'))->>'status','applied','the regular workday is confirmed');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','submit','kind','leave','unit','am',
+ 'leaveId',pg_temp.day('2026-10-19')#>>'{lots,0,id}'))->>'state','confirmed','approve only the morning');
+select is(pg_temp.day('2026-10-19')->>'reason','planned','partial leave never confirms the remaining plan');
+select is(pg_temp.event('2026-10-19',jsonb_build_object('verb','submit','kind','leave','unit','hour',
+ 'start',46800,'end',61200,'leaveId',pg_temp.day('2026-10-19')#>>'{lots,0,id}'))->>'state','confirmed',
+ 'approved hourly leave accounts for every remaining shift second');
+select is(pg_temp.day('2026-10-19')->>'workedSeconds','0','a fully excused shift has zero actual seconds');
+select is(pg_temp.seal('2026-10-19','2026-10-20',21,'Approved absence')->>'status','applied',
+ 'fully excused split leave closes without a separate nonworking declaration');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(11),pg_temp.w(21),'2026-10-19','2026-10-20')
+ #>>'{days,0,paidLeaveSeconds}','28800','salary rereads eight paid hours from the split absence');
+
+-- Future warnings are based on the remaining schedule, never the amount paid.
+create function pg_temp.forecast_day() returns date language sql stable as $$
+ select date_trunc('week',statement_timestamp() at time zone 'Asia/Tokyo')::date+9
+$$;
+create function pg_temp.forecast() returns jsonb language sql as $$
+ select public.read_attendance_work(pg_temp.w(11),pg_temp.forecast_day(),pg_temp.forecast_day()+1,true)
+   #>'{staff,0,limits,0}'
+$$;
+grant execute on function pg_temp.forecast(),pg_temp.forecast_day() to authenticated;
+insert into public.shifts(id,organization_id,client_id,start_at,end_at) values
+  (pg_temp.w(121),pg_temp.w(11),pg_temp.w(30),(pg_temp.forecast_day()+time '09:00') at time zone 'Asia/Tokyo',
+   (pg_temp.forecast_day()+time '12:00') at time zone 'Asia/Tokyo');
+insert into public.shift_staffs(shift_id,staff_id) values(pg_temp.w(121),pg_temp.w(21));
+set local role authenticated;
+select is(pg_temp.settings(jsonb_build_object('kind','limit','staffId',pg_temp.w(21),'effectiveFrom',pg_temp.forecast_day(),
+ 'until',pg_temp.forecast_day()+1,'target',7200,'general',false))->>'status','applied','a future shift limit is set');
+select is(pg_temp.settings(jsonb_build_object('kind','grant','type','statutory','staffId',pg_temp.w(21),
+ 'paid',true,'label','年次有給休暇','dayMinutes',480,'minutes',960,'halfBoundary',780,'hourly',480,
+ 'effectiveFrom',pg_temp.forecast_day(),'until',pg_temp.forecast_day()+30))->>'status','applied','a new leave lot applies');
+select is(pg_temp.event(pg_temp.forecast_day(),jsonb_build_object('verb','submit','kind','leave','unit','hour',
+ 'start',32400,'end',36000,'leaveId',pg_temp.day(pg_temp.forecast_day(),21,true)#>>'{lots,0,id}'),21,true)
+ ->>'state','pending','employee requests one future hour');
+select is(pg_temp.forecast()->'alerts','["forecast"]'::jsonb,'unapproved leave cannot reduce an overrun');
+select is(pg_temp.event(pg_temp.forecast_day(),jsonb_build_object('verb','approve',
+ 'eventId',pg_temp.day(pg_temp.forecast_day())#>>'{pending,0}'))->>'state','confirmed','one hour approved');
+select is(pg_temp.forecast()->>'planned','7200','only the remaining two hours are projected');
+select is(pg_temp.forecast()->'alerts','[]'::jsonb,'approved leave resolves the forecast warning');
+select is(pg_temp.event(pg_temp.forecast_day(),jsonb_build_object('verb','submit','kind','leave','unit','hour',
+ 'start',36000,'end',43200,'leaveId',pg_temp.day(pg_temp.forecast_day())#>>'{lots,0,id}'))->>'state','confirmed',
+ 'approve all remaining scheduled hours');
+select is(pg_temp.forecast()->>'planned','0','an approved absence for the entire shift projects zero');
+select is(pg_temp.forecast()->>'missingPlan','0','a fully excused schedule is not missing');
+select is(pg_temp.day(pg_temp.forecast_day())->>'plannedSeconds','10800','the original plan is preserved');
+select is(pg_temp.settings(jsonb_build_object('kind','holiday','effectiveFrom',pg_temp.forecast_day(),
+ 'staffId',pg_temp.w(21),'statutory',true,'reason','calendar correction'))->>'status','applied','future leave became stale');
+select is(pg_temp.forecast()->>'planned','10800','stale leave cannot hide a real forecast warning');
 reset role;
 
 -- A full calendar close independent of payroll, then an immutable correction.
@@ -700,6 +750,30 @@ select is(private.attendance_period_preview(pg_temp.w(12),pg_temp.w(22),'2026-09
   'true','verified same-employer night duty starts once across both offices');
 select is(private.attendance_period_preview(pg_temp.w(12),pg_temp.w(22),'2026-09-01','2026-09-03')#>>'{days,1,dutyStartDay}',
   'false','carried overnight time earns no second daily rate at another office');
+set local role authenticated;
+select pg_temp.login(4);
+select throws_ok($$select pg_temp.day('2026-09-01')$$,'42501','attendance_denied','B-only owner cannot open A');
+select set_config('work.local',public.read_attendance_work(pg_temp.w(12),'2026-09-01','2026-09-03',false,
+ pg_temp.w(22)::text)::text,true);
+select ok(current_setting('work.local')::jsonb#>'{staff,0,period}' @>
+ '{"officeOnly":true,"workedSeconds":0,"nightSeconds":0,"dailySeconds":null,"over60Seconds":null,
+    "additionalWeeklySeconds":null,"holidaySeconds":0,"paidLeaveSeconds":0}'::jsonb,
+ 'B-only preview never exposes same-day A totals or premiums');
+select is(public.close_attendance_period(pg_temp.w(12),pg_temp.w(22),'2026-09-01','2026-09-03',
+ current_setting('work.local')::jsonb#>>'{staff,0,period,pin}',gen_random_uuid())->>'status',
+ 'applied','a B-only owner closes the reviewed interval');
+select ok(public.read_attendance_work(pg_temp.w(12),'2026-09-01','2026-09-03',false,pg_temp.w(22)::text)
+ #>'{staff,0,period,history,0}' @> '{"current":true,"workedSeconds":0,"nightSeconds":0,"dailySeconds":null}'::jsonb,
+ 'the sealed B history is also local');
+reset role;
+select ok(private.attendance_period_basis(pg_temp.w(12),pg_temp.w(22),'2026-09-01','2026-09-03')
+ @> '{"workedSeconds":36000,"nightSeconds":21600,"dailySeconds":7200}'::jsonb,
+ 'the protected salary snapshot still carries the full same-employer result');
+select ok((select evidence#>>'{0,pin}'=private.attendance_day(pg_temp.w(12),pg_temp.w(22),'2026-09-01')->>'pin'
+ and evidence#>>'{0,workedSeconds}'='0' and evidence#>'{0,sources}'='[]'::jsonb
+ from private.attendance_period_closes where organization_id=pg_temp.w(12) and period_start='2026-09-01'),
+ 'a seal retains exactly the evidence for that local day, without A records');
+select pg_temp.login(1);
 
 -- A one-day transfer on Saturday. A has no assignment that day and B has
 -- none earlier in the week. Only the approved same-employer link counts.
@@ -717,8 +791,8 @@ select set_config('work.transfer',public.read_attendance_work(pg_temp.w(12),'202
 select is(current_setting('work.transfer')::jsonb#>>'{staff,0,days,0,workedSeconds}','14400','B reads only local actual work');
 select ok(current_setting('work.transfer') not like '%Documented work%'
   and current_setting('work.transfer') not like '%'||pg_temp.w(21)||'%','B receives no A narrative or staff ID');
-select is(current_setting('work.transfer')::jsonb#>>'{staff,0,period,additionalWeeklySeconds}','14400',
-  'the receiving office counts the earlier assignments for weekly excess');
+select is(current_setting('work.transfer')::jsonb#>>'{staff,0,period,additionalWeeklySeconds}',null::text,
+  'earlier assignments are not disclosed through a local weekly overtime figure');
 select is(public.close_attendance_period(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13',
   current_setting('work.transfer')::jsonb#>>'{staff,0,period,pin}',gen_random_uuid())->>'status','applied',
   'seal the actual interval without a future day in either office');
@@ -787,6 +861,136 @@ select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','resubmit','kind'
 select is(pg_temp.event('2026-09-21',jsonb_build_object('verb','approve','eventId',
   pg_temp.day('2026-09-21')#>>'{pending,0}'))->>'state','confirmed','corrected no-work evidence confirmed');
 select is(pg_temp.day('2026-09-21')->>'status','ready','only affected external hold is cleared');
+reset role;
+
+-- Same person and employer, with an actual transfer at midnight. The
+-- current office never learns the identity or hours of the previous one.
+create function pg_temp.transfer_day(own boolean default false) returns jsonb language sql as $$
+ select public.read_attendance_work(pg_temp.w(12),'2026-09-12','2026-09-13',own,pg_temp.w(22)::text)
+    #>'{staff,0,days,0}'
+$$;
+create function pg_temp.transfer_event(cmd jsonb,own boolean default false) returns jsonb language sql as $$
+ select public.record_attendance_event(pg_temp.w(12),pg_temp.w(22),'2026-09-12',gen_random_uuid(),
+    pg_temp.transfer_day(own)->>'pin',own,cmd)
+$$;
+grant execute on function pg_temp.transfer_day(boolean),pg_temp.transfer_event(jsonb,boolean) to authenticated;
+set local role authenticated;
+select is(pg_temp.event('2026-09-11',jsonb_build_object('verb','cancel','reason','reconstruct the shift',
+ 'eventId',pg_temp.day('2026-09-11')#>>'{history,0,id}'))->>'state','cancelled','reverse the prior adjustment in A');
+select is(pg_temp.event('2026-09-11',jsonb_build_object('verb','cancel','reason','replace the daytime entry',
+ 'eventId',pg_temp.day('2026-09-11')#>>'{history,2,id}'))->>'state','cancelled','reverse the original A hours');
+select is(pg_temp.add_time('2026-09-11',72000,86400)->>'state','confirmed','a new A shift ends at 24:00');
+select set_config('work.anchor',pg_temp.day('2026-09-11')#>>'{history,0,id}',true);
+select pg_temp.login(4);
+select is(pg_temp.transfer_event(jsonb_build_object('verb','cancel','reason','replace day shift',
+ 'eventId',pg_temp.transfer_day()#>>'{history,0,id}'))->>'state','cancelled','B independently reverses its own day shift');
+select is(pg_temp.transfer_event('{"verb":"submit","kind":"work","start":60,"end":21600,
+ "reason":"delayed start","continueAtMidnight":true}')->>'reason','continuation_choice',
+ 'a later start cannot invent a continuous transfer');
+select is(pg_temp.transfer_event('{"verb":"submit","kind":"work","start":0,"end":21600,
+ "reason":"unknown link"}')->>'reason','continuation_choice','midnight requires an explicit local declaration');
+select pg_temp.login(1);
+select ok(pg_temp.transfer_day(true) @> '{"allowMidnight":true,"previousDuty":null,"previousDutyPin":null}'::jsonb,
+ 'the employee can declare continuation without retrieving another office’s proof');
+select is(pg_temp.transfer_event('{"verb":"submit","kind":"work","start":0,"end":21600,
+ "reason":"joined duty","continueAtMidnight":true}',true)->>'state','pending','employee declares the joined duty');
+select pg_temp.login(4);
+select is(pg_temp.transfer_event(jsonb_build_object('verb','approve','eventId',
+ pg_temp.transfer_day()#>>'{pending,0}'))->>'state','confirmed','a B-only manager approves the declared relationship');
+select set_config('work.day',pg_temp.transfer_day()::text,true);
+select ok(current_setting('work.day')::jsonb @> '{"workedSeconds":21600,"previousDuty":null,"previousDutyPin":null,
+ "history":[{"continued":true,"continuityId":null}]}'::jsonb
+ and current_setting('work.day') not like '%'||current_setting('work.anchor')||'%'
+ and current_setting('work.day') not like '%'||pg_temp.w(21)||'%' and current_setting('work.day') not like '%Documented work%',
+ 'B receives only the related declaration and B hours');
+select set_config('work.transfer',public.read_attendance_work(pg_temp.w(12),'2026-09-12','2026-09-13',false,
+ pg_temp.w(22)::text)::text,true);
+select is(public.close_attendance_period(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13',
+ current_setting('work.transfer')::jsonb#>>'{staff,0,period,pin}',gen_random_uuid(),
+ current_setting('work.transfer')::jsonb#>>'{staff,0,period,history,0,id}','Transferred duty')->>'status',
+ 'applied','B closes its verified six-hour shift without access to A');
+reset role;
+select ok(private.attendance_period_basis(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13')
+  #>'{days,0}' @> '{"dutyStartDay":false,"workedSeconds":21600,"dailySeconds":7200,"nightSeconds":18000}'::jsonb,
+  'the protected salary basis credits one duty, two overtime hours and five local night hours');
+set local role authenticated;
+select pg_temp.login(2);
+select is(pg_temp.event('2026-09-11',jsonb_build_object('verb','cancel','reason','old evidence withdrawn',
+ 'eventId',current_setting('work.anchor')))->>'state','cancelled','A withdraws the previous duty');
+select pg_temp.login(4);
+select is(pg_temp.transfer_day(),current_setting('work.day')::jsonb,
+ 'no prior-office change is disclosed through the B day reader or its pin');
+reset role;
+select is(private.attendance_period_basis(pg_temp.w(12),pg_temp.w(22),'2026-09-12','2026-09-13')->>'reason',
+ 'continuation','withdrawing the A evidence invalidates B through the joined duty');
+
+-- Existing signed openings can be read from the ordinary work screen.
+-- No former operator grant, special mode or transition action is necessary.
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,
+ employment_contract_id,state,effective_from,registered_at,approved_at,approved_by,approval_basis_id)
+values('payroll',pg_temp.w(125),pg_temp.w(80),pg_temp.w(82),pg_temp.w(84),'approved',
+ '2026-09-13',now()-interval '5 days',now()-interval '4 days',pg_temp.w(2),pg_temp.w(126));
+insert into private.attendance_v2_privilege_bindings(binding_id,organization_id,employer_id,office_id,binding_kind,staff_id,
+ assignment_version,employment_version,payroll_version,scope_basis_id,valid_from,valid_until,active)
+select pg_temp.w(130+i),pg_temp.w(11),pg_temp.w(80),pg_temp.w(129),'worker',pg_temp.w(82),
+ (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.w(96)),
+ (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.w(84)),
+ case when i=1 then (select version from private.attendance_v2_identity_revisions where entity_id=pg_temp.w(125)) end,
+ pg_temp.w(140+i),'2026-09-13','2099-01-01',true from generate_series(0,1) i;
+set local role authenticated;
+select pg_temp.login(1);
+select is((select count(*) from generate_series(0,4) n
+ where pg_temp.add_time(date '2026-12-01'+n,3600,82800)->>'status'='applied'),5::bigint,
+ 'five long workdays produce seventy confirmed overtime hours');
+reset role;
+insert into private.attendance_v2_work_agreements(agreement_id,organization_id,employer_id,worker_id,binding_version,
+ mode_version,evidence,approved_by,approved_at,active,period_from,period_until,general_limits,
+ annual_from,annual_cap,opening_basis,year_overtime,previous_combined)
+select pg_temp.w(142),pg_temp.w(11),pg_temp.w(80),pg_temp.w(82),version,1,pg_temp.w(143),pg_temp.w(2),
+ statement_timestamp(),true,'2026-12-01','2026-12-06',true,'2026-11-01',540000,pg_temp.w(144),342000,array[342000]
+ from private.attendance_v2_privilege_bindings where binding_id=pg_temp.w(130);
+select ok((select private.attendance_limit_checks(r,pg_temp.w(21),252000,0)
+ @> '{"combined":false,"average2":true,"annual":true}'::jsonb from private.attendance_v2_work_agreements r
+ where agreement_id=pg_temp.w(142)), 'a certified 95 h opening and 70 h of work breach the rolling and annual caps');
+set local role authenticated;
+select is(public.read_attendance_work(pg_temp.w(11),'2026-12-01','2026-12-06',false,pg_temp.w(21)::text)
+ #>'{staff,0,limits,0,alerts}','["cap"]'::jsonb,'the manager sees the inherited cap warning');
+select is(public.read_attendance_work(pg_temp.w(11),'2026-12-01','2026-12-06',true)
+ #>'{staff,0,limits,0,alerts}','["cap"]'::jsonb,'the worker sees the same inherited cap warning');
+reset role;
+insert into private.attendance_v2_dependency_receipts
+ (source_kind,source_key,organization_id,employer_id,worker_id,effective_from,effective_until,effect)
+ values('actual','work-corrected-opening',pg_temp.w(11),pg_temp.w(80),pg_temp.w(21),'2026-11-02','2026-11-03','time');
+set local role authenticated;
+select ok(public.read_attendance_work(pg_temp.w(11),'2026-12-01','2026-12-06',true)
+ #>'{staff,0,limits,0}' @> '{"alerts":[],"incomplete":true}'::jsonb,
+ 'a prior correction invalidates the attestation without treating absent history as zero');
+reset role;
+
+insert into private.attendance_v2_leave_entitlements(entitlement_id,organization_id,employer_id,worker_id,actor_id,
+ binding_version,payroll_version,policy_version,type_id,kind,label,hire_date,attendance_basis,grant_basis,request_mandate,
+ approved_by,approved_at,valid_from,expires,day_minutes,granted_minutes,carried_minutes,consumed_minutes,
+ full_day,hourly_available,paid)
+select pg_temp.w(145),organization_id,employer_id,staff_id,pg_temp.w(1),version,payroll_version,
+ pg_temp.w(146),pg_temp.w(147),'statutory','年次有給休暇','2026-08-01',pg_temp.w(148),pg_temp.w(149),pg_temp.w(150),
+ pg_temp.w(2),statement_timestamp(),'2026-12-01','2099-01-01',480,960,0,480,true,480,true
+ from private.attendance_v2_privilege_bindings where binding_id=pg_temp.w(131);
+insert into public.shifts(id,organization_id,client_id,start_at,end_at)
+ select pg_temp.w(151+i),pg_temp.w(11),pg_temp.w(30),'2026-12-07 09:00+09'::timestamptz+i*interval '1 day',
+   '2026-12-07 17:00+09'::timestamptz+i*interval '1 day' from generate_series(0,1) i;
+insert into public.shift_staffs(shift_id,staff_id) select pg_temp.w(151+i),pg_temp.w(21) from generate_series(0,1) i;
+set local role authenticated;
+select is(pg_temp.day('2026-12-07',21,true)#>>'{lots,0,remaining}','480','a carried lot retains prior consumption');
+select is(pg_temp.event('2026-12-07',jsonb_build_object('verb','submit','kind','leave','unit','day',
+ 'leaveId',pg_temp.w(145)),21,true)->>'state','pending','the employee can request the existing lot');
+select is(pg_temp.event('2026-12-07',jsonb_build_object('verb','approve',
+ 'eventId',pg_temp.day('2026-12-07')#>>'{pending,0}'))->>'state','confirmed','the current manager approves the same lot');
+select is(pg_temp.day('2026-12-08')#>>'{lots,0,remaining}','0','one approval exhausts that entitlement');
+select is(pg_temp.event('2026-12-08',jsonb_build_object('verb','submit','kind','leave','unit','day',
+ 'leaveId',pg_temp.w(145)))->>'reason','leave_coverage','the old lot cannot be consumed twice');
+select is(pg_temp.event('2026-12-07',jsonb_build_object('verb','cancel','reason','reversal',
+ 'eventId',pg_temp.day('2026-12-07')#>>'{history,0,id}'))->>'state','cancelled','reverse the new approval only');
+select is(pg_temp.day('2026-12-08')#>>'{lots,0,remaining}','480','the signed opening is still immutable after cancellation');
 reset role;
 select * from finish();
 rollback;

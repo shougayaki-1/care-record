@@ -40,7 +40,10 @@ insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,
 select kind,pg_temp.k(id),pg_temp.k(80),pg_temp.k(person),pg_temp.k(org),pg_temp.k(staff),pg_temp.k(contract),
   'approved',lo::date,hi::date,now()-interval '7 days',now()-interval '6 days',pg_temp.k(1),gen_random_uuid()
 from (values
-  ('employment',84,82,null::int,null::int,null::int,'2026-09-07','2026-09-13'),
+  ('employer',80,null::int,null::int,null::int,null::int,'2026-01-01',null),
+  ('staff',82,82,null,null,null,'2026-01-01',null),
+  ('staff',92,92,null,null,null,'2026-01-01',null),
+  ('employment',84,82,null,null,null,'2026-09-07','2026-09-13'),
   ('assignment',85,82,11,21,84,'2026-09-07','2026-09-12'),
   ('assignment',86,82,12,22,84,'2026-09-12','2026-09-13'),
   ('employment',87,82,null,null,null,'2026-10-06','2026-10-07'),
@@ -222,6 +225,140 @@ select is((select state from tasks where worker_id=pg_temp.k(21) and period_star
 select ok(not exists(select * from baseline except select * from tasks),
   'unchanged employee days and October period stay outside September identity changes');
 
+-- Friday's original ends at the transfer boundary. Saturday is marked
+-- as an actual continuation in B, without disclosing A's source to B.
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,
+  legacy_staff_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,approval_basis_id)
+select kind,pg_temp.k(id),pg_temp.k(80),pg_temp.k(82),pg_temp.k(org),pg_temp.k(staff),pg_temp.k(contract),
+  'approved',lo::date,hi::date,now()-interval '7 days',now()-interval '6 days',pg_temp.k(1),gen_random_uuid()
+from (values
+  ('employment',97,null::int,null::int,null::int,'2026-11-06','2026-11-08'),
+  ('assignment',98,11,21,97,'2026-11-06','2026-11-07'),
+  ('assignment',99,12,22,97,'2026-11-07','2026-11-08')
+) x(kind,id,org,staff,contract,lo,hi);
+set local role authenticated;
+select pg_temp.actor(1);
+select ok(public.save_internal_work_idempotent(pg_temp.k(11),pg_temp.k(21),gen_random_uuid(),
+  'A evening','meeting','2026-11-06 20:00+09','2026-11-07 00:00+09',4,'') is not null,'A original up to transfer');
+select pg_temp.actor(3);
+select set_config('test.pending',pg_temp.work(12,22,'2026-11-07','{"verb":"submit","kind":"work","start":0,"end":21600,
+  "reason":"Night duty","continueAtMidnight":true}')::text,true);
+select is(current_setting('test.pending')::jsonb->>'status','applied','B can identify a continuation before A approval');
+reset role;
+select pg_temp.actor(null);
+select ok((select cross_midnight and continuity_pin is null from private.attendance_work_events
+  where event_id=(current_setting('test.pending')::jsonb->>'id')::uuid),'pending continuity does not invent a proof');
+select is(private.attendance_v2_period_tick(20)->>'failed','0','worker checked the pending preceding shift');
+set local role authenticated;
+select pg_temp.actor(1);
+select is(pg_temp.review(21,'2026-11-06','{"verb":"approve"}'),'applied','last A hours approved');
+reset role;
+select ok((select state='queued' from tasks where worker_id=pg_temp.k(22) and period_start='2026-11-07' and effect='time'),
+  'A approval marks B even when the earlier continuity proof was absent');
+set local role authenticated;
+select pg_temp.actor(3);
+select is(pg_temp.work(12,22,'2026-11-07',jsonb_build_object('verb','cancel','eventId',
+  current_setting('test.pending')::jsonb->>'id','reason','Confirm the new basis'))->>'status','applied','retire unverified basis');
+select set_config('test.cross',pg_temp.work(12,22,'2026-11-07','{"verb":"submit","kind":"work","start":0,"end":21600,
+  "reason":"Night duty","continueAtMidnight":true}')::text,true);
+select is(current_setting('test.cross')::jsonb->>'status','applied','B explicitly confirms extension across transfer');
+select is((select public.close_attendance_period(pg_temp.k(12),pg_temp.k(22),'2026-11-07','2026-11-08',
+  p->>'pin',gen_random_uuid())->>'status' from (select public.read_attendance_work(pg_temp.k(12),
+    '2026-11-07','2026-11-08',false,pg_temp.k(22)::text)#>'{staff,0,period}' p) x),
+  'applied','B closes the six hours in B only');
+select is(public.save_payroll_terms(pg_temp.k(12),pg_temp.k(22),null,null,'2026-11-07','2026-11-08',
+  '{"source":"internal","closingDay":12,"shortMonth":"last","unit":"hour","baseYen":"1600",
+    "visitYen":null,"internalYen":null,"supplementYen":null,"premiumBasisYen":null,
+    "premiumBps":[2500,5000,3500,2500],"leave":"hold","leaveYen":null,"partial":"actual","rounding":"none","items":[]}',
+  null,gen_random_uuid())->>'status','recorded','B enrolls only the actual day');
+reset role;
+select pg_temp.actor(null);
+select is(private.attendance_v2_period_tick(20)->>'failed','0','initial linked night duty recalculated');
+set local role authenticated;
+select pg_temp.actor(2);
+select is(public.read_payroll_register(pg_temp.k(12),'2026-11-01')#>>'{rows,0,calculated}','12400',
+  'B has six base hours, five night hours and two daily excess hours');
+select pg_temp.actor(3);
+select is(public.read_attendance_recalculation(pg_temp.k(12),pg_temp.k(22),'2026-11-07','time')#>>'{periods,0,workedSeconds}',
+  '21600','day recalculation exposes B six hours only, not the ten-hour combined duty');
+select ok((select item->'workedSeconds'='null' and
+  (item-array['start','end','workedSeconds','checkedAt','state','reason'])='{}' from
+  (select public.read_attendance_recalculation(pg_temp.k(12),pg_temp.k(22),'2026-11-07','payroll')#>'{periods,0}' item) q),
+  'payroll progress has no worked hours, gross, payee data or proof');
+reset role;
+select pg_temp.actor(null);
+
+-- A transfer must also retain an active approved worker and employer
+-- on both dates. Expiry invalidates the original pin; restoration alone
+-- does not create a second candidate for the same calculation.
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,state,effective_from,effective_until,
+  registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,'approved',effective_from,'2026-11-07',now(),now(),approved_by,gen_random_uuid(),version
+  from private.attendance_v2_identity_revisions where kind='staff' and entity_id=pg_temp.k(82);
+select ok((select count(*)=2 and count(distinct effect)=2 and bool_and(worker_id=pg_temp.k(22)
+  and period_until in ('2026-11-08','2026-11-13')) from tasks where state='queued'),
+  'only transferred work and its period require this two-day identity proof');
+select is(private.attendance_v2_period_tick(20)->>'held','2','identity no longer valid on the second date');
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,state,effective_from,effective_until,
+  registered_at,approved_at,approved_by,approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,'approved',effective_from,null,now(),now(),approved_by,gen_random_uuid(),version
+  from private.attendance_v2_identity_revisions where kind='staff' and entity_id=pg_temp.k(82) and effective_until='2026-11-07';
+select is(private.attendance_v2_period_tick(20)->>'processed','2','verified worker restored on both dates');
+select ok((select count(*)=2 and bool_and(state='current') from tasks where organization_id=pg_temp.k(12)
+  and worker_id=pg_temp.k(22) and period_until in ('2026-11-08','2026-11-13')),'old proof valid after exact restoration');
+select is((select count(*) from private.payroll_candidates where organization_id=pg_temp.k(12) and staff_id=pg_temp.k(22)
+  and period_end='2026-11-13'),1::bigint,'no duplicate reissuance on recovery');
+set local role authenticated;
+select pg_temp.actor(1);
+select is(pg_temp.settings(11,jsonb_build_object('kind','holiday','staffId',pg_temp.k(21),
+  'effectiveFrom','2026-11-06','statutory',false,'reason','Calendar confirmation')),'applied','confirm A calendar');
+reset role;
+select ok((select count(*)=1 and bool_and(effect='payroll' and period_until='2026-11-13') from tasks
+  where organization_id=pg_temp.k(12) and state='queued'),'a calendar change does not alter the midnight source proof');
+set local role authenticated;
+select pg_temp.actor(1);
+select is(pg_temp.review(21,'2026-11-06','{"verb":"remand","reason":"Earlier start"}'),'applied','A withdraws prior duty');
+reset role;
+select pg_temp.actor(null);
+select ok((select count(*)=2 and count(distinct effect)=2 and bool_and(worker_id=pg_temp.k(22)
+  and period_until in ('2026-11-08','2026-11-13')) from tasks where organization_id=pg_temp.k(12) and state='queued'),
+  'only the B extension day and its payroll window are marked');
+select is(private.attendance_v2_period_tick(20)->>'failed','0','linked holds are not processing failures');
+set local role authenticated;
+select pg_temp.actor(3);
+select is(public.read_attendance_recalculation(pg_temp.k(12),pg_temp.k(22),'2026-11-07','time')#>>'{periods,0,reason}',
+  'continuation','B sees linkage to a changed original and no A detail');
+select is(public.read_attendance_recalculation(pg_temp.k(12),pg_temp.k(22),'2026-11-07','payroll')#>>'{periods,0,state}',
+  'held','B can no longer use the old candidate');
+reset role;
+select pg_temp.actor(null);
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,
+  legacy_staff_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,
+  approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,employment_contract_id,
+  'revoked',effective_from,effective_until,now(),now(),approved_by,gen_random_uuid(),version
+from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(98);
+select ok((select count(*)=2 and count(distinct effect)=2 and bool_and(worker_id=pg_temp.k(22)
+  and period_until in ('2026-11-08','2026-11-13')) from tasks where organization_id=pg_temp.k(12) and state='queued'),
+  'lost assignment still marks the exact B extension and payroll from the old scope');
+select is(private.attendance_v2_period_tick(20)->>'failed','0','withdrawn assignment handled');
+set local role authenticated;
+select pg_temp.actor(3);
+select is(pg_temp.work(12,22,'2026-11-07',jsonb_build_object('verb','cancel','eventId',
+  current_setting('test.cross')::jsonb->>'id','reason','Link no longer valid'))->>'status','applied','cancel stale extension');
+reset role;
+select pg_temp.actor(null);
+select is(private.attendance_v2_period_tick(20)->>'failed','0','cancelled extension handled');
+insert into private.attendance_v2_identity_revisions(kind,entity_id,employer_id,staff_id,organization_id,
+  legacy_staff_id,employment_contract_id,state,effective_from,effective_until,registered_at,approved_at,approved_by,
+  approval_basis_id,replaces_version)
+select kind,entity_id,employer_id,staff_id,organization_id,legacy_staff_id,employment_contract_id,
+  'approved',effective_from,effective_until,now(),now(),approved_by,gen_random_uuid(),version
+from private.attendance_v2_identity_revisions where entity_id=pg_temp.k(98) and state='revoked';
+select ok(not exists(select from tasks where organization_id=pg_temp.k(12) and effect='time' and state='queued'),
+  'a cancelled continuation cannot create a new B day dependency');
+select is(private.attendance_v2_period_tick(20)->>'failed','0','restored assignment handled');
+
 -- At exactly midnight there is no actual primary interval on the second
 -- date. Only an explicit continuation there can require re-evaluation.
 set local role authenticated;
@@ -272,7 +409,8 @@ select is(private.attendance_v2_period_tick(20)->>'processed','0','no continuous
 select ok(not exists(select from public.notifications where event_type='attendance.recalculation_failed'),
   'no failure alerts on legitimate holds');
 select ok(not exists(select from unnest(array['anon','authenticated','service_role','mcp_import']) a
-  where has_table_privilege(a,'private.recalc_work_links','SELECT')),'no direct access to the relationship view');
+  where has_table_privilege(a,'private.recalc_work_links','SELECT')
+    or has_table_privilege(a,'private.recalc_transferred_duties','SELECT')),'no direct access to the relationship views');
 
 select * from finish();
 rollback;
