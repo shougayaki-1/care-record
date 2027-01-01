@@ -48,8 +48,7 @@ function ScopeToggle({
           key={opt}
           value={opt}
           disabled={disabled || (opt === 'assigned' && legacyAssigned)}
-          sx={{ minWidth: 36, px: 1, py: 0.5, fontSize: '0.875rem',
-            '@media (any-pointer: coarse)': { minWidth: 44, minHeight: 44 } }}
+          sx={{ px: 1 }}
         >
           {opt === 'assigned' && legacyAssigned ? '担当（対象外）' : SCOPE_LABELS[opt]}
         </ToggleButton>

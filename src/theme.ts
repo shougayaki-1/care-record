@@ -113,6 +113,33 @@ const theme = createTheme({
       },
     },
     MuiIconButton: { styleOverrides: { root: { ...target, borderRadius: '50%', padding: 6 } } },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: {
+          ...target, borderRadius: radius.capsule, borderColor: border.input,
+          color: text.secondary, padding: '6px 12px', fontSize: type.supporting,
+          fontWeight: 500, textTransform: 'none', whiteSpace: 'normal', overflowWrap: 'anywhere',
+          '&.Mui-selected:not(.Mui-disabled)': selected,
+          '&.Mui-focusVisible, &:focus-visible': { ...focus, outlineOffset: -3, zIndex: 1 },
+        },
+      },
+    },
+    MuiToggleButtonGroup: {
+      styleOverrides: {
+        root: {
+          borderRadius: radius.capsule,
+          '&.MuiToggleButtonGroup-horizontal .MuiToggleButtonGroup-firstButton': {
+            borderStartStartRadius: radius.capsule, borderEndStartRadius: radius.capsule,
+            borderStartEndRadius: 0, borderEndEndRadius: 0,
+          },
+          '&.MuiToggleButtonGroup-horizontal .MuiToggleButtonGroup-lastButton': {
+            borderStartEndRadius: radius.capsule, borderEndEndRadius: radius.capsule,
+            borderStartStartRadius: 0, borderEndStartRadius: 0,
+          },
+          '&.MuiToggleButtonGroup-horizontal .MuiToggleButtonGroup-middleButton': { borderRadius: 0 },
+        },
+      },
+    },
     MuiCheckbox: { styleOverrides: { root: { ...target, padding: 6 } } },
     MuiRadio: { styleOverrides: { root: { ...target, padding: 6 } } },
     MuiSwitch: {

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { useState, type ComponentProps } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { designTokens } from '@/theme';
 import { AppButton, AppDialog } from '@/components/ui';
 import { convertToCalendarEvents } from '@/utils/shiftHelper';
 import { ShiftCalendarViewer } from './ShiftCalendarViewer';
@@ -33,6 +34,11 @@ export const List: Story = {
     const schedule = canvas.getByTestId('schedule');
     const button = await canvas.findByRole('button', { name: '合成利用者 様' });
     await expect(schedule.scrollWidth).toBeLessThanOrEqual(schedule.clientWidth);
+    const calendarButtons = schedule.querySelectorAll<HTMLButtonElement>('.fc-button');
+    for (const control of calendarButtons) {
+      await expect(control).toHaveStyle({ borderRadius: designTokens.radius.capsule });
+      await expect(control.getBoundingClientRect().height).toBeGreaterThanOrEqual(designTokens.desktop.button);
+    }
     await expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await expect(canvas.getByText(/担当.*合成職員/)).toBeVisible();
     await expect(canvas.getByText('主記録 承認済')).toBeVisible();

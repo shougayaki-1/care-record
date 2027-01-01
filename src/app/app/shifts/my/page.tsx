@@ -122,7 +122,7 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
         <PageHeader title="自分のシフト" actions={
           <ToggleButtonGroup
             aria-label="シフトの表示方法"
-            sx={{ flexWrap: 'wrap', '& button': { minWidth: 44, minHeight: 44 } }}
+            sx={{ maxWidth: '100%' }}
             value={viewMode}
             exclusive
             onChange={(_, v) => { if (v) setViewMode(v as ViewMode); }}

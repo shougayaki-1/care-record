@@ -51,9 +51,9 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
     return (
         <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
             {/* --- ヘッダー --- */}
-            <AppBar position="sticky" sx={{ bgcolor: 'text.primary', color: 'primary.contrastText' }}>
+            <AppBar position="sticky" sx={{ bgcolor: 'background.default', color: 'text.primary' }}>
                 <Toolbar>
-                    <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 'bold', letterSpacing: 1 }}>
+                    <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 500 }}>
                         SUPER ADMIN CONSOLE
                     </Typography>
                     <Button color="inherit" onClick={handleLogout} startIcon={<LogoutIcon />}>

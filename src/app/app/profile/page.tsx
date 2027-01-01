@@ -4,13 +4,12 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Box, Typography, TextField, Button, Alert, Stack, Divider,
-    Chip, CircularProgress, Avatar, IconButton
+    CircularProgress, Avatar, IconButton
 } from '@/components/ui/mui';
 import SaveIcon from '@mui/icons-material/Save';
 import LockIcon from '@mui/icons-material/Lock';
 import PersonIcon from '@mui/icons-material/Person';
 import LinkIcon from '@mui/icons-material/Link';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import PhotoCamera from '@mui/icons-material/PhotoCamera';
@@ -205,9 +204,9 @@ export default function ProfilePage() {
 
                     <Stack spacing={3}>
                         {currentOrg && (
-                            <AppButton variant="outlined" href="/app/attendance-v2">勤怠・給与を開く</AppButton>
+                            <AppButton variant="outlined" href="/app/attendance-v2" sx={{ alignSelf: 'flex-start' }}>勤怠・給与を開く</AppButton>
                         )}
-                        <AppButton variant="text" href="/attendance-v2/former">退職後の給与明細を確認</AppButton>
+                        <AppButton variant="text" href="/attendance-v2/former" sx={{ alignSelf: 'flex-start' }}>退職後の給与明細を確認</AppButton>
                         <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
                             <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリとの接続</Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>このアカウントで許可したAIアプリを確認・解除できます。</Typography>
@@ -284,7 +283,7 @@ export default function ProfilePage() {
                                                 {p === 'google' ? <GoogleLogo /> : <MicrosoftLogo />}
                                                 <Typography fontWeight="bold" textTransform="capitalize">{p === 'azure' ? 'Microsoft' : 'Google'}</Typography>
                                             </Box>
-                                            {linkedProviders.includes(p) ? <Chip label="連携済" color="success" size="small" icon={<CheckCircleIcon />} /> : 
+                                            {linkedProviders.includes(p) ? <Typography variant="body2" color="text.secondary">連携済</Typography> :
                                             <Button variant="outlined" size="small" onClick={() => handleLinkIdentity(p as 'google' | 'azure')}>連携</Button>}
                                         </Box>
                                     ))}

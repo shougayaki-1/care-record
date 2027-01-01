@@ -3,7 +3,7 @@
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useState, useEffect } from 'react';
 import {
-    Box, Typography, Paper, TextField, Button, Stack, CircularProgress, Card, CardActionArea, Alert, Chip,
+    Box, Typography, Paper, TextField, Button, Stack, CircularProgress, Card, CardActionArea, Alert,
 } from '@/components/ui/mui';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -320,7 +320,7 @@ export default function SetupPage() {
                                             </Typography>
                                             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                                                 {invitePreview.roleNames.map((name) => (
-                                                    <Chip key={name} label={name} size="small" variant="outlined" color="primary" />
+                                                    <Typography key={name} variant="body2" component="span">{name}</Typography>
                                                 ))}
                                             </Box>
                                         </Box>

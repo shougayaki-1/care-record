@@ -69,6 +69,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('RecordSelectPage', () => {
+  it('shows ordinary shift and draft states as text and retains the three record entry actions', async () => {
+    mocks.shifts.mockResolvedValue({ ok: true, data: [{ ...shift, report: { status: 'approved' } }] });
+    mocks.query.mockImplementation(async table => rows(table === 'clients' ? [client] : [draft]));
+    const { container } = render(<RecordSelectPage />);
+    expect(await screen.findByText('承認済')).toBeTruthy();
+    expect(await screen.findByText('下書き')).toBeTruthy();
+    expect(container.querySelector('.MuiChip-root')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /合成シフト/ }));
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining('?shiftId=shift-1&draftKey='));
+    fireEvent.click(screen.getByRole('button', { name: /合成利用者/ }));
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.stringMatching(/^\/app\/record\/client-1\?draftKey=/));
+    fireEvent.click(screen.getByRole('button', { name: /再開する/ }));
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining('?reportId=draft-1&draftKey='));
+  });
+
   it('starts clients and shifts together and starts drafts as soon as clients resolve', async () => {
     const clients = deferred();
     const shifts = deferred();

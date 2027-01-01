@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { designTokens } from '@/theme';
 import {
   Box,
-  Chip,
   Divider,
   List,
   ListItemButton,
@@ -117,7 +117,7 @@ export default function ManualPortalPage() {
           <Stack direction="row" alignItems="center" spacing={1}>
             <MenuBookIcon color="primary" />
             <Box>
-              <Typography variant="h6" color="primary.main" fontWeight={800}>資料の目次</Typography>
+              <Typography variant="h6" color="primary.main" fontWeight={500}>資料の目次</Typography>
               <Typography variant="caption" color="text.secondary">CareRecord 活用・操作ガイド</Typography>
             </Box>
           </Stack>
@@ -134,7 +134,10 @@ export default function ManualPortalPage() {
                 selected={selected}
                 aria-current={selected ? "page" : undefined}
                 component="a" href={articleHash(item.id)}
-                sx={{ mx: 1, my: 0.25, borderRadius: 1, alignItems: 'flex-start' }}
+                sx={{ mx: 1, my: 0.25, borderRadius: designTokens.radius.capsule, alignItems: 'flex-start',
+                  '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'action.selected', color: 'primary.dark' },
+                  '&.Mui-focusVisible': { outlineOffset: -3 },
+                  '@media (forced-colors: active)': { '&.Mui-selected': { border: '2px solid Highlight' } } }}
               >
                 <ListItemIcon sx={{ minWidth: 36, color: selected ? 'primary.main' : 'text.secondary', pt: 0.25 }}>
                   {item.icon}
@@ -142,7 +145,7 @@ export default function ManualPortalPage() {
                 <ListItemText
                   primary={item.title}
                   secondary={item.subtitle}
-                  primaryTypographyProps={{ fontWeight: 800, fontSize: '0.92rem' }}
+                  primaryTypographyProps={{ fontWeight: selected ? 500 : 400, fontSize: '0.92rem' }}
                   secondaryTypographyProps={{ fontSize: '0.75rem' }}
                 />
               </ListItemButton>
@@ -183,9 +186,9 @@ export default function ManualPortalPage() {
                   <Box>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
                       <Box sx={{ color: 'primary.main', display: 'flex' }}>{activeItem.icon}</Box>
-                      <Chip label={activeItem.audience} size="small" color="primary" variant="outlined" />
+                      <Typography variant="body2" color="text.secondary">{activeItem.audience}</Typography>
                     </Stack>
-                    <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h4" fontWeight={900}>
+                    <Typography component="h1" ref={articleRef} tabIndex={-1} variant="h4" fontWeight={500}>
                       {activeItem.title}
                     </Typography>
                     <Typography color="text.secondary" sx={{ mt: 1 }}>

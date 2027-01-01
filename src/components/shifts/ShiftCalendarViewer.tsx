@@ -2,6 +2,7 @@
 
 import React, { forwardRef } from 'react';
 import { AppButton } from '@/components/ui';
+import { designTokens } from '@/theme';
 import { Box, Typography, useMediaQuery } from '@/components/ui/mui';
 import FullCalendar from '@fullcalendar/react';
 import { EventInput, EventMountArg, EventClickArg, DateSelectArg, EventDropArg, DatesSetArg, EventContentArg } from '@fullcalendar/core';
@@ -141,11 +142,11 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 '& > *': { marginInline: '0 !important' },
             },
             '& .fc-button': {
-                minWidth: 36,
-                minHeight: 36,
-                '@media (any-pointer: coarse), (hover: none)': { minWidth: 44, minHeight: 44 },
-                borderRadius: `${theme.shape.borderRadius}px !important`,
-                px: '8px !important',
+                minWidth: designTokens.desktop.button,
+                minHeight: designTokens.desktop.button,
+                '@media (any-pointer: coarse), (hover: none)': { minWidth: designTokens.touch.button, minHeight: designTokens.touch.button },
+                borderRadius: `${designTokens.radius.capsule} !important`,
+                px: '12px !important',
                 textTransform: 'none',
                 fontWeight: 500,
                 boxShadow: 'none !important',
@@ -155,7 +156,8 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
             },
             '& .fc-button-primary:not(:disabled).fc-button-active': {
                 color: 'primary.dark',
-                borderBottomWidth: 3,
+                boxShadow: `inset 0 0 0 1px ${theme.palette.primary.main} !important`,
+                '@media (forced-colors: active)': { border: '2px solid Highlight' },
             },
             '& .fc-toolbar-title': { fontSize: '1.125rem', fontWeight: 500, color: theme.palette.text.primary },
             '& .fc-view-harness': {

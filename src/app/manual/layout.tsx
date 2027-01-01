@@ -13,7 +13,7 @@ export default function ManualLayout({ children }: { children: React.ReactNode }
                 <Toolbar>
                     <Box display="flex" alignItems="center" gap={1} sx={{ flexGrow: 1 }}>
                         <MenuBookIcon color="primary" />
-                        <Typography variant="h6" fontWeight="bold" color="primary.main">
+                        <Typography variant="h6" fontWeight={500} color="primary.main">
                             CareRecord サポートマニュアル
                         </Typography>
                     </Box>
