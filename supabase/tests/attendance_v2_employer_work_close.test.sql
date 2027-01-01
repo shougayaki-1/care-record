@@ -14,8 +14,8 @@ select is((select count(*) from pg_proc p cross join unnest(array['anon','authen
     (p.proname like 'attendance_v2_combined_%' or p.proname in ('attendance_v2_interval_snapshot',
      'attendance_v2_local_paired_interval','attendance_v2_elapsed_day','attendance_v2_employer_day'))
   and has_function_privilege(r,p.oid,'execute')),0::bigint,'the private combined frame has no browser or service entry');
-select is(public.request_attendance_v2_multi_office(gen_random_uuid(),gen_random_uuid(),date '2026-12-01'),false,
-  'a session and assigned case remain mandatory');
+select ok(to_regprocedure('public.request_attendance_v2_multi_office(uuid,uuid,date)') is null,
+  'the retired request cannot alter employer allocations');
 
 -- Reuse #288 elapsed ranges. Deliberately choose non-minute boundaries.
 create temp table example_293 as

@@ -19,18 +19,16 @@ select ok((select count(*)=2 from pg_catalog.pg_trigger t join pg_catalog.pg_cla
 select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_role'),('mcp_import')) as roles(r)
   where pg_catalog.has_function_privilege(r,'private.read_attendance_v2_external_work_confirmed_day(uuid,date,bigint,bigint)','EXECUTE')),
  'confirmed evidence provider is private');
-select ok(not exists(select 1 from (values('anon'),('service_role'),('mcp_import')) as roles(r)
+select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_role'),('mcp_import')) as roles(r)
  cross join (values('public.read_attendance_v2_external_work_navigation(uuid)'),
  ('public.read_attendance_v2_external_work_own_day(uuid,date)'),
- ('public.submit_attendance_v2_external_work_day(uuid,date,bigint,bigint,bigint,uuid,uuid,text,jsonb,text)'),
- ('public.read_attendance_v2_external_work_review_day(uuid,date)'),
- ('public.review_attendance_v2_external_work_day(uuid,date,bigint,bigint,uuid,uuid,text,text)')) as f(sig)
- where pg_catalog.has_function_privilege(r,sig,'EXECUTE')),'browser only public boundaries');
-select ok((select count(*)=5 and bool_and(p.prosecdef and p.provolatile='v'
+ ('public.read_attendance_v2_external_work_review_day(uuid,date)')) as f(sig)
+ where pg_catalog.has_function_privilege(r,sig,'EXECUTE')),'old external work readers are internal only');
+select ok((select count(*)=3 and bool_and(p.prosecdef and p.provolatile='v'
  and (p.proconfig @> array['search_path=""'] or p.proconfig @> array['search_path=']))
  from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in
- ('read_attendance_v2_external_work_navigation','read_attendance_v2_external_work_own_day','submit_attendance_v2_external_work_day',
-  'read_attendance_v2_external_work_review_day','review_attendance_v2_external_work_day')),'fixed-path live five public boundaries');
+ ('read_attendance_v2_external_work_navigation','read_attendance_v2_external_work_own_day',
+  'read_attendance_v2_external_work_review_day')),'fixed paths for all three retained readers');
 select is(private.attendance_v2_external_work_payload('no-external-work','[]'),'{"intervals":[],"complete":true,"overlap":false}'::jsonb,'explicit empty only');
 select is(private.attendance_v2_external_work_payload('intervals','[]'),null::jsonb,'missing interval not explicit zero');
 select is(private.attendance_v2_external_work_payload('no-external-work','[{"startSecond":0,"endSecond":1,"contractOrder":"earlier","scheduledStatus":"scheduled"}]'),null::jsonb,'contradictory empty declaration rejected');
@@ -45,8 +43,8 @@ select is(public.read_attendance_v2_external_work_own_day('57200000-0000-4000-80
 select is(public.read_attendance_v2_external_work_navigation('57200000-0000-4000-8000-000000000001')->>'status','denied','no navigation inferred from missing session');
 select pg_catalog.set_config('request.jwt.claims','{"role":"authenticated","sub":"57200000-0000-4000-8000-000000000002","session_id":"57200000-0000-4000-8000-000000000003"}',true);
 select is(public.read_attendance_v2_external_work_review_day('57200000-0000-4000-8000-000000000001',date '2026-06-01')->>'status','denied','supplied claimant without genuine scoped role cannot list');
-select is(public.submit_attendance_v2_external_work_day('57200000-0000-4000-8000-000000000001',date '2026-06-01',1,1,1,null,
- '57200000-0000-4000-8000-000000000004','no-external-work','[]','initial')->>'status','denied','cannot manufacture declaration by guessed grants');
+select ok(not exists(select from pg_proc where pronamespace='public'::regnamespace and proname in
+ ('submit_attendance_v2_external_work_day','review_attendance_v2_external_work_day')),'retired declaration and review cannot write');
 select is(private.read_attendance_v2_external_work_confirmed_day('57200000-0000-4000-8000-000000000001',date '2026-06-01',1,1),null::jsonb,'private provider without actual authority does not return even an empty day');
 select * from finish();
 rollback;

@@ -58,10 +58,12 @@ select ok(not exists(select 1 from (values('anon'),('service_role'),('mcp_import
  cross join(values('public.read_attendance_v2_allocation_value_policy(uuid,uuid)'),('public.list_attendance_v2_allocation_value_policies(uuid,uuid)'),
  ('public.confirm_attendance_v2_allocation_value_policy_stage(uuid,uuid,uuid,text,text)'),('public.list_attendance_v2_allocation_value_claims(uuid,uuid,uuid)'),
  ('public.read_attendance_v2_allocation_value_candidate(uuid,uuid,uuid)')) f(sig)
- where pg_catalog.has_function_privilege(r.role_name,f.sig,'EXECUTE')),'new browser-only RPCs deny service/MCP/anon');
+ where case when f.sig='public.confirm_attendance_v2_allocation_value_policy_stage(uuid,uuid,uuid,text,text)'
+      then to_regprocedure(f.sig) is not null
+      else pg_catalog.has_function_privilege(r.role_name,f.sig,'EXECUTE') end),'new browser-only RPCs deny service/MCP/anon');
 select is(public.list_attendance_v2_allocation_value_policies(null,null),'{"status":"denied"}'::jsonb,'no actor no policy list');
 select is(public.read_attendance_v2_allocation_value_policy(null,null),'{"status":"denied"}'::jsonb,'no actor no policy detail');
-select is(public.confirm_attendance_v2_allocation_value_policy_stage(null,null,null,'propose',null),'{"status":"held"}'::jsonb,'no bare stage operation');
+select throws_ok($retired$select public.confirm_attendance_v2_allocation_value_policy_stage(null,null,null,'propose',null)$retired$,'42883',null,'retired RPC unavailable · no bare stage operation');
 select is(public.list_attendance_v2_allocation_value_claims(null,null,null),'{"status":"denied"}'::jsonb,'no actor no candidate list');
 select is(public.read_attendance_v2_allocation_value_candidate(null,null,null),'{"status":"denied"}'::jsonb,'no actor no individual amount');
 select ok(private.attendance_v2_allocation_value_historical_grant(null::private.attendance_v2_allocation_value_offers,1,'payroll-ordinary-value-confirm',

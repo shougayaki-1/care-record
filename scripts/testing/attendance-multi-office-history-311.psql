@@ -1,0 +1,31 @@
+-- Execute only as part of the dedicated synthetic 407 fixture transaction.
+insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at)
+values(pg_temp.k(314)::text,pg_temp.k(414)::text,pg_temp.k(14),now(),now()+interval '1 hour');
+insert into public.profiles(id,name,last_organization_id)
+select pg_temp.k(i),'Synthetic reviewer',pg_temp.k(1) from generate_series(11,15) i
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
+select day as wd from offices where j=1 \gset
+select pg_temp.sign_in(14);
+set local role authenticated;
+select public.request_attendance_v2_multi_office(:'office',:'ticket',:'wd') as requested \gset
+reset role;
+select task_id as task from private.attendance_v2_multi_office_tasks where case_id=:'ticket' and work_date=:'wd' \gset
+select pg_temp.sign_in(12);
+set local role authenticated;
+select public.review_attendance_v2_multi_office(:'office',:'task','read','')->>'version' as version \gset
+select public.review_attendance_v2_multi_office(:'office',:'task','allow',:'version')->>'state' as allowed \gset
+select public.review_attendance_v2_multi_office(:'office',:'task','read','') as current_view \gset
+select public.list_attendance_v2_multi_office_tasks(:'office') as inbox \gset
+reset role;
+create table reader_311_test.m as
+select :'ticket'::uuid as close_case,:'office'::uuid as org,pg_temp.k(2) as other,pg_temp.k(12) as reviewer,
+ pg_temp.k(412) as reviewer_sid,pg_temp.k(15) as actor,pg_temp.k(415) as sid,pg_temp.k(14) as operator,pg_temp.k(414) as operator_sid,
+ :'task'::uuid as task,:'version'::bigint as version,:'allowed'='allowed' as approved,:'current_view'::jsonb as details,
+ :'inbox'::jsonb as inbox,:'wd'::date as day;
+revoke all on reader_311_test.m from public,anon,authenticated,service_role,mcp_import;
+do $$begin
+ if not exists(select from reader_311_test.m where approved and details->>'state'='allowed'
+     and details->>'version'=version::text and jsonb_array_length(inbox)>0)
+ then raise exception 'missing authorized multi-office history';end if;
+end$$;
+commit;

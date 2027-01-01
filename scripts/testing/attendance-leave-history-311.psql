@@ -1,0 +1,29 @@
+-- Execute only as part of the dedicated synthetic 407 fixture transaction.
+create schema reader_311_test;
+revoke all on schema reader_311_test from public,anon,authenticated,service_role,mcp_import;
+select pg_temp.today() as wd,pg_temp.k(380) as req,pg_temp.k(350) as lot \gset
+select pg_temp.sign_in(15);
+set local role authenticated;
+select public.attendance_v2_own_leave(:'office',:mv,:gv,:'wd',:'req',:'lot','day')->>'ticket' as ticket \gset
+reset role;
+select pg_temp.sign_in(13);
+set local role authenticated;
+select public.attendance_v2_workflow(:'office',:'ticket','approve')->>'phase' as approved \gset
+select public.attendance_v2_workflow(:'office',:'ticket','read') as manager_view \gset
+select public.read_attendance_v2_leave_application(:'office',:'ticket') as details \gset
+reset role;
+select pg_temp.sign_in(15);
+set local role authenticated;
+select public.attendance_v2_workflow(:'office',:'ticket','read') as own_view \gset
+reset role;
+create table reader_311_test.l as
+select :'ticket'::uuid as ticket,:'office'::uuid as org,pg_temp.k(15) as actor,pg_temp.k(13) as reviewer,
+ pg_temp.k(415) as sid,pg_temp.k(413) as reviewer_sid,pg_temp.k(12) as colleague,pg_temp.k(412) as other_sid,
+ :'approved'='approve' as approved,:'manager_view'::jsonb as decision,:'own_view'::jsonb as mine,:'details'::jsonb as details;
+revoke all on reader_311_test.l from public,anon,authenticated,service_role,mcp_import;
+do $$begin
+ if not exists(select from reader_311_test.l where approved and decision@>'{"own":false,"phase":"approve"}'
+   and mine@>'{"own":true,"phase":"approve","purpose":"leave_effect"}' and details->>'phase'='approve')
+ then raise exception 'missing approved leave history';end if;
+end$$;
+commit;

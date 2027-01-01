@@ -18,8 +18,7 @@ select is(private.attendance_v2_ordinary_payroll_offer_lineage(null::private.att
  'unknown correction lineage is held');
 select is(private.record_attendance_v2_ordinary_payroll_offer_successor(null::private.attendance_v2_ordinary_payroll_offers),null::uuid,
  'missing case/offer cannot start a successor');
-select is(public.start_attendance_v2_ordinary_payroll_offer(null,null),'{"status":"denied"}'::jsonb,
- 'no ambient actor or new public correction mode switch');
+select throws_ok($retired$select public.start_attendance_v2_ordinary_payroll_offer(null,null)$retired$,'42883',null,'retired RPC unavailable · no ambient actor or new public correction mode switch');
 select ok(pg_get_functiondef('private.attendance_v2_ordinary_payroll_offer_lineage(private.attendance_v2_ordinary_payroll_offers)'::regprocedure)
  like '%ordinary_payroll_revision_evidence%'
  and pg_get_functiondef('private.attendance_v2_ordinary_payroll_offer_lineage(private.attendance_v2_ordinary_payroll_offers)'::regprocedure)

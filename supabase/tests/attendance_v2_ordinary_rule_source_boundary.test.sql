@@ -12,7 +12,7 @@ select ok(private.resolve_attendance_v2_ordinary_rule_items('[]'::jsonb,'1000000
 select ok(not has_table_privilege('authenticated','private.attendance_v2_ordinary_rule_revisions','INSERT'),'no direct rule version writer');
 select ok(not has_table_privilege('service_role','private.attendance_v2_ordinary_rule_evidence_keys','INSERT'),'no service custody bypass');
 select ok(not has_function_privilege('anon','public.list_attendance_v2_ordinary_rule_tasks(uuid,uuid)','EXECUTE'),'anonymous cannot list');
-select ok(not has_function_privilege('mcp_import','public.confirm_attendance_v2_ordinary_rule(uuid,uuid,uuid,text)','EXECUTE'),'MCP cannot confirm');
+select ok(not (pg_catalog.to_regprocedure('public.confirm_attendance_v2_ordinary_rule(uuid,uuid,uuid,text)') is not null),'MCP cannot confirm');
 select ok(public.read_attendance_v2_ordinary_rule_task('10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002') is null,'no session cannot read');
 select * from finish();
 rollback;
