@@ -105,7 +105,7 @@ function LeaveForm({day,save,disabled,previous}:{day:WorkDay;save:Submit;disable
 function ManualForm({day,save,disabled,employee,approval,previous}:{
   day:WorkDay;save:Submit;disabled:boolean;employee:boolean;approval:boolean;previous?:WorkEvent;
 }) {
-  const [continues,setContinues] = useState(Boolean(previous?.continuityId));
+  const [duty,setDuty] = useState<string>(previous?.continued?'continue':'');
   const [kind,setKind] = useState<string>(previous?.kind ?? 'work');
   const [start,setStart] = useState(previous ? clock(previous.start) : '');
   const [end,setEnd] = useState(previous ? clock(previous.end) : '');
@@ -113,10 +113,13 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
   const lo = clockSeconds(start);
   const hi = clockSeconds(end);
   const submitting = employee && (approval || kind!=='work');
+  const chooseDuty = kind==='work' && day.previousDutyPin && lo<=(day.continuationUntil ?? 0);
   const punches = day.history.filter(e => e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out'));
   const submit = () => save({
     verb:previous?'resubmit':'submit',eventId:previous?.id,kind:kind==='break'||kind==='subtract'?kind:'work',
-    start:lo,end:hi,reason, ...(continues && kind==='work' && lo===0 && day.previousDuty ? {continuityId:day.previousDuty}:{}),
+    start:lo,end:hi,reason,
+    ...(chooseDuty && duty==='continue' ? {continuityPin:day.previousDutyPin ?? undefined}:{}),
+    ...(chooseDuty && duty==='separate' ? {separateDuty:true as const}:{}),
   });
   return <Stack spacing={1.5}>
     <Typography variant="subtitle1" fontWeight="bold">{previous?'申請の訂正':'勤務の補完・訂正'}</Typography>
@@ -130,11 +133,13 @@ function ManualForm({day,save,disabled,employee,approval,previous}:{
       }}>{clock(p.start)}の{kinds[p.kind]}を使う</AppButton>)}
     </Stack>}
     <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>
-    {kind==='work' && lo===0 && day.previousDuty &&
-      <SwitchField label="前日24時までの勤務から継続" checked={continues} onChange={e=>setContinues(e.target.checked)}/>}
+    {chooseDuty && <SelectField label="前日の勤務との関係" value={duty} onChange={setDuty} options={[
+      {value:'continue',label:'前日から続く勤務を延長'},
+      {value:'separate',label:'別の勤務を開始'},
+    ]}/>}
     {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
     <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
-    <AppButton disabled={disabled || !reason.trim() || !(lo<hi)} onClick={()=>void submit()}>
+    <AppButton disabled={disabled || !reason.trim() || !(lo<hi) || Boolean(chooseDuty && !duty)} onClick={()=>void submit()}>
       {previous ? '訂正して再申請' : submitting?'勤務を申請':kind==='work'?'勤務を追加':'訂正を反映'}
     </AppButton>
   </Stack>;
@@ -157,7 +162,7 @@ function EventCard({day,item,employee,approval,save,disabled}:{
       {item.kind==='work' && <>　対象区間 {duration(item.seconds)}</>}
       {item.minutes!==null && <>　休暇 {duration(item.minutes*60)}</>}
     </Typography>}
-    {item.continuityId && <Typography variant="body2">前日の勤務から継続</Typography>}
+    {item.continued && <Typography variant="body2">前日の勤務から継続</Typography>}
     {item.external && <ExternalEvidence items={item.external}/>}
     <Typography variant="body2">{item.reason}</Typography>
     <Typography variant="caption" color="text.secondary">{timestamp(item.at)}　{item.actor}</Typography>
