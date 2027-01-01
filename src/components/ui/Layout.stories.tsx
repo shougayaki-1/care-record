@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { expect, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 import { Alert, Stack } from '@mui/material';
 import { AppButton } from './AppButton';
-import { EmptyState, PageBody, PageHeader, PageLayout, PageSection, PageToolbar, StatusChip } from './Layout';
+import { EmptyState, PageBody, PageHeader, PageLayout, PageSection, PageToolbar, ScrollableActions, StatusChip, revealCurrentLink } from './Layout';
 
 const LayoutShowcase = () => (
   <PageLayout sx={{ height: 520, width: 720, maxWidth:'100%' }}>
@@ -38,3 +38,28 @@ export const Desktop: StoryObj<typeof meta> = {
   },
 };
 export const Mobile: StoryObj<typeof meta> = { parameters: { viewport: { defaultViewport: 'mobile1' } } };
+
+export const CurrentView: StoryObj<typeof meta> = {
+  render: () => <ScrollableActions component="nav" aria-label="勤怠・給与のメニュー" justifyContent="flex-start"
+    sx={{ width: 320 }}>
+    <AppButton variant="text" href="#self">マイ勤怠</AppButton>
+    <AppButton variant="text" href="#work">勤怠管理</AppButton>
+    <AppButton variant="text" href="#salary">給与管理</AppButton>
+    <AppButton variant="text" href="#settings" ref={revealCurrentLink} aria-current="page">勤怠・給与設定</AppButton>
+  </ScrollableActions>,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByRole('navigation');
+    const current = canvas.getByRole('link', { current: 'page' });
+    for (const width of [320, 220]) {
+      row.style.width = width + 'px';
+      await waitFor(() => {
+        const bounds = row.getBoundingClientRect();
+        const link = current.getBoundingClientRect();
+        expect(link.left).toBeGreaterThanOrEqual(bounds.left - 1);
+        expect(link.right).toBeLessThanOrEqual(bounds.right + 1);
+      });
+    }
+    await expect(current).not.toHaveFocus();
+  },
+};

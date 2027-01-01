@@ -219,6 +219,27 @@ export function StatusChip({ tone = 'default', ...props }: Omit<ChipProps, 'colo
   ]} />;
 }
 
+// A direct link or a text resize can leave the current page outside a horizontal
+// menu. Move that menu only, without taking focus or scrolling the document.
+export function revealCurrentLink(link: HTMLElement | null) {
+  const row = link?.parentElement;
+  if (!link || !row) return;
+  const reveal = () => {
+    if (row.scrollWidth <= row.clientWidth) return;
+    const bounds = row.getBoundingClientRect();
+    const focused = document.activeElement;
+    const target = (focused && row.contains(focused) ? focused : link).getBoundingClientRect();
+    if (target.left < bounds.left) row.scrollLeft -= Math.ceil(bounds.left - target.left);
+    else if (target.right > bounds.right) row.scrollLeft += Math.ceil(target.right - bounds.right);
+  };
+  reveal();
+  if (typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(reveal);
+  observer.observe(row);
+  observer.observe(link);
+  return () => observer.disconnect();
+}
+
 /** Keep whole actions reachable when their combined width exceeds the header. */
 export function ScrollableActions({ children, sx, ...props }: StackProps) {
   return (
