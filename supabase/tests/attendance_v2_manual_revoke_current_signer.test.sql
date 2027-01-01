@@ -13,11 +13,9 @@ select ok(not exists(
   'neither new proof nor existing protected intake is a public role operation');
 select ok(not exists(
   select 1 from (values('anon'),('service_role'),('mcp_import')) r(role_name)
-  where pg_catalog.has_function_privilege(r.role_name,
-    'public.confirm_attendance_v2_manual_grant_review(uuid,uuid,uuid,text)','EXECUTE')
-    or pg_catalog.has_function_privilege(r.role_name,
-      'public.apply_attendance_v2_manual_grant_decision(uuid,uuid,uuid,text)','EXECUTE')),
-  'only authenticated browser can attempt existing independent confirm/apply');
+  where (pg_catalog.to_regprocedure('public.confirm_attendance_v2_manual_grant_review(uuid,uuid,uuid,text)') is not null)
+    or (pg_catalog.to_regprocedure('public.apply_attendance_v2_manual_grant_decision(uuid,uuid,uuid,text)') is not null)),
+  'the old confirm/apply pair is absent');
 select is(private.attendance_v2_manual_revoke_signer_proof(
   '51000000-0000-4000-8000-000000000001','51000000-0000-4000-8000-000000000002',clock_timestamp(),false),
   null::jsonb,'missing completed employer proof is not a signer');

@@ -139,8 +139,8 @@ select is(pg_temp.vchange(450,451,'delegate','envelope',12,13,true,'attendance-a
 select ok(public.list_attendance_v2_authority_reviews(pg_temp.vi(1))->0 @>
  jsonb_build_object('decision',pg_temp.vi(450),'review',pg_temp.vi(1450),'action','delegate','operation','attendance-approve',
    'binding',pg_temp.vbind(),'relation','other','basis',pg_temp.vevent(141)),'one pinned review');
-select is(public.apply_attendance_v2_authority_review(pg_temp.vi(1),pg_temp.vi(450),pg_temp.vi(1450),null),'held','fresh proof required');
-select is(public.apply_attendance_v2_authority_review(pg_temp.vi(1),pg_temp.vi(450),pg_temp.vi(1451),'wrong'),'held','review mismatch');
+select throws_ok($retired$select public.apply_attendance_v2_authority_review(pg_temp.vi(1),pg_temp.vi(450),pg_temp.vi(1450),null)$retired$,'42883',null,'retired RPC unavailable · fresh proof required');
+select throws_ok($retired$select public.apply_attendance_v2_authority_review(pg_temp.vi(1),pg_temp.vi(450),pg_temp.vi(1451),'wrong')$retired$,'42883',null,'retired RPC unavailable · review mismatch');
 select is(pg_temp.vevent(451),null::bigint,'reading and invalid proofs do not apply');
 select is(public.list_attendance_v2_authority_reviews(pg_temp.vi(2)),'[]'::jsonb,'other tenant denied');
 select ok(pg_temp.vactor(13) is not null and private.attendance_v2_authority_card(pg_temp.vi(1),pg_temp.vi(1450)) is null,
@@ -156,7 +156,7 @@ select is(private.attendance_v2_authority_card(pg_temp.vi(1),pg_temp.vi(1453)),n
 select ok(not exists(select 1 from (values('anon'),('authenticated'),('service_role'),('mcp_import')) r(n)
   where has_table_privilege(n,'private.attendance_v2_authority_reviews','select,insert,update,delete,truncate')
   or has_function_privilege(n,'private.attendance_v2_authority_card(uuid,uuid)','execute')
-  or (n<>'authenticated' and (has_function_privilege(n,'public.apply_attendance_v2_authority_review(uuid,uuid,uuid,text)','execute')
+  or (n<>'authenticated' and ((pg_catalog.to_regprocedure('public.apply_attendance_v2_authority_review(uuid,uuid,uuid,text)') is not null)
    or has_function_privilege(n,'public.list_attendance_v2_authority_reviews(uuid)','execute')))), 'no service, connector or direct authority path');
 select lives_ok($$select pg_temp.vchange(601,701,'issue','grant',12,15,true,'attendance-approve','own',pg_temp.vevent(141))$$,'own operation independently granted');
 create function pg_temp.own_proof(o int default 1,x int default 702,d integer default 0,t timestamptz default clock_timestamp())

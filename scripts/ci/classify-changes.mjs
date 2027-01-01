@@ -8,6 +8,14 @@ const codePath = /^(src|tests|scripts|supabase|public|\.github\/workflows|\.gith
 const appConfigPath = /^(\.env\.example|package\.json|package-lock\.json|next\.config\.[^/]+|tsconfig\.json|eslint\.config\.[^/]+|postcss\.config\.[^/]+|tailwind\.config\.[^/]+|vitest\.config\.[^/]+|playwright\.config\.[^/]+|next-env\.d\.ts|\.nvmrc|AGENTS\.md)$/;
 const docsPath = /^(docs\/|[^/]+\.md$)/i;
 const dbPath = /^(supabase\/|scripts\/db\/|src\/types\/database\.generated\.ts$)/;
+const transitionFixtures = new Set([
+  'scripts/testing/attendance-stopped-close-311.psql',
+  'scripts/testing/attendance-leave-history-311.psql',
+  'scripts/testing/attendance-multi-office-history-311.psql',
+  'scripts/testing/attendance-v2-request.psql',
+  'scripts/testing/attendance-v2-multi-office.psql',
+  'scripts/testing/leave-settings-299.psql',
+]);
 const authAndDataPath = /^(src\/app\/auth\/|src\/app\/actions\/|src\/lib\/supabase\.[^/]+$|src\/utils\/supabase\/|src\/utils\/permissions\.ts$|src\/context\/WorkspaceContext\.[^/]+$|src\/proxy\.ts$)/;
 const migrationPath = /^supabase\/migrations\/[^/]+\.sql$/;
 const uiPath = /^(\.storybook\/|src\/components\/|src\/.*\.(stories|story)\.[^/]+$|vitest\.config\.[^/]+$)/;
@@ -67,7 +75,8 @@ export function classifyFiles(paths, eventName, { draft = false } = {}) {
   const hasCodeChanges = changedPaths.some(path => codePath.test(path) || appConfigPath.test(path));
   const runtimePaths = changedPaths.filter(path => !unitTestPath.test(path) && !/\.(stories|story)\.[^/]+$/.test(path));
   const infrastructure = runtimePaths.some(path => ciInfrastructurePath.test(path));
-  const database = infrastructure || runtimePaths.some(path => dbPath.test(path) || authAndDataPath.test(path));
+  const database = infrastructure || runtimePaths.some(path =>
+    dbPath.test(path) || authAndDataPath.test(path) || transitionFixtures.has(path));
   const databaseUpgrade = infrastructure || runtimePaths.some(path => migrationPath.test(path) || /^scripts\/db\/(check-upgrade-fixture\.mjs|upgrade-fixture-.*\.sql)$/.test(path));
   // Require both full browser matrices and dependency audit for a payroll
   // migration before merge. A Draft keeps the usual path-based fast checks.

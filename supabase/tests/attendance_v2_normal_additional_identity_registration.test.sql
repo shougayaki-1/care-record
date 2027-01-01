@@ -17,17 +17,14 @@ select is(private.attendance_v2_additional_identity_current_signer(
 select is(private.attendance_v2_additional_identity_current_signer(
   '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000002',null,false),
   null::jsonb,'missing time does not resolve authority');
-select is(public.prepare_attendance_v2_additional_identity_case(
-  '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003',1),
-  null::jsonb,'unknown protected source cannot prepare');
+select throws_ok($retired$select public.prepare_attendance_v2_additional_identity_case(
+  '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003',1)$retired$,'42883',null,'retired RPC unavailable · unknown protected source cannot prepare');
 select is(public.read_attendance_v2_additional_identity_case(
   '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003','sign'),
   null::jsonb,'unknown sign case cannot expose identity');
-select is(public.confirm_attendance_v2_additional_identity_case(
-  '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003','review',1,repeat('a',43)),
-  false,'unverified review cannot create identity decision');
-select is(public.apply_attendance_v2_identity_setup_decision(
-  '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003',1,repeat('a',43)),
-  false,'unverified operator cannot publish account');
+select throws_ok($retired$select public.confirm_attendance_v2_additional_identity_case(
+  '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003','review',1,repeat('a',43))$retired$,'42883',null,'retired RPC unavailable · unverified review cannot create identity decision');
+select throws_ok($retired$select public.apply_attendance_v2_identity_setup_decision(
+  '50900000-0000-4000-8000-000000000001','50900000-0000-4000-8000-000000000003',1,repeat('a',43))$retired$,'42883',null,'retired RPC unavailable · unverified operator cannot publish account');
 select * from finish();
 rollback;

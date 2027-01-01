@@ -1,0 +1,23 @@
+-- Tail for the original operational-resume fixture at its normal stop.
+-- Fail before committing the evidence if even one prior pgTAP check failed.
+select * from finish(true);
+create table attendance_transition_test.closed as
+select pg_temp.ov(1) as org, pg_temp.ov(2) as other_org, pg_temp.ov(15) as worker,
+  pg_temp.ov(14) as colleague, pg_temp.ov(18) as operator_id, pg_temp.ov(55) as staff,
+  pg_temp.month_start() as cycle_month, pg_temp.ov(171) as decision_id,
+  (select to_jsonb(a) from private.attendance_v2_month_close_artifacts a
+    where a.organization_id=pg_temp.ov(1)) as artifact,
+  (select to_jsonb(e) from private.attendance_v2_privilege_events e
+    where e.decision_id=pg_temp.ov(171)) as signature,
+  (select jsonb_agg(to_jsonb(a) order by a.event_id) from public.audit_events a
+    where a.organization_id=pg_temp.ov(1)) as audited;
+revoke all on attendance_transition_test.closed from public,anon,authenticated,service_role,mcp_import;
+do $check$
+begin
+  if not exists(select from attendance_transition_test.closed c
+    join private.attendance_v2_office_controls o on o.organization_id=c.org
+    where o.mode='normal-stop' and c.artifact is not null and c.signature is not null
+      and jsonb_array_length(c.audited)>0 and c.org<>(select org from attendance_transition_test.expected))
+  then raise exception 'Incomplete signed close';end if;
+end $check$;
+commit;

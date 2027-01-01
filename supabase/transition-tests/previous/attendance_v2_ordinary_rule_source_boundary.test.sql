@@ -1,0 +1,18 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public,extensions;
+select plan(12);
+select ok(private.attendance_v2_ordinary_rule_value_valid('weekStartsOn','0'::jsonb),'zero Sunday is explicit');
+select ok(private.attendance_v2_ordinary_rule_value_valid('special44Applicable','false'::jsonb),'false is explicit, not inheritance');
+select ok(not private.attendance_v2_ordinary_rule_value_valid('regime','"variable"'::jsonb),'nonordinary not interpreted as ordinary');
+select ok(not private.attendance_v2_ordinary_rule_value_valid('weeklyLimitSeconds','0'::jsonb),'no default from bad threshold');
+select ok(not private.attendance_v2_ordinary_rule_value_valid('monthlyOvertimePeriod','{"startDay":29}'::jsonb),'unsupported month anchor held');
+select ok(not private.attendance_v2_ordinary_rule_value_valid('crossWeekAllocation','"allocated"'::jsonb),'no unagreed boundary treatment');
+select ok(private.resolve_attendance_v2_ordinary_rule_items('[]'::jsonb,'10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','2026-08-01','2026-09-01') is null,'missing item evidence held');
+select ok(not has_table_privilege('authenticated','private.attendance_v2_ordinary_rule_revisions','INSERT'),'no direct rule version writer');
+select ok(not has_table_privilege('service_role','private.attendance_v2_ordinary_rule_evidence_keys','INSERT'),'no service custody bypass');
+select ok(not has_function_privilege('anon','public.list_attendance_v2_ordinary_rule_tasks(uuid,uuid)','EXECUTE'),'anonymous cannot list');
+select ok(not has_function_privilege('mcp_import','public.confirm_attendance_v2_ordinary_rule(uuid,uuid,uuid,text)','EXECUTE'),'MCP cannot confirm');
+select ok(public.read_attendance_v2_ordinary_rule_task('10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002') is null,'no session cannot read');
+select * from finish();
+rollback;

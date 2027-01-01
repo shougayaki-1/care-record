@@ -63,11 +63,12 @@ select is(pg_temp.hourly(3600)#>>'{3,kind}','expense','expense kept separate');
 select is(pg_temp.hourly(3600,6),null::jsonb,'item identity and not label selects paid leave');
 select is(pg_temp.hourly(1800),null::jsonb,'partial absence cannot receive twice the approved benefit');
 select is(public.list_attendance_v2_statement_offers(null,false),null::jsonb,'only the current setup operator can view settings');
-select is(public.apply_attendance_v2_statement_offer(null,null,repeat('a',64),repeat('a',43)),false,'unauthorized setup refused');
+select throws_ok($retired$select public.apply_attendance_v2_statement_offer(null,null,repeat('a',64),repeat('a',43))$retired$,'42883',null,'retired RPC unavailable · unauthorized setup refused');
 select is(public.read_attendance_v2_statement(null,null),null::jsonb,'no unscoped manager read');
 select is(public.probe_attendance_v2_statement(null,null),false,'no unscoped navigation');
 select is(public.read_attendance_v2_own_statement(null,null,null),null::jsonb,'no unscoped employee read');
-select is(public.apply_attendance_v2_statement(null,null,'prepare',repeat('a',64),gen_random_uuid(),''),'{"status":"held"}'::jsonb,'no unauthenticated write');
+select ok(to_regprocedure('public.apply_attendance_v2_statement(uuid,uuid,text,text,uuid,text)') is null,
+ 'only current payroll operations can issue or release the retained statements');
 select ok(not exists(select from pg_class c cross join unnest(array['anon','authenticated','service_role','mcp_import']) r
  where c.relnamespace='private'::regnamespace and c.relname in
  ('attendance_v2_statements','attendance_v2_statement_terms','attendance_v2_statement_offers','attendance_v2_statement_events')

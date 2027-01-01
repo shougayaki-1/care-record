@@ -284,3 +284,20 @@ test('the Ready event selects the same mandatory checks after the merge candidat
   assert.match(payrollReady, /^dependencies=true$/m);
   assert.match(payrollReady, /^databaseUpgrade=true$/m);
 });
+
+test('attendance transition fixtures on their own run the database upgrade and reset in the database job', () => {
+  for (const path of [
+    'scripts/testing/attendance-stopped-close-311.psql',
+    'scripts/testing/attendance-leave-history-311.psql',
+    'scripts/testing/attendance-multi-office-history-311.psql',
+    'scripts/testing/attendance-v2-request.psql',
+    'scripts/testing/attendance-v2-multi-office.psql',
+    'scripts/testing/leave-settings-299.psql',
+    'supabase/transition-tests/previous/attendance_v2_payroll_statements.test.sql',
+    'supabase/transition-tests/pre-retirement/attendance_v2_operational_resume.test.sql',
+    'supabase/transition-tests/post-retirement/attendance_signed_history.test.sql',
+    'supabase/transition-tests/post-retirement/attendance_internal_readers.test.sql',
+  ]) {
+    assert.equal(classifyFiles([path], 'pull_request').database, true, path);
+  }
+});

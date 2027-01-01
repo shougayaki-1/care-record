@@ -145,6 +145,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          # This job rebuilds a disposable project. Never bring a developer's
+          # tracked Supabase link into the local CLI or the history fixtures.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/supabase/.temp/
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -152,10 +159,12 @@ jobs:
         with:
           version: 2.108.0
       - name: Use a disposable project accepted by the concurrency-test guard
-        run: sed -i "s/^project_id = .*/project_id = \"care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}\"/" supabase/config.toml
+        run: |
+          test ! -e supabase/.temp
+          sed -i "s/^project_id = .*/project_id = \"care-record-owner-add-test-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}\"/" supabase/config.toml
       - name: Start local Supabase and apply every migration
         run: supabase db start
-      - name: Check the previous Web contracts, then upgrade a published and corrected payroll
+      - name: Upgrade signed attendance and published payroll through legacy RPC retirement
         env:
           APP_ENV: test
         run: |
@@ -163,8 +172,23 @@ jobs:
           supabase db reset --local --version 20261231062239
           supabase test db --local "$PWD/supabase/transition-tests/previous"
           node scripts/db/check-attendance-transition.mjs "$container" before
+          # Apply only the normal update to the same disposable DB. Do not
+          # reset between the payroll and the signed close, or hide later migrations.
+          before="$(mktemp -d "$RUNNER_TEMP/attendance-before-retirement.XXXXXXXX")"
+          mkdir -p "$before/supabase/migrations"
+          cp supabase/config.toml "$before/supabase/"
+          cp -R supabase/templates "$before/supabase/"
+          for file in supabase/migrations/*.sql; do
+            if [[ "${file##*/}" < 20270101014463_ ]]; then
+              cp "$file" "$before/supabase/migrations/"
+            fi
+          done
+          supabase migration up --local --workdir "$before"
+          supabase test db --local "$PWD/supabase/transition-tests/pre-retirement"
+          node scripts/db/check-attendance-transition.mjs "$container" close
           supabase migration up --local
           node scripts/db/check-attendance-transition.mjs "$container" after
+          supabase test db --local "$PWD/supabase/transition-tests/post-retirement"
       - name: Rebuild from an empty database while pulling Postgres Meta
         run: bash scripts/ci/reset-and-pull-meta.sh
       - name: Verify generated database types are current

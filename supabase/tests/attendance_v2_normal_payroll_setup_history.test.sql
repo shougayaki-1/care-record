@@ -19,13 +19,11 @@ select is(private.attendance_v2_payroll_setup_current_signer(
 select is(public.read_attendance_v2_ordinary_payroll_setup(
   '51000000-0000-4000-8000-000000000001','51000000-0000-4000-8000-000000000003','register'),
   '{"status":"denied"}'::jsonb,'unknown history receipt cannot be read');
-select is(public.confirm_attendance_v2_ordinary_payroll_setup(
+select throws_ok($retired$select public.confirm_attendance_v2_ordinary_payroll_setup(
   '51000000-0000-4000-8000-000000000001','51000000-0000-4000-8000-000000000003',
-  '51000000-0000-4000-8000-000000000004',repeat('a',43)),
-  '{"status":"denied"}'::jsonb,'unverified actor cannot review');
-select is(public.register_attendance_v2_ordinary_payroll_setup(
+  '51000000-0000-4000-8000-000000000004',repeat('a',43))$retired$,'42883',null,'retired RPC unavailable · unverified actor cannot review');
+select throws_ok($retired$select public.register_attendance_v2_ordinary_payroll_setup(
   '51000000-0000-4000-8000-000000000001','51000000-0000-4000-8000-000000000003',
-  '51000000-0000-4000-8000-000000000004',repeat('a',43)),
-  '{"status":"denied"}'::jsonb,'unverified actor cannot create payroll verification setup');
+  '51000000-0000-4000-8000-000000000004',repeat('a',43))$retired$,'42883',null,'retired RPC unavailable · unverified actor cannot create payroll verification setup');
 select * from finish();
 rollback;

@@ -21,7 +21,7 @@ select ok(not exists(select from unnest(array['anon','authenticated','service_ro
  where has_table_privilege(r,'private.attendance_v2_punch_permits','SELECT,INSERT,UPDATE,DELETE')
  or has_function_privilege(r,'private.attendance_v2_check_punch_permit(uuid,bigint,bigint,timestamptz)','EXECUTE')),'no direct permit access');
 select is(public.read_attendance_v2_punch_permit(gen_random_uuid(),1,1),null::uuid,'no admission without a session');
-select is(public.sync_attendance_v2_punch(gen_random_uuid(),1,1,gen_random_uuid(),gen_random_uuid(),'clock_in',1),
- null::jsonb,'no receipt without verified scope');
+select ok(to_regprocedure('public.sync_attendance_v2_punch(uuid,bigint,bigint,uuid,uuid,text,bigint)') is null,
+ 'retired terminal sync cannot append receipts');
 select * from finish();
 rollback;

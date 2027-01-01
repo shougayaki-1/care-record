@@ -57,21 +57,43 @@ function statementMonthSql() {
   return [source, statementSql('policy'), statementSql('month'), material].join('\n');
 }
 
+// All three identities are independent. Only use literals from this module.
+function syntheticOffice(email, name) {
+  return String.raw`begin;
+select gen_random_uuid() as office, gen_random_uuid() as operator \gset
+insert into auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
+ values(:'operator','00000000-0000-0000-0000-000000000000','authenticated','authenticated',
+ '${email}','fixture-only',now(),now(),now());
+insert into public.organizations(id,name) values(:'office','${name}');
+insert into public.organization_members(organization_id,user_id,role) values(:'office',:'operator','owner');
+insert into public.profiles(id,name,last_organization_id) values(:'operator','Synthetic worker',:'office')
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;`;
+}
+
+// The identity helpers have overlapping pg_temp names. Each history is
+// created in its own session, on the same dedicated database as payroll.
+export function readerFixtures() {
+  return [
+    [
+      syntheticOffice('reader-311-leave@example.invalid', 'Synthetic reader test'),
+      leaveSettings(),
+      readFileSync('scripts/testing/attendance-leave-history-311.psql', 'utf8'),
+    ].join('\n'),
+    [
+      syntheticOffice('reader-311-multi@example.invalid', 'Synthetic reader test'),
+      readFileSync('scripts/testing/attendance-v2-multi-office.psql', 'utf8'),
+      readFileSync('scripts/testing/attendance-multi-office-history-311.psql', 'utf8'),
+    ].join('\n'),
+  ];
+}
+
 // Stop at the successful reissue. #825 separately tests withdrawing the
 // chain, which would intentionally hide the historical published salary.
 export function beforeTransition() {
   const chain = statementSql('chain').split(' -- A withdrawn intermediate');
   if (chain.length !== 2) throw new Error('Review the signed correction fixture');
   return [
-    String.raw`begin;
-select gen_random_uuid() as office, gen_random_uuid() as operator \gset
-insert into auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
- values(:'operator','00000000-0000-0000-0000-000000000000','authenticated','authenticated',
- 'attendance-upgrade@example.invalid','fixture-only',now(),now(),now());
-insert into public.organizations(id,name) values(:'office','Attendance transition fixture');
-insert into public.organization_members(organization_id,user_id,role) values(:'office',:'operator','owner');
-insert into public.profiles(id,name,last_organization_id) values(:'operator','Synthetic worker',:'office')
- on conflict(id) do update set last_organization_id=excluded.last_organization_id;`,
+    syntheticOffice('attendance-upgrade@example.invalid', 'Attendance transition fixture'),
     statementMonthSql(), chain[0],
     String.raw` return diff;
 end$$;

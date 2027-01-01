@@ -14,7 +14,7 @@ select ok(not private.attendance_v2_multirate_offer_scope_matches(pg_temp.offer_
 select ok(not private.attendance_v2_multirate_offer_scope_matches(pg_temp.offer_scope(),jsonb_set(pg_temp.view_scope(),array[key],'"mismatch"')),'changed exact scope: '||key) from jsonb_object_keys(pg_temp.view_scope()) key;
 select is(private.attendance_v2_multirate_offer_view_context(null,null),null::jsonb,'no null bypass');
 select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','mcp_import']) r where has_function_privilege(r,'private.attendance_v2_multirate_offer_view_context(uuid,uuid)','execute') or has_function_privilege(r,'private.attendance_v2_multirate_offer_scope_matches(private.attendance_v2_multirate_offers,jsonb)','execute')),'private view and tuple helpers unavailable to runtime roles');
-select ok(not exists(select 1 from unnest(array['anon','service_role','mcp_import']) r where has_function_privilege(r,'public.read_attendance_v2_multirate_offer(uuid,uuid)','execute') or has_function_privilege(r,'public.confirm_attendance_v2_multirate_stage(uuid,uuid,uuid,text,text)','execute')),'public RPC still authenticated only');
+select ok(not exists(select 1 from unnest(array['anon','service_role','mcp_import']) r where has_function_privilege(r,'public.read_attendance_v2_multirate_offer(uuid,uuid)','execute') or (pg_catalog.to_regprocedure('public.confirm_attendance_v2_multirate_stage(uuid,uuid,uuid,text,text)') is not null)),'public RPC still authenticated only');
 -- Wrapper regression ONLY: replace the two native authorities inside this
 -- rolled-back synthetic test, not their real tables or claims. No assertion
 -- of actual actor enrollment, dual grants, SQL lock wait or positive write.
@@ -33,7 +33,7 @@ begin
  return jsonb_build_object('expiresAt',fixture.view_expiry,'proof',fixture.view_proof);
 end $$;
 select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"held"}'::jsonb,'action-only response has no monetary or action fields');
-select is(public.confirm_attendance_v2_multirate_stage('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012','a0000000-0000-4000-8000-000000000010','propose',null),'{"status":"held"}'::jsonb,'action-only propose held before proof');
+select throws_ok($retired$select public.confirm_attendance_v2_multirate_stage('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012','a0000000-0000-4000-8000-000000000010','propose',null)$retired$,'42883',null,'retired RPC unavailable · action-only propose held before proof');
 update disclosure_fixture set action_ready=false,view_ready=true,reads=0;
 select is(public.read_attendance_v2_multirate_offer('a0000000-0000-4000-8000-000000000011','a0000000-0000-4000-8000-000000000012'),'{"status":"denied"}'::jsonb,'reader-only without assignment denied');
 update disclosure_fixture set action_ready=true,view_ready=true,reads=0;
