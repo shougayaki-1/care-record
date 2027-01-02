@@ -20,7 +20,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0}.summary{font-size:16px;font-weight:600}
 .row{display:grid;grid-template-columns:28px 1fr;align-items:center;gap:8px;border-top:1px solid var(--color-border-secondary,#DFE3EB);padding:8px 0;min-height:52px;cursor:pointer}
 .row input{width:20px;height:20px;accent-color:var(--color-ring-info,var(--color-text-primary,#2255CC))}.row span{overflow-wrap:anywhere}.row:last-child{border-bottom:1px solid var(--color-border-secondary,#DFE3EB)}
-.detail{border-top:1px solid var(--color-border-secondary,#DFE3EB);padding:12px 0;overflow-wrap:anywhere}textarea{display:block;width:100%;resize:none;min-height:48px;padding:8px;font:inherit;color:inherit;background:transparent;border:1px solid var(--color-border-primary,#80868B);border-radius:12px;user-select:text;overflow-wrap:anywhere}.warning{color:var(--color-text-warning,var(--color-text-primary,#805500))}[hidden]{display:none!important}
+.detail{border-top:1px solid var(--color-border-secondary,#DFE3EB);padding:12px 0;overflow-wrap:anywhere}textarea{display:block;width:100%;resize:vertical;min-height:48px;padding:8px;font:inherit;color:inherit;background:transparent;border:1px solid var(--color-border-primary,#80868B);border-radius:12px;user-select:text;overflow-wrap:anywhere}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}.quality-list{padding-left:24px}summary{cursor:pointer}.warning{color:var(--color-text-warning,var(--color-text-primary,#805500))}[hidden]{display:none!important}
 @media(max-width:420px){body{padding:12px}.actions button{flex:1 1 auto}}
 </style>
 <main><h1>提供記録の承認待ち</h1><p id="scope" class="muted"></p><p id="notice" role="status" aria-live="polite">記録を読み込んでいます…</p><section id="view"></section></main>
@@ -31,8 +31,8 @@ const view=document.getElementById('view'), notice=document.getElementById('noti
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
 const date=x=>typeof x==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(x);
 const ints=x=>Number.isSafeInteger(x)&&x>=0;
-const stateName=x=>x==='pending'?'未承認':x==='remanded'?'差戻し':'';
-let initialized=false, hostOrigin=null, capabilities={}, input=null, queue=null, chosen=new Set(), details=[], proposal=null, stage='loading', busy=false, seq=0, disposed=false;
+const stateName=x=>x==='pending'?'未承認':x==='remanded'?'差戻し':x==='approved'?'承認済み':'';
+let initialized=false, hostOrigin=null, capabilities={}, input=null, queue=null, approvedQueue=null, transition='approve', reason='', chosen=new Set(), details=[], proposal=null, stage='loading', busy=false, seq=0, disposed=false;
 const outstanding=new Map();
 const message=(text,warning=false)=>{notice.textContent=text;notice.classList.toggle('warning',warning)};
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node}
@@ -57,7 +57,7 @@ function applyContext(ctx){
  }
 }
 function validInput(args){return args&&uuid(args.organization_id)&&date(args.start_date)&&date(args.end_date)&&args.start_date<=args.end_date&&(!args.status||['pending','remanded'].includes(args.status))}
-function validQueue(q){return q&&q.start_date===input.start_date&&q.end_date===input.end_date&&(q.status??null)===(input.status??null)&&q.counts&&ints(q.counts.pending)&&ints(q.counts.remanded)&&Array.isArray(q.records)&&q.records.length<=100&&typeof q.has_more==='boolean'&&ints(q.limit)&&ints(q.offset)&&new Set(q.records.map(r=>r.id)).size===q.records.length&&q.records.every(r=>uuid(r.id)&&uuid(r.client_id)&&date(r.service_date)&&r.service_date>=q.start_date&&r.service_date<=q.end_date&&stateName(r.status)&&(!q.status||r.status===q.status))}
+function validQueue(q){return q&&q.start_date===input.start_date&&q.end_date===input.end_date&&(q.status??null)===(input.status??null)&&q.counts&&ints(q.counts.pending)&&ints(q.counts.remanded)&&Array.isArray(q.records)&&q.records.length<=100&&typeof q.has_more==='boolean'&&ints(q.limit)&&ints(q.offset)&&new Set(q.records.map(r=>r.id)).size===q.records.length&&q.records.every(r=>uuid(r.id)&&uuid(r.client_id)&&date(r.service_date)&&r.service_date>=q.start_date&&r.service_date<=q.end_date&&['pending','remanded'].includes(r.status)&&(!q.status||r.status===q.status))}
 function serviceDate(r){
  if(date(r.service_date))return r.service_date;
  if(r.service_date!==null||typeof r.start_at!=='string'||!Number.isFinite(Date.parse(r.start_at)))return null;
@@ -69,35 +69,81 @@ function timeLabel(r){
  if(typeof r.start_at!=='string'||typeof r.end_at!=='string'||!Number.isFinite(Date.parse(r.start_at))||!Number.isFinite(Date.parse(r.end_at)))return '時間情報なし';
  return fmt.format(new Date(r.start_at))+' 〜 '+fmt.format(new Date(r.end_at));
 }
-function safeLink(url,batch){try{const u=new URL(url);return appOrigin&&u.origin===appOrigin&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/app/mcp-record-transition-batch/'+batch?u.href:null}catch{return null}}
+function safeLink(url,id,batch){try{const u=new URL(url);return appOrigin&&u.origin===appOrigin&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/app/mcp-record-transition'+(batch?'-batch':'')+'/'+id?u.href:null}catch{return null}}
+const verb=()=>transition==='approve'?'承認':'差戻し';
+const targetState=()=>transition==='approve'?'approved':'remanded';
+const rows=()=>transition==='approve'?queue.records:approvedQueue?.records??[];
+function validApproved(q,offset){return q&&Array.isArray(q.records)&&q.records.length<=50&&q.limit===50&&q.offset===offset&&typeof q.has_more==='boolean'&&new Set(q.records.map(r=>r.id)).size===q.records.length&&q.records.every(r=>uuid(r.id)&&uuid(r.client_id)&&date(r.service_date)&&r.service_date>=input.start_date&&r.service_date<=input.end_date&&r.status==='approved')}
+async function loadApproved(offset){
+ if(busy||stage!=='list'||transition!=='remand'||!ints(offset)||offset>10000)return;
+ chosen.clear();details=[];reason='';approvedQueue=null;busy=true;
+ message('差戻し対象の承認済み記録を読み込んでいます…');render();
+ try{
+  const q=await tool('list_records',{organization_id:input.organization_id,start_date:input.start_date,end_date:input.end_date,status:'approved',limit:50,offset});
+  if(!validApproved(q,offset))throw new Error('unavailable');
+  if(!disposed){approvedQueue=q;message('差し戻す承認済み記録を選択してください。')}
+ }catch{if(!disposed)message('承認済み記録を取得できません。0件とは異なります。承認に戻るか会話から確認してください。',true)}
+ finally{busy=false;render()}
+}
+async function switchMode(next){
+ if(busy||stage!=='list'||transition===next)return;
+ chosen.clear();details=[];reason='';transition=next;approvedQueue=null;
+ if(next==='approve'){message('承認する記録を選択してください。');render();return}
+ await loadApproved(0);
+}
+function renderQuality(d,r){
+ if(!r.quality){d.append(el('p','品質点検を取得できません。未確認です。','warning'));return}
+ d.append(el('p',r.quality.status==='needs_confirmation'?'品質点検：要確認':'品質点検：指摘なし（自動判定）'));
+ if(r.quality.issues.length){const ul=el('ul',undefined,'quality-list');for(const issue of r.quality.issues)ul.append(el('li',issue));d.append(ul)}
+ d.append(el('p',r.quality.note,'muted'));
+}
 function render(){
  if(disposed)return;
  view.replaceChildren();
  if(stage==='loading'||stage==='error')return;
  if(stage==='list'){
+  const modes=el('div',undefined,'actions');
+  for(const [label,next] of [['未承認・差戻しを承認','approve'],['承認済みを差戻し','remand']]){const b=action(label,()=>switchMode(next),transition===next);b.disabled=busy||!capabilities.serverTools||transition===next;modes.append(b)}
+  view.append(modes);
   view.append(el('p','未承認 '+queue.counts.pending+'件　差戻し '+queue.counts.remanded+'件','summary'));
-  if(queue.records.length===0)view.append(el('p','この表示条件に対象の記録はありません。'));
-  else view.append(el('p','表示中 '+(queue.offset+1)+'〜'+(queue.offset+queue.records.length)+'件'+(queue.has_more?'（続きあり。次のページは会話から検索できます）':''),'muted'));
+  const page=transition==='approve'?queue:approvedQueue;
+  if(!page)return;
+  if(page.records.length===0)view.append(el('p','この表示条件に対象の記録はありません。'));
+  else view.append(el('p','表示中 '+(page.offset+1)+'〜'+(page.offset+page.records.length)+'件'+(page.has_more?(transition==='approve'?'（続きあり。次のページは会話から検索できます）':'（続きあり）'):''),'muted'));
   const list=el('div');
-  for(const r of queue.records){
+  for(const r of rows()){
    const label=el('label',undefined,'row'), box=el('input');box.type='checkbox';box.checked=chosen.has(r.id);box.disabled=busy||!capabilities.serverTools||(!box.checked&&chosen.size>=20);box.setAttribute('aria-label',rowTitle(r)+' 記録 '+r.id);
-   box.addEventListener('change',()=>{if(box.checked)chosen.add(r.id);else chosen.delete(r.id);render();view.querySelectorAll('input')[queue.records.indexOf(r)]?.focus()});
+   box.addEventListener('change',()=>{if(box.checked)chosen.add(r.id);else chosen.delete(r.id);render();view.querySelectorAll('input')[rows().indexOf(r)]?.focus()});
    const text=el('span');text.append(el('span',rowTitle(r)),el('br'),el('small',timeLabel(r)+'　記録 '+r.id));label.append(box,text);list.append(label);
   }
   view.append(list);
+  if(transition==='remand'){
+   view.append(el('p','承認済み記録の総件数は未取得です。表示中の対象のみ選択できます。','muted'));
+   const pages=el('div',undefined,'actions');
+   if(page.offset>0)pages.append(action('前のページ',()=>loadApproved(Math.max(0,page.offset-page.limit))));
+   if(page.has_more&&page.offset+page.limit<=10000)pages.append(action('次のページ',()=>loadApproved(page.offset+page.limit)));
+   view.append(pages);
+  }
   const bar=el('div',undefined,'actions'), b=action(chosen.size+'件の内容を確認',checkDetails,true);b.disabled=busy||!chosen.size||!capabilities.serverTools;bar.append(b);view.append(bar);
   return;
  }
  if(stage==='review'){
-  view.append(el('h2',details.length+'件の承認案'));
-  for(const r of details){const d=el('div',undefined,'detail');d.append(el('strong',r.service_date+'　'+stateName(r.status)+' → 承認済み'),el('p',timeLabel(r)+'　記録 '+r.id+' ／ 版 '+r.current_version,'muted'));view.append(d)}
-  view.append(el('p','案を作成しても記録は変わりません。原本の照合と正式な承認はCareRecordで行います。'));
-  const bar=el('div',undefined,'actions');bar.append(action('本人確認用の案を作成',prepare,true),action('選択に戻る',()=>{details=[];stage='list';message('承認する記録を選択してください。');render()}));view.append(bar);return;
+  view.append(el('h2',details.length+'件の'+verb()+'案'));
+  for(const r of details){const d=el('div',undefined,'detail');d.append(el('strong',r.service_date+'　'+stateName(r.status)+' → '+stateName(targetState())),el('p',timeLabel(r)+'　記録 '+r.id+' ／ 版 '+r.current_version,'muted'));renderQuality(d,r);const original=el('details');original.append(el('summary','現在の原本（参照できる本文）'),el('pre',r.original===null?'本文未取得':JSON.stringify(r.original,null,2)));d.append(original);view.append(d)}
+  view.append(el('p','品質点検は参考情報です。正式な'+verb()+'・原本の照合はCareRecordで行います。案を作成しても記録は変わりません。'));
+  const bar=el('div',undefined,'actions'), create=action('本人確認用の案を作成',prepare,true);
+  if(transition==='remand'){
+   const label=el('label','差戻し理由（選択した全件に適用）'), field=el('textarea');field.maxLength=500;field.value=reason;field.disabled=busy;label.append(field);view.append(label);create.disabled=busy||!reason.trim()||reason.trim().length>500;
+   field.addEventListener('input',()=>{reason=field.value;create.disabled=busy||!reason.trim()||reason.trim().length>500});
+  }
+  bar.append(create,action('選択に戻る',()=>{details=[];stage='list';reason='';message(verb()+'する記録を選択してください。');render()}));view.append(bar);return;
  }
  if(stage==='uncertain'){view.append(el('p','案の作成結果を確認できません。自動で再作成しません。会話またはCareRecordで状態を確認してください。'));return}
  if(stage==='proposal'||stage==='completed'||stage==='expired'||stage==='changed'){
-  view.append(el('h2',stage==='completed'?'承認済み '+details.length+'件':stage==='expired'?'案の期限切れ':stage==='changed'?'記録の内容が変更されました':'本人確認待ち '+details.length+'件'));
-  view.append(el('p','案ID '+proposal.batch_id,'muted'));
+  view.append(el('h2',stage==='completed'?stateName(targetState())+' '+details.length+'件':stage==='expired'?'案の期限切れ':stage==='changed'?'記録の内容が変更されました':'本人確認待ち '+details.length+'件'));
+  view.append(el('p','案ID '+proposal.id,'muted'));
+  if(transition==='remand')view.append(el('p','差戻し理由：'+reason.trim()));
+  if(stage==='proposal')for(const r of details)view.append(el('p',r.service_date+'　'+stateName(r.status)+' → '+stateName(targetState())+'　記録 '+r.id+' ／ 版 '+r.current_version,'muted'));
   if(stage==='proposal'){
    view.append(el('p','有効期限 '+proposal.expires_at,'muted'));
    const a=el('div',undefined,'actions');
@@ -109,6 +155,7 @@ function render(){
    }
    else view.append(el('p','本人確認リンクを取得できません。会話で正規のリンクを確認してください。','warning'));
   }
+  if(stage==='completed')for(const r of details)view.append(el('p',r.service_date+'　'+stateName(targetState())+'　記録 '+r.id));
   if(stage!=='proposal')view.append(el('p','最新の一覧は会話から取得してください。'));
  }
 }
@@ -116,23 +163,30 @@ async function checkDetails(){
  if(busy||stage!=='list'||!chosen.size||chosen.size>20)return;
  busy=true;message('選択した記録の現在の版を確認しています…');render();
  try{
-  const selected=queue.records.filter(r=>chosen.has(r.id)), checked=[];
+  const selected=rows().filter(r=>chosen.has(r.id)), checked=[];
   for(const row of selected){
    const got=await tool('get_record',{organization_id:input.organization_id,record_id:row.id}), r=got.record;
    if(!r||r.id!==row.id||r.client_id!==row.client_id||serviceDate(r)!==row.service_date||r.status!==row.status||!ints(r.current_version))throw new Error('changed');
-   checked.push({id:r.id,service_date:row.service_date,status:r.status,current_version:r.current_version,start_at:r.start_at,end_at:r.end_at});
+   let quality=null;
+   try{
+    const got=await tool('check_record_quality',{organization_id:input.organization_id,record_id:r.id}),q=got.check;
+    if(q?.record_id===r.id&&['needs_confirmation','no_issues_detected'].includes(q.status)&&Array.isArray(q.issues)&&q.issues.every(x=>typeof x==='string')&&typeof q.note==='string'&&(q.status==='needs_confirmation')===(q.issues.length>0))quality=q;
+   }catch{/* Do not turn unavailable quality evidence into no findings. */}
+   checked.push({id:r.id,service_date:row.service_date,status:r.status,current_version:r.current_version,start_at:r.start_at,end_at:r.end_at,original:r.values&&typeof r.values==='object'?r.values:null,quality});
   }
   if(disposed)return; details=checked;stage='review';message('確認する対象と版を固定しました。');
  }catch{if(!disposed){details=[];message('記録を確認できません。対象・状態が変わった場合は会話から最新の一覧を取得してください。',true);stage='list'}}
  finally{busy=false;render()}
 }
 async function prepare(){
- if(busy||stage!=='review')return;busy=true;message('本人確認用の案を作成しています…');render();
+ if(busy||stage!=='review'||(transition==='remand'&&(!reason.trim()||reason.trim().length>500)))return;busy=true;message('本人確認用の案を作成しています…');render();
  try{
-  const got=await tool('prepare_record_transition_batch',{organization_id:input.organization_id,records:details.map(r=>({record_id:r.id,expected_version:r.current_version})),transition:'approve'});
+  const batch=details.length>1, shared={organization_id:input.organization_id,transition,...(transition==='remand'?{reason:reason.trim()}:{})};
+  const got=batch?await tool('prepare_record_transition_batch',{...shared,records:details.map(r=>({record_id:r.id,expected_version:r.current_version}))}):await tool('prepare_record_transition',{...shared,record_id:details[0].id,expected_version:details[0].current_version});
   if(disposed)return;
-  if(got.status!=='confirmation_required'||!uuid(got.batch_id)||got.count!==details.length||typeof got.expires_at!=='string'||!Number.isFinite(Date.parse(got.expires_at)))throw new Error('unknown');
-  proposal={batch_id:got.batch_id,expires_at:got.expires_at,url:safeLink(got.review_url,got.batch_id)};stage='proposal';message('案を作成しました。記録にはまだ反映されていません。');
+  const id=batch?got.batch_id:got.proposal_id;
+  if(got.status!=='confirmation_required'||!uuid(id)||(batch&&got.count!==details.length)||typeof got.expires_at!=='string'||!Number.isFinite(Date.parse(got.expires_at)))throw new Error('unknown');
+  proposal={id,batch,expires_at:got.expires_at,url:safeLink(got.review_url,id,batch)};stage='proposal';message('案を作成しました。記録にはまだ反映されていません。');
  }catch{if(!disposed){stage='uncertain';message('案の作成結果が不明です。重複作成を防ぐため再送しません。',true)}}
  finally{busy=false;render()}
 }
@@ -145,11 +199,11 @@ async function openReview(){
 async function checkResult(){
  if(busy||stage!=='proposal')return;busy=true;message('処理結果を照会しています…');render();
  try{
-  const got=await tool('get_record_transition_batch_result',{organization_id:input.organization_id,batch_id:proposal.batch_id}),r=got.result;
+  const got=proposal.batch?await tool('get_record_transition_batch_result',{organization_id:input.organization_id,batch_id:proposal.id}):await tool('get_record_transition_result',{organization_id:input.organization_id,proposal_id:proposal.id}),r=got.result;
   if(disposed)return;
-  if(r?.status==='confirmation_required'&&r.count===details.length)message('本人確認待ちです。まだ承認されていません。');
+  if(r?.status==='confirmation_required'&&(!proposal.batch||r.count===details.length))message('本人確認待ちです。まだ'+verb()+'されていません。');
   else if(r?.status==='expired'||r?.status==='changed'){stage=r.status;message('この案の処理を続けることはできません。',true)}
-  else if(r?.status==='completed'&&r.count===details.length&&Array.isArray(r.items)&&r.items.length===details.length&&new Set(r.items.map(x=>x.report_id)).size===details.length&&r.items.every(x=>x.status==='approved'&&details.some(d=>d.id===x.report_id))){stage='completed';message('全件の承認結果を確認しました。')}
+  else if((!proposal.batch&&r?.status===targetState()&&r.report_id===details[0].id)||(proposal.batch&&r?.status==='completed'&&r.count===details.length&&Array.isArray(r.items)&&r.items.length===details.length&&new Set(r.items.map(x=>x.report_id)).size===details.length&&r.items.every(x=>x.status===targetState()&&details.some(d=>d.id===x.report_id)))){stage='completed';message('全件の'+verb()+'結果を確認しました。')}
   else message('結果を確認できません。未処理とは断定できません。再実行せず結果を照会してください。',true);
  }catch{message('結果を取得できません。再実行せず結果を照会してください。',true)}
  finally{busy=false;render()}
@@ -159,7 +213,7 @@ window.addEventListener('message',e=>{
  const m=e.data;
  if(m.id!==undefined&&!m.method&&outstanding.has(m.id)){const pending=outstanding.get(m.id);outstanding.delete(m.id);clearTimeout(pending.timer);if(!initialized)hostOrigin=e.origin;m.error?pending.reject(new Error('host error')):pending.resolve(m.result);return}
  if(!initialized)return;
- if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;outstanding.forEach(p=>{clearTimeout(p.timer);p.reject(new Error('ended'))});outstanding.clear();chosen.clear();details=[];proposal=null;queue=null;input=null;view.replaceChildren();scope.textContent='';message('表示を終了しました。');return}
+ if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;outstanding.forEach(p=>{clearTimeout(p.timer);p.reject(new Error('ended'))});outstanding.clear();chosen.clear();details=[];proposal=null;queue=null;approvedQueue=null;reason='';input=null;view.replaceChildren();scope.textContent='';message('表示を終了しました。');return}
  if(m.method==='ping'&&m.id!==undefined){send({id:m.id,result:{}});return}
  if(m.method==='ui/notifications/host-context-changed'){applyContext(m.params);return}
  if(stage!=='loading')return;
