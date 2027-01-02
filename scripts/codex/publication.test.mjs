@@ -13,6 +13,19 @@ test('only explicit global/current branch deployment suppression permits publica
   for (const config of [before, {}, { git: { deploymentEnabled: true } }, { git: { deploymentEnabled: { [branch]: true } } }]) assert.ok(!deploymentDisabled(config, branch));
 });
 
+test('main-only policy suppresses all work branches, not main or arbitrary overrides', () => {
+  const policy = { git: { deploymentEnabled: { '**': false, main: true } } };
+  for (const name of [branch, 'feature/example', 'integration/mcp', 'chore/maintenance', 'staging', 'new-branch']) {
+    assert.ok(deploymentDisabled(policy, name), name);
+  }
+  assert.ok(!deploymentDisabled(policy, 'main'));
+  assert.ok(!deploymentDisabled({ git: { deploymentEnabled: { '**': false, main: true, [branch]: true } } }, branch));
+  assert.ok(!deploymentDisabled({ git: { deploymentEnabled: { [branch]: false, 'codex/*': true } } }, branch));
+  const altered = structuredClone(policy);
+  altered.git.deploymentEnabled[branch] = false;
+  assert.ok(!branchSuppressionOnly(policy, altered, branch));
+});
+
 test('branch suppression never permits modifying another deployment/security setting', () => {
   assert.ok(branchSuppressionOnly(before, after, branch));
   for (const config of [{ ...after, headers: ['changed'] }, { ...after, crons: [] }, { ...after, git: { deploymentEnabled: { [branch]: false } } }, { ...after, git: { deploymentEnabled: { [branch]: true } } }]) assert.ok(!branchSuppressionOnly(before, config, branch));

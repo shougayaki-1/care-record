@@ -38,7 +38,7 @@
 
 - Supabase Project、Vercel Project、GCP bucket、OAuth認証情報、暗号鍵、Cron秘密情報、監査ログ、バックアップ先を環境間で共有しない。
 - 常設の`staging` Git branchは要求しない。feature branchからPRを作り、`main`に統合する。
-- Productionは`main`のVercel Git配備を使う。Stagingの既存Projectはfeature branch Previewと、ホスト済みサービスが必要な確認のために残す。ライブ設定の確認状態は[deployment-runbook.md](deployment-runbook.md)に記録する。
+- Productionは`main`のVercel Git配備を継続する。main以外の自動配備は無効にし、通常はGitHub CIで検証する。Stagingの既存Projectはホスト済みサービスの確認に必要なCI合格済みcommitの明示Previewに限定する。ライブ設定の確認状態は[deployment-runbook.md](deployment-runbook.md)に記録する。
 - 非本番環境からProductionのDB、Auth、Storage、GCSへ接続できないようにする。
 - ProductionとStagingは東京リージョンを優先し、GCSの別系統バックアップは大阪に配置する。
 - 本番の必須環境変数が未設定、不正、別環境向けの場合はデプロイまたは起動を失敗させる。ダミー値で継続しない。

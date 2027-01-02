@@ -73,6 +73,7 @@
 
 - PR merge 後の不要branchは削除する。削除前にopen PR、worker、worktree、配備設定の参照を確認し、remote branchの削除は明示承認を得て行う。GitHubの `delete_branch_on_merge` による自動削除はrepository設定に従う。
 - staging / release / deployment 用 branch を設ける場合は、用途を `AGENTS.md` または deployment documentation に明示し、通常の feature branch と区別する。既存 `staging` は現役の配備参照がないと確認できるまで削除しない。
+- 通常開発はGitHub CIのみ。Vercelのmain以外のGit自動配備を抑止し、必要な統合候補だけStagingに明示配備する（[配備運用正本](docs/deployment-runbook.md)）。新規branchごとにvercel.jsonへ個別除外を追記しない。
 
 - `integration/ui-ux-v5-836` は #836 の各実装PRを非本番で統合・検証する一時ブランチ。配備先の変更や本番反映は別に扱う。
 

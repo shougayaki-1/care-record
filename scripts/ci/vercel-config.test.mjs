@@ -32,12 +32,10 @@ function assertVercelConfig(config) {
     seen.add(cron.path);
   }
   assertExactKeys(config.git, ['deploymentEnabled'], 'git');
-  const exclusions = config.git.deploymentEnabled;
-  assert.ok(exclusions !== null && typeof exclusions === 'object' && !Array.isArray(exclusions), 'Expected a map of Preview exclusions');
-  for (const [branch, enabled] of Object.entries(exclusions)) {
-    assert.ok(/^(?:dots|codex)\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch), 'Only exact work-branch exclusions are allowed');
-    assert.equal(enabled === false, true, 'A work-branch exclusion must be false');
-  }
+  const policy = config.git.deploymentEnabled;
+  assertExactKeys(policy, ['**', 'main'], 'git.deploymentEnabled');
+  assert.equal(policy['**'], false, 'Development branches must not auto-deploy');
+  assert.equal(policy.main, true, 'The existing main production deployment must remain enabled');
 }
 
 const config = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
@@ -65,16 +63,16 @@ test('cron changes require an explicit review of their contract, including added
   assert.throws(() => assertVercelConfig(redirected), /Unexpected cron path/);
 });
 
-test('deployment overrides and broad exclusions are disallowed, while exact work-branch exclusions remain supported', () => {
+test('only main can trigger Git deployments; no per-branch exceptions or unrelated overrides', () => {
   assert.throws(() => assertVercelConfig({ ...config, buildCommand: 'example' }), /Unexpected keys at root/);
-  for (const branch of ['main', 'staging', 'dots/*']) {
+  for (const branch of ['staging', 'dots/*', 'feature/example', 'integration/mcp']) {
     const changed = structuredClone(config);
-    changed.git.deploymentEnabled[branch] = false;
-    assert.throws(() => assertVercelConfig(changed), /Only exact work-branch exclusions/);
+    changed.git.deploymentEnabled[branch] = true;
+    assert.throws(() => assertVercelConfig(changed), /Unexpected keys at git.deploymentEnabled/);
   }
-  const changed = structuredClone(config);
-  changed.git.deploymentEnabled['dots/example'] = true;
-  assert.throws(() => assertVercelConfig(changed), /must be false/);
-  changed.git.deploymentEnabled['dots/example'] = false;
-  assertVercelConfig(changed);
+  for (const [branch, value] of [['**', true], ['main', false]]) {
+    const changed = structuredClone(config);
+    changed.git.deploymentEnabled[branch] = value;
+    assert.throws(() => assertVercelConfig(changed), /must (not auto-deploy|remain enabled)/);
+  }
 });

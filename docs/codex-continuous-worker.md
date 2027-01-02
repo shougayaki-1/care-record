@@ -239,7 +239,7 @@ Issue 本文の Acceptance Criteria / Required Tests / 完了条件、MUST / 必
 確認日: 2026-10-03。実行環境 Node.js 24.12.0。Context7 `/nodejs/node` の公式 child_process.spawn（stdout/stderr pipe、close/error event）と node:test（mock/子runnerの環境隔離）を確認しました。既存 CLI/sandbox/credential isolation 方針は維持しています。
 
 
-#50復旧の追加検証では、record等のshared UI外のcomponent変更も親unit/UIの対象にします。自動公開前はVercelのdeploymentEnabledが現在branchについてfalse（または全体false）であることを確認します。vercel.jsonの差分は現在branchのfalse設定だけの変更を許可し、それ以外のdeployment/security設定変更は引き続き人へ返します。確認日: 2026-10-03、Context7 `/nodejs/node` のJSON file read/writeとchild process error/closeを再確認。
+#50復旧の追加検証では、record等のshared UI外のcomponent変更も親unit/UIの対象にします。自動公開前はVercelのdeploymentEnabledが現在branchを抑止することを確認します。2027-01-02改訂のmainのみ自動配備する正本（`{"**": false, "main": true}`）では作業branchの追加設定は不要であり、vercel.jsonを変更しません。旧worktreeの個別false設定は既存の範囲でのみ許可し、配備・security設定の変更は引き続き人へ返します。確認日: 2026-10-03、Context7 `/nodejs/node` のJSON file read/writeとchild process error/closeを再確認。
 
 2026-10-06（PR #83の最新main追従）: OpenAI公式の[Developer settings](https://learn.chatgpt.com/docs/developer-settings)と[Developer commands](https://learn.chatgpt.com/docs/developer-commands)でmodel、model_reasoning_effortの実行時overrideとexec resumeを再確認した。インストール済みCodex CLI 0.160.0のresume helpとも照合した。Context7でNode.js 24のchild_process.spawnの引数配列とshell=falseを確認した。実モデル呼び出し、稼働worker・保存state・LaunchAgent・ユーザーconfigの変更は行っていない。
 
