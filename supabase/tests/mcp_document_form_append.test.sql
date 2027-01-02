@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(9);
+select plan(11);
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
 ('85510000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','855-owner@example.invalid','x',now(),now()),
 ('85510000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000000','authenticated','authenticated','855-member@example.invalid','x',now(),now());
@@ -17,19 +17,21 @@ insert into public.clients(id,organization_id,name) values
 ('85510000-0000-0000-0000-000000000006','85510000-0000-0000-0000-000000000003','Synthetic B'),
 ('85510000-0000-0000-0000-000000000007','85510000-0000-0000-0000-000000000004','Other');
 insert into public.form_templates(client_id,schema) values
-('85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false}]');
+('85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false},{"id":"a1","label":"A","type":"text","required":false},{"id":"a2","label":"A","type":"text","required":false}]');
 select ok(not has_function_privilege('mcp_import','public.append_client_form_candidate_authorized(uuid,uuid,jsonb,jsonb)','execute'),'MCP role cannot save');
 select ok(not has_function_privilege('anon','public.append_client_form_candidate_authorized(uuid,uuid,jsonb,jsonb)','execute'),'anonymous cannot save');
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"85510000-0000-0000-0000-000000000001","role":"authenticated","session_id":"form855-owner"}',true);
-select is(public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false}]','[{"id":"85510000-0000-0000-0000-000000000008","label":"New","type":"text","required":false}]')->0->>'id','old','old field retained');
-select throws_ok($$select public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false}]','[{"id":"85510000-0000-0000-0000-000000000009","label":"New2","type":"text","required":false}]')$$,'CR409','form_changed','stale preview cannot replace newer form');
+select throws_ok($$select public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false},{"id":"a1","label":"A","type":"text","required":false},{"id":"a2","label":"A","type":"text","required":false}]','[{"id":"85510000-0000-0000-0000-000000000008","label":"A_2","type":"text","required":false}]')$$,'22023','form_tag_conflict','generated duplicate suffix collision rejected');
+select throws_ok($$select public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false},{"id":"a1","label":"A","type":"text","required":false},{"id":"a2","label":"A","type":"text","required":false}]','[{"id":"85510000-0000-0000-0000-000000000008","label":"A_2_詳細","type":"text","required":false}]')$$,'22023','form_tag_conflict','generated historical detail collision rejected');
+select is(public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false},{"id":"a1","label":"A","type":"text","required":false},{"id":"a2","label":"A","type":"text","required":false}]','[{"id":"85510000-0000-0000-0000-000000000008","label":"New","type":"text","required":false}]')->0->>'id','old','old field retained');
+select throws_ok($$select public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005','[{"id":"old","label":"Old","type":"text","required":false},{"id":"a1","label":"A","type":"text","required":false},{"id":"a2","label":"A","type":"text","required":false}]','[{"id":"85510000-0000-0000-0000-000000000009","label":"New2","type":"text","required":false}]')$$,'CR409','form_changed','stale preview cannot replace newer form');
 select ok(jsonb_array_length(public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000006',null,'[{"id":"85510000-0000-0000-0000-000000000009","label":"New2","type":"text","required":false}]'))>1,'unconfigured second client retains default schema');
 select throws_ok($$select public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000007',null,'[{"id":"85510000-0000-0000-0000-000000000009","label":"New2","type":"text","required":false}]')$$,'42501','permission_denied','foreign tenant rejected');
 select set_config('request.jwt.claims','{"sub":"85510000-0000-0000-0000-000000000002","role":"authenticated","session_id":"form855-member"}',true);
 select throws_ok($$select public.append_client_form_candidate_authorized('85510000-0000-0000-0000-000000000003','85510000-0000-0000-0000-000000000005',null,'[{"id":"85510000-0000-0000-0000-000000000009","label":"New2","type":"text","required":false}]')$$,'42501','permission_denied','member without client management rejected');
 reset role;
-select is((select jsonb_array_length(schema) from public.form_templates where client_id='85510000-0000-0000-0000-000000000005'),2,'first client exactly one addition');
+select is((select jsonb_array_length(schema) from public.form_templates where client_id='85510000-0000-0000-0000-000000000005'),4,'first client exactly one addition');
 select ok(not exists(select 1 from public.form_templates where client_id='85510000-0000-0000-0000-000000000007'),'unselected foreign client unchanged');
 select * from finish();
 rollback;

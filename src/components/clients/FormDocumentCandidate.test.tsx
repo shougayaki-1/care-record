@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { FormDocumentCandidate } from './FormDocumentCandidate';
 import { parseFormDocumentCandidate, planDocumentForm } from '../../../supabase/functions/_shared/form-document-candidate';
-import { generateKeyMap } from '@/utils/templateHelper';
+import { generateKeyMap, convertDataToReadable } from '@/utils/templateHelper';
 
 afterEach(cleanup);
 const old = {id:'known',label:'既存',type:'text' as const,required:false};
@@ -19,6 +19,17 @@ it('preserves IDs and tags while distinguishing unsupported, existing, conflict 
   expect(plan.map(p=>p.status)).toEqual(['unchanged','append','conflict','fixed','unsupported']);
   expect(generateKeyMap([old,{id:'new',label:'追加',type:'number',required:true}]).known).toBe(generateKeyMap([old]).known);
   expect(()=>parseFormDocumentCandidate({version:1,rows:[{...candidate.rows[1],field:{label:'x',type:'select',required:true,options:''}}]})).toThrow();
+});
+it('protects generated duplicate-suffix and historical detail export keys',()=>{
+  const existing=[{...old,id:'one',label:'A'},{...old,id:'two',label:'A'}];
+  expect(generateKeyMap(existing)).toEqual({one:'A',two:'A_2'});
+  const candidateRows=['A_2','A_2_詳細','A_詳細','New','New_詳細'].map(label=>({kind:'question',evidence:'p1',field:{label,type:'text',required:false}}));
+  const plan=planDocumentForm(parseFormDocumentCandidate({version:1,rows:candidateRows}),existing);
+  expect(plan.map(p=>p.status)).toEqual(['conflict','conflict','conflict','append','conflict']);
+  const appended=[...existing,{...old,id:'new',label:'New'}];
+  const before={one:0,two:null,two_detail:'historical detail'};
+  expect(convertDataToReadable(before,existing)).toEqual({A:0,A_2:null,A_2_詳細:'historical detail'});
+  expect(convertDataToReadable(before,appended)).toEqual(convertDataToReadable(before,existing));
 });
 it('previews candidates and saves only explicitly selected append fields',async()=>{
   const save=vi.fn(async()=>true);

@@ -9,3 +9,5 @@
 Edge登録担当: `mcp-form-document-tool.ts` の `formDocumentCandidateInput`、`prepareFormDocumentTool` を新ツール `prepare_form_document_candidate` として登録し、readOnlyHint true（永続変更なし）、openWorldHint false、destructiveHint false を付与する。ツール名・説明で資料の設問情報のみを要求する。既存権限のあるWeb画面で明示的に貼り付け、選択保存する経路であり、MCPホストからの無操作の正式保存ではない。
 
 合成単体/React操作試験とDeno型検査済み。新しいDB RPCについてpgTAPを追加したが、この作業機に隔離DBが接続されていないため未実行。実際の2利用者の保存・以前の原本/帳票出力回帰を合成環境で行うまでR4完了としない。
+
+後続レビュー対応: 帳票出力と候補確認のタグ生成（重複名の連番、詳細キー）を共通化し、既存出力キーを変えない。Web候補追加RPCでも同じトランザクションロック内で生成キーの衝突を検査し、既存の曖昧なタグは保留する。A/Aの既存タグA_2と過去の詳細キーA_2_詳細への衝突を拒否。0・null・既存詳細出力はそのまま。pgTAP 11ケースはDB未実行。

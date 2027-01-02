@@ -149,6 +149,7 @@ export async function appendClientFormCandidate(organizationId: string, clientId
       p_org: organizationId, p_client: clientId, p_expected: asJson(expected), p_append: asJson(additions),
     });
     if (error?.code === 'CR409') throw new ExpectedActionError('VERSION_CONFLICT', 'フォームが変更されました。再読込して差分を確認してください。');
+    if (error?.code === '22023' && error.message === 'form_tag_conflict') throw new ExpectedActionError('VALIDATION_ERROR', '既存の帳票タグと重複します。設問候補を確認してください。');
     if (error || !Array.isArray(data)) throw sanitizeDbError(error ?? new Error('保存結果を確認できませんでした'), 'action.clients.form_candidate');
     await recordAuditEvent({ organizationId, actorId: userId, action: 'client.form_update', resourceType: 'client', resourceId: clientId,
       details: { itemCount: data.length, source: 'document_candidate' } });

@@ -1,3 +1,22 @@
+// Single shared mapping used by the existing report export and document
+// candidate preview. Preserve the established label cleaning/suffix semantics.
+export function cleanReadableFormLabel(label:string) { return label.replace(/[{}[\].●■▼《》【】]/g,'').trim() || '項目'; }
+export function formTagKeyMap(schema: Array<{ id:string; label:string }>) {
+  const idToLabelMap: Record<string,string> = {};
+  const labelCount: Record<string,number> = {};
+  schema.forEach(item => {
+    const cleanLabel=cleanReadableFormLabel(item.label);
+    if (labelCount[cleanLabel]) {
+      labelCount[cleanLabel]++;
+      idToLabelMap[item.id]=`${cleanLabel}_${labelCount[cleanLabel]}`;
+    } else {
+      labelCount[cleanLabel]=1;
+      idToLabelMap[item.id]=cleanLabel;
+    }
+  });
+  return idToLabelMap;
+}
+
 // #855. A document-derived form definition candidate, not a care record.
 // Plain TypeScript shared by the Edge tool and the existing Web form editor.
 export type CandidateField = {
@@ -40,14 +59,22 @@ export function parseFormDocumentCandidate(raw:unknown): FormDocumentCandidate {
 }
 
 type Existing = CandidateField & { id:string; [key:string]:unknown };
-const tag = (label:string) => label.replace(/[{}[\].●■▼《》【】]/g,'').trim() || '項目';
 function same(a:CandidateField,b:CandidateField) {
   return a.label===b.label && a.type===b.type && a.required===b.required && (a.options??'')===(b.options??'')
     && !!a.hasDetail===!!b.hasDetail && (a.detailMode??'conditional')===(b.detailMode??'conditional') && (a.detailLabel??'')===(b.detailLabel??'');
 }
 export function planDocumentForm(candidate:FormDocumentCandidate, existing:Existing[]) {
+  const existingMap=formTagKeyMap(existing);
+  // The export also recognizes persisted _detail keys even when an old
+  // question no longer shows a detail input. Reserve those readable tags.
+  const allExistingTags=existing.flatMap(f=>{
+    const key=existingMap[f.id];
+    return typeof key==='string'?[key,key+'_詳細']:[];
+  });
+  const existingTags=new Set(allExistingTags);
+  const ambiguousExisting=allExistingTags.length!==existing.length*2||existingTags.size!==allExistingTags.length;
+  const candidateRows:Existing[]=[];
   const candidateTags=new Set<string>();
-  const existingTags=new Set(existing.flatMap(f=>[tag(f.label),...(f.hasDetail?[tag(f.label)+'_詳細']:[])]));
   return candidate.rows.map(row=>{
     if(row.kind!=='question') return {row,status:row.kind as 'fixed'|'unsupported',message:row.reason};
     const id=row.existingId;
@@ -56,11 +83,22 @@ export function planDocumentForm(candidate:FormDocumentCandidate, existing:Exist
     if(found)return {row,status:same(found,row.field)?'unchanged' as const:'conflict' as const,
       message:same(found,row.field)?'既存IDと設定を維持します。':'既存設問との差分があるため自動変更しません。'};
     if(id)return {row,status:'conflict' as const,message:'指定した既存IDを確認できません。'};
-    const labelTag=tag(row.field.label);
-    if(CANDIDATE_FIXED.has(labelTag)||existingTags.has(labelTag)||existingTags.has(labelTag+'_詳細')||candidateTags.has(labelTag)||candidateTags.has(labelTag+'_詳細')||existingTags.has(labelTag.replace(/_詳細$/,''))||candidateTags.has(labelTag.replace(/_詳細$/,'')))
+    // Generate the actual readable key using the same export algorithm,
+    // including duplicate-label suffixes. A selected subset must also be
+    // safe, so reject duplicate base labels rather than depend on ordering.
+    let candidateId='candidate-preview-'+candidateRows.length;
+    while(existing.some(f=>f.id===candidateId)||candidateRows.some(f=>f.id===candidateId))candidateId+='_';
+    const field={...row.field,id:candidateId};
+    const single=formTagKeyMap([field])[candidateId];
+    const next=formTagKeyMap([...existing,...candidateRows,field]);
+    const key=next[candidateId];
+    const generated=typeof key==='string'?[key,key+'_詳細']:[];
+    const changedExisting=existing.some(f=>next[f.id]!==existingMap[f.id]);
+    if(ambiguousExisting||changedExisting||typeof single!=='string'||single!==cleanReadableFormLabel(row.field.label)||single!==key
+      ||CANDIDATE_FIXED.has(key)||generated.some(t=>existingTags.has(t)||candidateTags.has(t)))
       return {row,status:'conflict' as const,message:'既存設問・帳票タグと重複する可能性があるため保留します。'};
-    candidateTags.add(labelTag);
-    if(row.field.hasDetail)candidateTags.add(labelTag+'_詳細');
+    candidateRows.push(field);
+    for(const t of generated)candidateTags.add(t);
     return {row,status:'append' as const,message:'既存設問を変更せず末尾に追加します。'};
   });
 }
