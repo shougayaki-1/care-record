@@ -50,7 +50,7 @@ function ScopedCandidatesPage() {
   const invalidTarget = ids.length > 0 && !target;
   const { currentOrg } = useWorkspace();
   const canReview = Boolean(currentOrg && checkManagementPermission(currentOrg.effectivePermissions, 'reports'));
-  if (invalidTarget) return <Alert severity="warning">候補IDを確認できません。候補一覧から選択してください。</Alert>;
+  if (invalidTarget) return <Alert severity="warning" action={<AppButton href="/app/ai-candidates" variant="text">候補一覧に戻る</AppButton>}>候補IDを確認できません。候補一覧から選択してください。</Alert>;
   return <CandidateList key={JSON.stringify([currentOrg?.id, canReview, target])} currentOrg={currentOrg} canReview={canReview} target={target} />;
 }
 
@@ -266,6 +266,7 @@ function CandidateList({ currentOrg, canReview, target }: {
       <InnerPageHeader icon={<AutoFixHighIcon />} title="AI送信・要確認" />
       <PageBody maxWidth={false}>
         <RecordListFilterBar source="ai" canViewReports={canReview} />
+        {target && <AppButton href="/app/ai-candidates" variant="text" intent="secondary" disabled={saving}>候補一覧に戻る</AppButton>}
         <Stack spacing={2}>
           {actionError && <Alert severity="error" action={needsActionRecovery(actionErrorCause) ? <RecoveryLogoutButton /> : undefined}>{actionError}</Alert>}
         <Alert severity="warning">

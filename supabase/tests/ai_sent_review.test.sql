@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(25);
+select plan(28);
 grant usage on schema extensions to mcp_import;
 grant execute on all functions in schema extensions to mcp_import;
 
@@ -81,6 +81,16 @@ do $$ begin
   end if;
 end $$;
 reset role;
+select is((select count(*)::integer from public.audit_events
+  where action_type='mcp.import_candidate.detail.read' and organization_id='dddddddd-0000-0000-0000-000000000001'
+    and resource_id=current_setting('ai_sent_review.candidate_id')
+    and ((actor_id='d2222222-0000-0000-0000-000000000002' and session_id='d7777777-0000-0000-0000-000000000007')
+      or (actor_id='d1111111-0000-0000-0000-000000000001' and session_id='d8888888-0000-0000-0000-000000000008'))
+    and resource_type='ai_import_candidate' and outcome='success'),3,
+  'each authorized body read has actor, session and candidate audit metadata');
+select ok(not exists(select 1 from public.audit_events where action_type='mcp.import_candidate.detail.read'
+  and (coalesce(details::text,'') like '%synthetic candidate text%' or coalesce(details::text,'') like '%synthetic-review-source.pdf%')),
+  'body audit never copies extracted content or filename');
 select pass('MCP sees only the connected staff member name');
 select pass('MCP does not receive the organization staff directory');
 select is((select count(*)::integer from public.reports where client_id = 'd4444444-0000-0000-0000-000000000004'), 0,
@@ -163,5 +173,8 @@ set local role mcp_import;
 select set_config('request.jwt.claims', '{"sub":"d2222222-0000-0000-0000-000000000002","role":"mcp_import","exp":4102444800,"client_id":"d6666666-0000-0000-0000-000000000006","session_id":"d7777777-0000-0000-0000-000000000007"}',true);
 select throws_ok($$select public.review_mcp_import_candidates('dddddddd-0000-0000-0000-000000000001')$$,'42501','mcp_import_review_unavailable','assigned scope remains denied');
 reset role;
+select is((select count(*)::integer from public.audit_events
+  where action_type='mcp.import_candidate.detail.read' and organization_id='dddddddd-0000-0000-0000-000000000001'),4,
+  'lists, denied/unknown IDs and formal-result lookups do not create body disclosure events');
 select * from finish();
 rollback;
