@@ -17,7 +17,7 @@ begin
     raise exception 'invalid_form_candidate' using errcode='22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_client::text,0));
-  select schema into v_current from public.form_templates where client_id=p_client;
+  select (select schema from public.form_templates where client_id=p_client) into v_current;
   if v_current is distinct from nullif(p_expected,'null'::jsonb) then
     raise exception 'form_changed' using errcode='CR409';
   end if;

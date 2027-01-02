@@ -419,7 +419,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                 <Box role="tabpanel" id="client-settings-panel-0" aria-labelledby="client-settings-tab-0" hidden={tabIndex !== 0}>
                 {tabIndex === 0 && (
                     <>
-                    <FormDocumentCandidate key={savedForm ?? 'default'} base={candidateBase} unregistered={savedForm===null} disabled={unsaved || Boolean(busy)} onSave={appendCandidate}/>
+                    <FormDocumentCandidate base={candidateBase} unregistered={savedForm===null} disabled={unsaved || Boolean(busy)} onSave={appendCandidate}/>
                     <FormBuilderTab
                         formItems={formItems}
                         onOpenCopy={() => { setOpenCopyDialog(true); setCopyTab(0); }}

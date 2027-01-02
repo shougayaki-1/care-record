@@ -18,7 +18,9 @@ export function FormDocumentCandidate({base, disabled, unregistered, onSave}:{
   const [uncertain,setUncertain]=useState(false);
   const plan=candidate?planDocumentForm(candidate,base):[];
   const change=()=>{try {
-    const val=parseFormDocumentCandidate(JSON.parse(raw));
+    if(raw.length>250000)throw new Error('候補が大きすぎます。');
+    const json:unknown=JSON.parse(raw);
+    const val=parseFormDocumentCandidate(json&&typeof json==='object'&&'candidate' in json?json.candidate:json);
     setCandidate(val);setSelected([]);setError('');
   }catch{setCandidate(null);setError('候補JSONの型・選択肢・根拠箇所を確認してください。');}};
   async function save() {
@@ -37,7 +39,7 @@ export function FormDocumentCandidate({base, disabled, unregistered, onSave}:{
       <Stack spacing={2} mt={2}>
         <Typography variant="body2">AIで作成した設問候補JSONを貼り付けます。固定項目・不明項目は保留し、追加する設問だけを選べます。</Typography>
         {unregistered&&<Typography variant="body2">未登録の利用者には、現在の通常記録で使用する既定フォームを保持した上で追加します。</Typography>}
-        <TextField label="設問候補JSON" multiline minRows={3} maxRows={8} value={raw} disabled={saving} onChange={e=>{setRaw(e.target.value);setCandidate(null);setSelected([]);}}/>
+        <TextField label="設問候補JSON" multiline minRows={3} maxRows={8} value={raw} slotProps={{htmlInput:{maxLength:250000}}} disabled={saving} onChange={e=>{setRaw(e.target.value);setCandidate(null);setSelected([]);}}/>
         <Button onClick={change} disabled={saving||!raw.trim()} variant="outlined">差分を確認</Button>
         {error&&<Alert severity="warning">{error}</Alert>}
         {candidate&&<Stack spacing={1}>
