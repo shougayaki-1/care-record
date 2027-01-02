@@ -4,7 +4,7 @@ import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candi
 import { decodePayrollFile } from './verifiedCsv';
 import { approvedForMonth, contractRange, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
 import { register, settings, target } from './schema';
-import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, periodKey, periodLabel } from './location';
+import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, payrollSetupReturn, periodKey, periodLabel } from './location';
 
 vi.mock('server-only', () => ({}));
 
@@ -49,7 +49,7 @@ describe('normal payroll readback', () => {
 
   it('keeps only a single known status and leaves the period and list page independent', () => {
     const list = { month: '2027-01', staff: 'all', filter: 'all', page: 2 };
-    for (const status of ['missing', 'held', 'pending', 'candidate', 'reviewed', 'finalized', 'published', 'attention', 'closing', 'inspect', 'wait', 'future', 'archive'] as const) {
+    for (const status of ['missing', 'held', 'pending', 'candidate', 'reviewed', 'finalized', 'published', 'attention', 'closing', 'inspect', 'wait', 'future', 'archive', 'all', 'prepare', 'done', 'waiting'] as const) {
       const scope = { ...list, status };
       const params = new URLSearchParams(payrollReturnQuery(scope));
       expect(params.get('payrollStatus')).toBe(status);
@@ -57,7 +57,7 @@ describe('normal payroll readback', () => {
       params.append('payrollStatus', status);
       expect(payrollLocation(params)).toEqual(list);
     }
-    for (const invalid of ['all', 'constructor', '', '任意の検索語']) {
+    for (const invalid of ['constructor', '', '任意の検索語']) {
       const params = new URLSearchParams(payrollReturnQuery(list));
       params.set('payrollStatus', invalid);
       expect(payrollLocation(params)).toEqual(list);
@@ -101,6 +101,28 @@ describe('normal payroll readback', () => {
     }
     valid.append('payrollStatement', randomUUID());
     expect(payrollLocation(valid)).toEqual(list);
+  });
+
+  it('returns to the newly registered contract only from the unconfigured same-person row', () => {
+    const missing = { staffId, name: '合成職員', groupName: null, state: 'held', reason: 'terms', canManage: true, canOpenWork: true };
+    const chosen = { ...missing, ...period, state: 'pending' as const, reason: null };
+    const { rows } = register.parse({ enabled: true, rows: [missing, { ...chosen, contractId: randomUUID() }, chosen] });
+    const scope = { month: '2027-01', staff: 'all', filter: 'missing', page: 2, row: staffId + '///', status: 'missing' as const };
+    const fallback = { month: '2027-01', staff: staffId, filter: 'all', page: 0 };
+    const returned = payrollSetupReturn(scope, staffId, contractId, rows);
+    expect(payrollLocation(new URL(payrollHref(returned), 'https://example.invalid').searchParams)).toEqual({
+      ...fallback, filter: periodKey(chosen), row: rowKey(chosen),
+    });
+    expect(payrollSetupReturn(scope, staffId)).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [...rows, rows[2]])).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [{ ...rows[2], canManage: false }])).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [{ ...rows[2], staffId: randomUUID() }])).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [{ ...rows[2], reason: 'archive' }])).toEqual(fallback);
+    const changedMonth = { ...rows[2], periodStart: '2027-01-16', periodEnd: '2027-02-16' };
+    expect(payrollSetupReturn(scope, staffId, contractId, [changedMonth])).toEqual(fallback);
+    const explicit = { ...scope, filter: periodKey(chosen), row: rowKey(chosen), statement: statementId };
+    expect(payrollSetupReturn(explicit, staffId, contractId, rows)).toBe(explicit);
+    expect(payrollSetupReturn(scope, randomUUID(), contractId, rows)).toBe(scope);
   });
 
   it('checks the original integer units and keeps expense out of gross pay', () => {

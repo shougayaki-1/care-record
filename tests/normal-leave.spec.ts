@@ -3,7 +3,7 @@ import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { acceptTerms, clickMenu, generateUser, registerStaff, setupNewOrg, signUp } from './helpers';
 import { day, inviteWorker } from './helpers/normal-sources';
 import { addShift, openMine, select } from './helpers/normal-shift';
-import { openWork, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
+import { openAttendanceSettings, openWork, setupWorkRules, openWorkDisclosure, chooseWorkMode, chooseWorkDay } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -43,7 +43,7 @@ async function inviteColleague(admin: Page, page: Page, colleague: User) {
 }
 
 async function grant(admin: Page, employee: User) {
-  await admin.getByRole('tab', { name: '休日・休暇・上限', exact: true }).click();
+  await openAttendanceSettings(admin, '休日・休暇・上限');
   await select(admin, admin.getByRole('combobox', { name: /^付与する職員/ }), new RegExp(employee.name));
   await select(admin, admin.getByRole('combobox', { name: /^休暇の種類/ }), '年次有給休暇');
   await admin.getByLabel(/^付与開始日/).fill(day);
@@ -126,6 +126,7 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
         await expect(record(viewer, '確認済み')).toContainText('休暇 8時間');
         await expect(viewer.getByTestId('day-worked')).toHaveText('実働 0分');
       }
+      await chooseWorkMode(admin, '期間締め');
       await openWorkDisclosure(admin, '時間外・深夜・休日・休暇の内訳');
       await expect(admin.getByText(/法定休日\s+0分\s+有給休暇\s+8時間/)).toBeVisible();
       await expect(page.getByRole('button', { name: '休暇を取り消す', exact: true, includeHidden: true })).toHaveCount(0);
@@ -139,6 +140,8 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
       await expect(other.getByRole('button', { name: /^(申請を承認|休暇を取り消す|休暇を申請)$/, includeHidden: true })).toHaveCount(0);
     });
     await test.step('担当の理由付き取消で元の5日へ復元し、申請・承認・取消の履歴を再読', async () => {
+      await chooseWorkDay(admin, day);
+      await openWorkDisclosure(admin, '申請・打刻・訂正履歴');
       const confirmed = record(admin, '確認済み');
       const reason = '合成試験　取得日を変更';
       await confirmed.getByRole('button', { name: '休暇を取り消す' }).click();

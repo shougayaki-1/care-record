@@ -89,7 +89,7 @@ it('points a held period to the exact existing comparison date, without claiming
     officeOnly:false,workedSeconds:null,dailySeconds:null,additionalWeeklySeconds:null,overtimeSeconds:null,
     over60Seconds:null,nightSeconds:0,holidaySeconds:0,paidLeaveSeconds:0,history:[]};
   render(<ConfirmProvider><PeriodOverview period={period} staff={staff(1)} start="2026-12-16"
-    end="2027-01-16" operations={operations} enabled canConfigure={false} onDay={onDay}/></ConfirmProvider>);
+    end="2027-01-16" operations={operations} enabled canConfigure={false} onDay={onDay} reason="" onReasonChange={()=>{}}/></ConfirmProvider>);
   expect(screen.getByText('締め前の確認が必要')).toBeTruthy();
   expect(screen.queryByRole('button',{name:'勤務を締める'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'2026-12-15 の勤務を確認'}));

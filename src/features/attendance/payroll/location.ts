@@ -94,3 +94,24 @@ export function payrollHref(scope: PayrollLocation) {
   if (scope.staff !== 'all') query.set('staff', scope.staff);
   return '/app/attendance-v2/payroll?' + query.toString();
 }
+
+// Called only after a successful settings save. The caller supplies the
+// contract from the re-read saved term, not from the URL or form. Only the
+// unconfigured row may change identity on this explicitly completed path.
+export function payrollSetupReturn(
+  scope: PayrollLocation, personId: string, registeredContract?: string, rows: Row[] = [],
+): PayrollLocation {
+  if (!id.safeParse(personId).success || scope.row !== personId + '///'
+    || scope.statement || (scope.staff !== 'all' && scope.staff !== personId)) return scope;
+  // The old "missing" or preparation filter can exclude the new row. Keep
+  // this employee and closing month, without restoring obsolete filters.
+  const fallback: PayrollLocation = { month: scope.month, staff: personId, filter: 'all', page: 0 };
+  if (!id.safeParse(registeredContract).success) return fallback;
+  const candidates = rows.filter(row => row.staffId === personId && row.contractId === registeredContract
+    && row.canManage && row.reason !== 'archive'
+    && validPeriod(periodKey(row), scope.month) && periodKey(row) !== 'missing');
+  if (candidates.length !== 1) return fallback;
+  const selected = { ...fallback, filter: periodKey(candidates[0]), row: rowKey(candidates[0]),
+    statement: candidates[0].statementId ?? undefined };
+  return { ...fallback, filter: selected.filter, ...selection(selected) };
+}

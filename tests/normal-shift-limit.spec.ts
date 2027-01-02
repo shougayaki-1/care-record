@@ -4,7 +4,7 @@ import { dateShift, todayJst } from '../src/features/attendance/work/format';
 import { clickMenu, generateUser, setupNewOrg } from './helpers';
 import { addShift, changeEnd, openMine, readShift, select } from './helpers/normal-shift';
 import { client, inviteWorker } from './helpers/normal-sources';
-import { openDateRange, chooseWorkDay, openWork, setupWorkRules } from './helpers/normal-work';
+import { openAttendanceSettings, openDateRange, chooseWorkDay, openWork, setupWorkRules } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -15,7 +15,7 @@ const limits = '勤務上限・勤務間の休息（任意）';
 
 async function configureLimit(admin: Page, name: string, day: string) {
   await setupWorkRules(admin, { name, day, start: day, end: dateShift(day, 1) });
-  await admin.getByRole('tab', { name: '休日・休暇・上限', exact: true }).click();
+  await openAttendanceSettings(admin, '休日・休暇・上限');
   await select(admin, admin.getByRole('combobox', { name: /^休日を指定する職員/ }), new RegExp(name));
   await admin.getByLabel(/^休日指定日/).fill(day);
   await select(admin, admin.getByRole('combobox', { name: /^休日区分/ }), '法定休日以外');

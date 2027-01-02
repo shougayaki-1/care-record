@@ -1,88 +1,272 @@
 'use client';
 
-import { useContext, useId, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from 'react';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
-import { Alert, Box, Stack, Tab, Tabs, Typography } from '@/components/ui/mui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { AttendanceSettingsPanel } from '@/features/attendance/AttendanceSettingsPanel';
 import { OfficeChanged, useAttendancePermission } from '@/features/attendance/AttendanceNavigation';
 import { attendanceNavigation, destinations } from '@/features/attendance/navigation';
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
-import { validMonth } from '@/features/attendance/payroll/presentation';
+import { currentMonth, validMonth } from '@/features/attendance/payroll/presentation';
+import { getPayrollSettingsBlockers } from '@/app/actions/normalPayroll';
+import { readActionResult } from '@/utils/actionResult';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
+import { checkManagementPermission } from '@/utils/permissions';
 import { WorkSettingsEditor } from './work/WorkSettingsEditor';
 import { PayrollSettingsPage } from './payroll/PayrollSettingsPage';
 
 type Pane = 'office' | 'rules' | 'individual' | 'payroll';
+type Selection = Pane | 'menu';
 type PayrollTarget = { staff?: string; month?: string; contract?: string };
 type Props = {
   org: string;
   canWork: boolean;
   canPayroll: boolean;
   owner: boolean;
-  initialPane?: Pane;
+  initialPane?: Selection;
   payrollTarget?: PayrollTarget;
   onStaffLoaded?: (staff: { id: string; name: string }[] | null) => void;
   persistChoice?: boolean;
   ruleDate?: string;
   targetStaff?: string;
+  canAccounts?: boolean;
+  showPayrollPreparation?: boolean;
 };
 
-// A single settings workspace for the normal office settings and the specialist
-// routes. Editors keep their existing server-side grants and save boundaries.
+type Entry = { label: string; description: string; pane: Pane } | { label: string; description: string; href: string };
+
+function SettingsChoice({ entry, select }: { entry: Entry; select: (pane: Pane) => void }) {
+  return <Box component="li" sx={{ listStyle: 'none', borderBottom: 1, borderColor: 'divider' }}>
+    <AppButton fullWidth variant="text" intent="secondary" aria-label={entry.label}
+      {...('pane' in entry ? { onClick: () => select(entry.pane) } : { href: entry.href })}
+      sx={{ justifyContent: 'space-between', textAlign: 'left', borderRadius: 0, color: 'text.primary', minHeight: 64, px: 1.5, py: 1.25, whiteSpace: 'normal' }}>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography component="span" display="block" fontWeight={500}>{entry.label}</Typography>
+        <Typography component="span" display="block" color="text.secondary" variant="body2">{entry.description}</Typography>
+      </Box>
+      <ChevronRightIcon color="action" sx={{ flexShrink: 0 }} />
+    </AppButton>
+  </Box>;
+}
+
+type BlockerResult = Extract<Awaited<ReturnType<typeof getPayrollSettingsBlockers>>, {ok:true}>['data'];
+
+// A one-shot, same-document position hint: never store results, payroll amounts
+// or the selected person's details in browser storage/URL. The only history
+// state is an opaque receipt; the current server action still authorizes the read.
+const blockerReturnKey = 'careRecordBlockerReturn';
+type BlockerReturn = { token: string; scope: string; lifetime: AbortSignal; expires: number;
+  month: string; page: number; rowHref: string; origin: string; editor: string; menu?: string };
+let blockerReturn: BlockerReturn | undefined;
+
+function locationKey(url: URL) {
+  const query = new URLSearchParams(url.search);
+  query.sort();
+  return url.pathname + '?' + query.toString();
+}
+
+function validBlockerReturn(scope: string) {
+  const entry = blockerReturn;
+  if (!entry || entry.scope !== scope || entry.lifetime.aborted || entry.expires <= Date.now()) {
+    blockerReturn = undefined;
+    return undefined;
+  }
+  return entry;
+}
+
+function rememberBlockerReturn(scope: string, month: string, page: number, rowHref: string) {
+  const editor = new URL(rowHref, window.location.origin);
+  if (editor.origin !== window.location.origin || editor.pathname !== '/app/attendance-v2/settings/payroll') return false;
+  try {
+    const token = crypto.randomUUID();
+    blockerReturn = { token, scope, month, page, rowHref, origin: locationKey(new URL(window.location.href)),
+      editor: locationKey(editor), lifetime: captureWorkspaceSession(), expires: Date.now() + 30 * 60_000 };
+    window.history.replaceState({ ...window.history.state, [blockerReturnKey]: token }, '', window.location.href);
+    return true;
+  } catch {
+    blockerReturn = undefined;
+    return false;
+  }
+}
+
+function blockerMenuReceipt(scope: string, menu: URL) {
+  const entry = validBlockerReturn(scope);
+  if (!entry || entry.editor !== locationKey(new URL(window.location.href))) return null;
+  entry.menu = locationKey(menu);
+  return { [blockerReturnKey]: entry.token };
+}
+
+function takeBlockerReturn(scope: string) {
+  const entry = validBlockerReturn(scope);
+  const current = locationKey(new URL(window.location.href));
+  if (!entry || window.history.state?.[blockerReturnKey] !== entry.token ||
+    (current !== entry.origin && current !== entry.menu)) return undefined;
+  blockerReturn = undefined;
+  return entry;
+}
+
+// Initial settings never traverses the monthly register. Only an explicit
+// check/page change or returning from an explicitly opened condition editor
+// re-reads the same authorized month and page.
+function SettingsBlockers({ org, month, scope }: { org: string; month: string; scope: string }) {
+  const router = useRouter();
+  const [data, setData] = useState<BlockerResult>();
+  const [checkedMonth, setCheckedMonth] = useState(month);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const busy = useRef(false);
+  const resultArea = useRef<HTMLElement>(null);
+  const focusReturn = useRef<BlockerReturn | undefined>(undefined);
+  const check = useCallback(async (page: number, readMonth: string, returning?: BlockerReturn) => {
+    if (busy.current) return;
+    busy.current = true;
+    const lifetime = captureWorkspaceSession();
+    focusReturn.current = returning;
+    setCheckedMonth(readMonth);
+    setLoading(true); setData(undefined); setError(false);
+    try {
+      const result = await readActionResult(getPayrollSettingsBlockers(org, readMonth, page));
+      if (!lifetime.aborted) setData(result);
+    } catch {
+      if (!lifetime.aborted) setError(true);
+    } finally {
+      busy.current = false;
+      if (!lifetime.aborted) setLoading(false);
+    }
+  }, [org]);
+  useEffect(() => {
+    // Only consume on committed navigation, after its history receipt is set.
+    const timer = window.setTimeout(() => {
+      const receipt = takeBlockerReturn(scope);
+      if (receipt) void check(receipt.page, receipt.month, receipt);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [scope, check]);
+  useEffect(() => {
+    if (loading || (!data && !error) || !focusReturn.current) return;
+    const receipt = focusReturn.current;
+    focusReturn.current = undefined;
+    if (receipt.lifetime.aborted) return;
+    const row = Array.from(resultArea.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
+      .find(link => link.getAttribute('href') === receipt.rowHref);
+    (row ?? resultArea.current?.querySelector<HTMLElement>('[role="status"]'))?.focus();
+  }, [data, error, loading]);
+
+  function openCondition(event: MouseEvent<HTMLElement>, href: string, page: number) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (rememberBlockerReturn(scope, checkedMonth, page, href)) {
+      event.preventDefault();
+      router.push(href);
+    }
+  }
+
+  return <Box component="section" ref={resultArea} aria-label="給与設定の不足確認">
+    <AppButton variant="text" loading={loading} disabled={loading} onClick={() => void check(0, month)}>給与設定の不足を確認</AppButton>
+    {error && <Typography color="text.secondary" variant="body2" role="status" tabIndex={-1}>{checkedMonth}締め分の設定確認事項を取得できませんでした。</Typography>}
+    {data && <Stack spacing={1}>
+      <Typography variant="body2" role="status" tabIndex={-1}>{checkedMonth}締め　{!data.enabled ? '利用停止中のため確認対象外' :
+        data.total ? '設定の確認事項 '+data.total+'件（'+(data.page*12+1)+'〜'+(data.page*12+data.rows.length)+'件）' :
+          '担当範囲の給与一覧で確認できる設定不足はありません。'}</Typography>
+      {data.rows.length > 0 && <Stack component="ul" sx={{ p:0, m:0, listStyle:'none', borderTop:1, borderColor:'divider' }}>
+        {data.rows.map((item, i) => <Box component="li" key={item.href+i} sx={{ borderBottom:1, borderColor:'divider', py:1, px:1.5 }}>
+          <Typography fontWeight={500}>{item.name}　{item.period}</Typography>
+          <Typography variant="body2">{item.reason}</Typography>
+          <AppButton variant="text" href={item.href} onClick={event => openCondition(event, item.href, data.page)}>確認する</AppButton>
+        </Box>)}
+      </Stack>}
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center">
+        {data.page > 0 && <AppButton variant="text" onClick={() => void check(data.page-1, checkedMonth)}>前へ</AppButton>}
+        {(data.page+1)*12 < data.total && <AppButton variant="text" onClick={() => void check(data.page+1, checkedMonth)}>次へ</AppButton>}
+      </Stack>
+    </Stack>}
+  </Box>;
+}
+
+// One editor per responsibility, shared with the ordinary office settings and
+// specialist routes. The settings landing never mounts unselected editors.
+// Explicit specialist links still open the exact authorised editor directly.
 export function AttendanceSettingsPanels({
-  org, canWork, canPayroll, owner, initialPane, payrollTarget, onStaffLoaded, persistChoice, ruleDate, targetStaff,
+  org, canWork, canPayroll, owner, initialPane, payrollTarget, onStaffLoaded, persistChoice, ruleDate, targetStaff, canAccounts, showPayrollPreparation,
 }: Props) {
   const changed = useContext(OfficeChanged);
-  const tabs: { id: Pane; label: string }[] = [
-    ...(owner ? [{ id: 'office' as const, label: '運用' }] : []),
-    ...(canWork ? [
-      { id: 'rules' as const, label: '勤務規則' },
-      { id: 'individual' as const, label: '休日・休暇・上限' },
-    ] : []),
-    ...(canPayroll ? [{ id: 'payroll' as const, label: '給与条件' }] : []),
+  const payrollWorkspace = usePayrollWorkspace();
+  const allowed: Pane[] = [
+    ...(owner ? ['office' as const] : []),
+    ...(canWork ? ['rules' as const, 'individual' as const] : []),
+    ...(canPayroll ? ['payroll' as const] : []),
   ];
-  const prefix = useId();
-  const fallback = canWork ? 'rules' : tabs[0]?.id;
-  const [pane, setPane] = useState(initialPane ?? fallback);
+  const [pane, setPane] = useState<Selection>(initialPane ?? 'menu');
   const [requestedPane, setRequestedPane] = useState(initialPane);
   if (requestedPane !== initialPane) {
     setRequestedPane(initialPane);
-    // In-page changes preserve editors, while an explicit link or Back to a
-    // different settings pane must also select that destination.
-    setPane(initialPane ?? fallback);
+    setPane(initialPane ?? 'menu');
   }
-  const [visited, setVisited] = useState<Pane[]>(pane ? [pane] : []);
-  const active = tabs.some(tab => tab.id === pane) ? pane : fallback;
-  const denied = initialPane && !tabs.some(tab => tab.id === initialPane);
+  const active = pane === 'menu' || allowed.includes(pane) ? pane : 'menu';
+  const denied = active === 'menu' && initialPane && initialPane !== 'menu' && !allowed.includes(initialPane);
+  const [visited, setVisited] = useState<Pane[]>(active === 'menu' ? [] : [active]);
   const hasVisited = (id: Pane) => active === id || visited.includes(id);
   const workActive = active === 'rules' || active === 'individual';
   const [workSection, setWorkSection] = useState<'rules' | 'individual'>(active === 'individual' ? 'individual' : 'rules');
   if (workActive && active !== workSection) setWorkSection(active);
-  if (active && !visited.includes(active)) setVisited([...visited, active]);
-  if (!active) return <Alert severity="info">現在の権限で編集できる勤怠・給与設定はありません。</Alert>;
+  if (active !== 'menu' && !visited.includes(active)) setVisited([...visited, active]);
 
-  function select(id: Pane) {
-    if (!tabs.some(tab => tab.id === id)) return;
+  const [holidayRequest, setHolidayRequest] = useState<number>();
+
+  function select(id: Selection, focusedHoliday = false) {
+    if (id !== 'menu' && !allowed.includes(id)) return;
     setPane(id);
-    setVisited(items => items.includes(id) ? items : [...items, id]);
+    setHolidayRequest(previous => focusedHoliday ? (previous ?? 0) + 1 : undefined);
+    if (id !== 'menu') setVisited(items => items.includes(id) ? items : [...items, id]);
     if (persistChoice) {
       const url = new URL(window.location.href);
       url.searchParams.set('settingsPane', id);
-      window.history.replaceState(null, '', url.pathname + url.search);
+      const receipt = id === 'menu' && active === 'payroll' && canPayroll && payrollWorkspace?.org === org
+        ? blockerMenuReceipt(payrollWorkspace.key, url) : null;
+      window.history.replaceState(receipt, '', url.pathname + url.search);
     }
   }
+  const groups: { title: string; entries: Entry[] }[] = [
+    { title: '事業所全体', entries: [
+      ...(owner ? [{ pane: 'office' as const, label: '運用', description: '勤怠・給与の利用、承認方式、雇用主' }] : []),
+      ...(canWork ? [{ pane: 'rules' as const, label: '勤務規則', description: '労働時間・休日・適用規則' }] : []),
+    ] },
+    { title: '職員ごと', entries: [
+      ...(canPayroll ? [{ pane: 'payroll' as const, label: '給与条件', description: '雇用契約・締日・賃金・手当' }] : []),
+      ...(owner ? [{ href: '/app/staff/attendance', label: '所属・在籍', description: '職員の所属・在籍期間、勤怠・給与の対象' }] : []),
+      ...(canWork ? [{ pane: 'individual' as const, label: '休日・休暇・上限', description: '日付別休日と職員ごとの勤務条件' }] : []),
+    ] },
+    { title: 'アカウントごと', entries: [
+      ...(canAccounts || owner ? [{ href: '/app/accounts', label: '本人との紐付け・ロール', description: 'アカウントの利用状態と職員との関係' }] : []),
+      ...(owner ? [{ href: '/app/accounts/attendance', label: '勤怠・給与の担当権限', description: '担当範囲を確認・変更' }] : []),
+    ] },
+  ];
+  if (!groups.some(group => group.entries.length)) return <Alert severity="info">現在の権限で編集できる勤怠・給与設定はありません。</Alert>;
   return <Stack spacing={2} sx={{ minWidth: 0 }}>
     {denied && <Typography color="text.secondary" role="status">指定された設定は現在の権限では編集できません。設定の担当者に確認してください。</Typography>}
-    <Tabs value={active} onChange={(_, id: Pane) => select(id)} aria-label="勤怠・給与設定"
-      variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider' }}>
-      {tabs.map(tab => <Tab key={tab.id} value={tab.id} label={tab.label}
-        id={prefix + tab.id} aria-controls={prefix + 'panel-' + tab.id}
-        sx={{ px: 1, minWidth: 0 }} />)}
-    </Tabs>
-    {owner && <Box role="tabpanel" id={prefix + 'panel-office'} aria-labelledby={prefix + 'office'} hidden={active !== 'office'}>
+    {active === 'menu' ? <Stack spacing={3}>
+      {showPayrollPreparation && canPayroll && payrollWorkspace?.org === org && <Box>
+        <SettingsBlockers key={payrollWorkspace.key} org={org} month={currentMonth()} scope={payrollWorkspace.key} />
+        <AppButton variant="text" href={payrollHref({ month: currentMonth(), staff: 'all', filter: 'all', page: 0, status: 'prepare' })}>
+          給与計算の準備を確認
+        </AppButton>
+      </Box>}
+      {groups.filter(group => group.entries.length).map(group => <Box component="section" key={group.title}>
+        <Typography component="h2" color="text.secondary" variant="body2" sx={{ mb: 1 }}>{group.title}</Typography>
+        <Box component="ul" sx={{ m: 0, p: 0, borderTop: 1, borderColor: 'divider' }}>
+          {group.entries.map(entry => <SettingsChoice key={entry.label} entry={entry} select={select} />)}
+        </Box>
+      </Box>)}
+    </Stack> : <Stack alignItems="flex-start">
+      <AppButton variant="text" startIcon={<ChevronLeftIcon />} onClick={() => select('menu')}>設定へ戻る</AppButton>
+    </Stack>}
+    {owner && <Box hidden={active !== 'office'} sx={{ '&[hidden]': { display: 'none' } }}>
       {hasVisited('office') && <Stack spacing={2}>
         <AttendanceSettingsPanel key={org} section="office" organizationId={org} onOfficeChanged={changed} />
         <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
@@ -91,31 +275,26 @@ export function AttendanceSettingsPanels({
         </Stack>
       </Stack>}
     </Box>}
-    {canWork && <>
-      {/* Keep a single editor and its loaded data / drafts alive between the two work tabs. */}
-      {workSection !== 'rules' && <Box role="tabpanel" id={prefix + 'panel-rules'} aria-labelledby={prefix + 'rules'} hidden />}
-      {workSection !== 'individual' && <Box role="tabpanel" id={prefix + 'panel-individual'} aria-labelledby={prefix + 'individual'} hidden />}
-      <Box role="tabpanel" id={prefix + 'panel-' + workSection} aria-labelledby={prefix + workSection} hidden={!workActive}>
-        {(hasVisited('rules') || hasVisited('individual')) &&
-          <WorkSettingsEditor key={org} org={org} section={workSection} onStaffLoaded={onStaffLoaded}
-            ruleDate={ruleDate} targetStaff={targetStaff} />}
-      </Box>
-    </>}
-    {canPayroll && <Box role="tabpanel" id={prefix + 'panel-payroll'} aria-labelledby={prefix + 'payroll'} hidden={active !== 'payroll'}>
+    {canWork && <Box hidden={!workActive} sx={{ '&[hidden]': { display: 'none' } }}>
+      {(hasVisited('rules') || hasVisited('individual')) &&
+        <WorkSettingsEditor key={JSON.stringify([org, ruleDate, targetStaff])} org={org} section={workSection} onStaffLoaded={onStaffLoaded}
+          ruleDate={ruleDate} targetStaff={targetStaff} holidayRequest={holidayRequest} onOpenIndividual={() => select('individual', true)} />}
+    </Box>}
+    {canPayroll && <Box hidden={active !== 'payroll'} sx={{ '&[hidden]': { display: 'none' } }}>
       {hasVisited('payroll') && <PayrollSettingsPage {...payrollTarget} inSettings />}
     </Box>}
   </Stack>;
 }
 
 export function AttendanceSettingsWorkspace({ initialPane, payrollTarget }: {
-  initialPane?: Pane; payrollTarget?: PayrollTarget;
+  initialPane?: Selection; payrollTarget?: PayrollTarget;
 }) {
   const a = useAttendancePermission();
   const { currentOrg } = useWorkspace();
   const params = useSearchParams();
   if (!currentOrg) return null;
   const requested = params.get('settingsPane');
-  const fromUrl = (['office', 'rules', 'individual', 'payroll'] as const).find(id => id === requested);
+  const fromUrl = (['menu', 'office', 'rules', 'individual', 'payroll'] as const).find(id => id === requested);
   const ruleDateKey = params.has('ruleDate') ? 'ruleDate' : 'day';
   const date = params.getAll(ruleDateKey).length === 1 ? params.get(ruleDateKey) : null;
   const ruleDate = z.iso.date().safeParse(date).success && date ? date : undefined;
@@ -131,6 +310,6 @@ export function AttendanceSettingsWorkspace({ initialPane, payrollTarget }: {
       <AppButton variant="text" href={back}>{workBack ? '勤務実績に戻る' : '給与管理に戻る'}</AppButton> : undefined} />
     <AttendanceSettingsPanels key={currentOrg.id} org={currentOrg.id} owner={a.owner}
       canWork={a.work_settings} canPayroll={a.payroll_manage || a.any_payroll_manage}
-      initialPane={fromUrl ?? initialPane} payrollTarget={payrollTarget} persistChoice ruleDate={ruleDate} targetStaff={targetStaff} />
+      initialPane={fromUrl ?? initialPane} payrollTarget={payrollTarget} canAccounts={!!currentOrg.effectivePermissions && checkManagementPermission(currentOrg.effectivePermissions, 'accounts')} persistChoice ruleDate={ruleDate} targetStaff={targetStaff} showPayrollPreparation />
   </PageBody></PageLayout>;
 }

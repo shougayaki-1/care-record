@@ -1,7 +1,8 @@
 import RefreshIcon from '@mui/icons-material/Refresh';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import { AppButton, AppTextField } from '@/components/ui';
-import { Alert, Divider, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
+import { Alert, Box, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
+import { useConfirm, type ConfirmOptions } from '@/components/ui/ConfirmProvider';
 import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
@@ -42,7 +43,8 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   const menu = useAttendanceMenu();
   const owner = currentOrg?.id === org && currentOrg.role === 'owner';
   const canSetRules = owner || Boolean(menu?.paths.has(destinations.workSettings));
-  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const confirm = useConfirm();
+  const historyHeading = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -98,6 +100,18 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   useEffect(() => {
     if (confirmedHref) window.history.replaceState(null, '', confirmedHref);
   }, [confirmedHref]);
+  // Confirm the exact visible calculation or confirmed revision, never a
+  // replacement read that arrived while the dialog was open.
+  const adoptionView = !query.loading && row.canManage && target?.canManage && target.pin
+    ? [org, rowKey(row), scope.month, scope.row, scope.statement, row.pin,
+      target.pin, target.state, target.canPublish, target.detail?.gross, latest?.id, latest?.detail.gross,
+      target.actualStart, target.actualEnd].join('/')
+    : null;
+  const liveAdoption = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    liveAdoption.current = adoptionView;
+    return () => { liveAdoption.current = null; };
+  }, [adoptionView]);
   const period = periodOf(row);
   if (!period) return null;
   const back = payrollReturnQuery(location);
@@ -121,7 +135,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   const waitLabel = reason === 'future' ? '締め日前' : reason === 'paused' ? '利用停止中'
     : reason === 'archive' ? '以前の確定履歴' : !reason && target?.state === 'pending'
       ? row.queue === 'queued' ? '再計算待ち' : row.queue === 'retry' ? '再試行中' : null : null;
-  const ruleLink = destinations.workSettings + '?settingsPane=rules&ruleDate=' + (target?.checkDate ?? start) + '&' + back;
+  const ruleLink = destinations.workSettings + '?settingsPane=rules&staff=' + staffId + '&ruleDate=' + (target?.checkDate ?? start) + '&' + back;
   const employerLink = destinations.settings + '?settingsPane=office&' + back;
   const employmentLink = '/app/staff/attendance?staff=' + staffId + '&' + back;
   const canEditOffice = !!(canManage && owner);
@@ -130,14 +144,28 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   const primaryConditions = !stage && resolution === 'conditions' && canManage;
   const primaryWork = !stage && (resolution === 'work' || (resolution === 'rules' && !canSetRules)) && canOpenWork;
   const primaryRecalculate = !stage && resolution === 'recalculate' && canManage;
+  const primaryRules = !stage && resolution === 'rules' && canSetRules;
+  const isConfirmed = target?.state === 'finalized' || target?.state === 'published';
+  // Delivery is optional. A recipient who cannot receive this already
+  // confirmed version is not a blocker to completing the payroll itself.
+  const publicationNeedsRecipient = isConfirmed && resolution === 'recipient';
 
-  async function mutate(action: () => Promise<Result>, success: string, finalize = false) {
+  async function mutate(action: () => Promise<Result>, success: string, finalize = false, confirmation?: ConfirmOptions) {
     if (locked || !canManage) return;
     let finalized: string | undefined;
+    let attempted = false;
     const lifetime = captureWorkspaceSession();
     setBusy(true);
     setNotice(undefined);
     try {
+      if (confirmation) {
+        if (!await confirm(confirmation) || lifetime.aborted) return;
+        if (!adoptionView || liveAdoption.current !== adoptionView) {
+          if (liveAdoption.current) setNotice({ severity: 'warning', text: '対象または計算結果が変わりました。最新の内容を確認してください。' });
+          return;
+        }
+      }
+      attempted = true;
       const result = await action();
       if (lifetime.aborted) return;
       if (result.status === 'download') {
@@ -155,8 +183,10 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
       if (!lifetime.aborted) {
         // A timeout is not a failed write. Resolve the exact version via
         // authoritative history before exposing another operation.
-        await query.refresh();
-        await onChanged(finalized);
+        if (attempted) {
+          await query.refresh();
+          await onChanged(finalized);
+        }
         setBusy(false);
       }
     }
@@ -164,9 +194,19 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   function apply(stage: Adoption['stage']) {
     const pin = target?.pin;
     if (!period || !pin) return;
+    const gross = stage === 'release' ? latest?.detail.gross : target?.detail?.gross;
+    const confirmation = stage === 'review' ? undefined : {
+      title: verbs[stage] + 'しますか',
+      confirmText: stage === 'finalize' ? '確定する' : '公開する',
+      message: <>{label}{contractLabel && '　' + contractLabel}<br />
+        給与期間　{dateRange(period.periodStart, period.periodEnd)}<br />
+        {(start !== period.periodStart || end !== period.periodEnd) && <>在籍・適用期間　{dateRange(start, end)}<br /></>}
+        控除前総額　{gross == null ? '未計算' : yen(gross)}<br />
+        {stage === 'finalize' ? '非公開の給与明細を作成します。' : 'この確定版を本人に公開します。'}</>,
+    };
     return mutate(() => readActionResult(applyPayrollOperation(org, {
       ...period, stage, pin, statementId: latest?.id ?? null, request: crypto.randomUUID(),
-    })), verbs[stage] + 'しました。', stage === 'finalize');
+    })), verbs[stage] + 'しました。', stage === 'finalize', confirmation);
   }
   function download(doc: Revision, issue: boolean) {
     return mutate(() => readActionResult(downloadPayrollStatement(org, {
@@ -180,11 +220,10 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
       ...period, basis, facts, previous: target.previousInput ?? null, request: crypto.randomUUID(),
     })), '根拠を保存し、給与を再計算しました。');
   }
-  const stageAction = canManage && stage && <Stack spacing={0.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
+  const stageAction = canManage && stage && stage !== 'release' && <Stack spacing={0.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
     <Typography variant="body2" color="text.secondary">
       {stage === 'review' ? '対象期間、金額と内訳を確認してから進めてください。'
-        : stage === 'finalize' ? '確定すると非公開の明細を作成します。'
-        : '必要な場合に公開すると、本人がこの版を閲覧できます。'}
+        : '確定すると非公開の明細を作成します。'}
     </Typography>
     <AppButton disabled={locked || !target?.pin} onClick={() => apply(stage)}>{verbs[stage]}</AppButton>
     {!target?.pin && <Typography variant="body2" color="text.secondary">最新の計算根拠を確認してください。</Typography>}
@@ -196,22 +235,34 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
         <AppButton variant="text" intent="secondary" disabled={registerLocked} onClick={close}>一覧へ戻る</AppButton>
       </Stack>
       <Typography>給与期間　{dateRange(period.periodStart, period.periodEnd)}</Typography>
-      <Stack spacing={0.25}>
-        {contractLabel && <Typography variant="body2" color="text.secondary">{contractLabel}</Typography>}
-        {(start !== period.periodStart || end !== period.periodEnd) &&
-          <Typography variant="body2" color="text.secondary">在籍・適用期間　{dateRange(start, end)}</Typography>}
-      </Stack>
+      {(contractLabel || start !== period.periodStart || end !== period.periodEnd) &&
+        <Stack spacing={0.25}>
+          {contractLabel && <Typography variant="body2" color="text.secondary">{contractLabel}</Typography>}
+          {(start !== period.periodStart || end !== period.periodEnd) &&
+            <Typography variant="body2" color="text.secondary">在籍・適用期間　{dateRange(start, end)}</Typography>}
+        </Stack>}
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
       {stale && !registerLocked ? <Alert severity="warning">一覧と確定版が変わりました。一覧を再読して対象を選び直してください。</Alert>
         : !target ? <LoadState error={query.error} retry={query.refresh} /> : <>
         <Stack direction="row" alignItems="center" gap={1} useFlexGap flexWrap="wrap">
           <Typography fontWeight={500}>{waitLabel ?? stateLabel[target.state]}</Typography>
-          {latest && <Typography variant="body2">第{latest.revision}版
-            {!['finalized', 'published'].includes(target.state) && (latest.publishedAt ? ' 公開済み' : ' 非公開')}
-          </Typography>}
+          {latest && isConfirmed && <Typography variant="body2">第{latest.revision}版</Typography>}
           <Tooltip title="この給与を更新"><span><IconButton aria-label="この給与を更新" disabled={locked} onClick={query.refresh}><RefreshIcon /></IconButton></span></Tooltip>
         </Stack>
-        {reason && <Stack spacing={1}>
+        <Box>
+          <Typography component="h3" variant="body2" color="text.secondary"
+            aria-label={'控除前の総支給額　' + (target.detail ? yen(target.detail.gross) : '未計算')}>
+            控除前の総支給額
+            <Box component="span" sx={{ display: 'block', fontSize: { xs: '1.5rem', sm: '1.875rem' },
+              fontWeight: 500, lineHeight: 1.3, color: 'text.primary' }}>{target.detail ? yen(target.detail.gross) : '未計算'}</Box>
+          </Typography>
+          {target.detail && <Typography variant="body2" color="text.secondary">手取り・支払い額ではありません</Typography>}
+          {latest && !isConfirmed && <Typography variant="body2">
+            前回確定額 {yen(latest.detail.gross)}（第{latest.revision}版・{latest.publishedAt ? '公開済み' : '非公開'}）
+            {target.detail && '／訂正候補との差額 ' + difference(target.detail.gross - latest.detail.gross)}
+          </Typography>}
+        </Box>
+        {reason && !publicationNeedsRecipient && <Stack spacing={1}>
           {(['wait', 'history'].includes(resolution) && reason !== 'history')
             ? <Typography variant="body2" role="status" color="text.secondary">{heldMessage(reason)}</Typography>
             : <Alert severity="warning">
@@ -223,7 +274,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} gap={1} useFlexGap flexWrap="wrap">
             {primaryConditions && <AppButton disabled={locked} href={conditions}>給与条件</AppButton>}
             {primaryWork && <AppButton disabled={locked} href={workLink}>勤怠・締めを確認</AppButton>}
-            {!stage && resolution === 'rules' && canSetRules
+            {primaryRules
               && <AppButton disabled={locked} href={ruleLink}>勤務規則を確認</AppButton>}
             {!stage && resolution === 'employer' && canEditOffice
               && <AppButton disabled={locked} href={employerLink}>雇用主を確認</AppButton>}
@@ -232,6 +283,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
             {primaryRecalculate && <AppButton disabled={locked} href={recalculate}>再計算・処理状況</AppButton>}
             {!stage && resolution === 'reload' && <AppButton intent="secondary" disabled={locked} onClick={query.refresh}>最新の内容を確認</AppButton>}
             {resolution === 'history' && target.history.length > 0 && <AppButton intent="secondary" onClick={() => {
+              expand('history', true);
               historyHeading.current?.focus({ preventScroll: true });
               historyHeading.current?.scrollIntoView?.({ block: 'nearest' });
             }}>履歴を確認</AppButton>}
@@ -242,29 +294,38 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           {['employer', 'employment', 'recipient'].includes(resolution) && !canEditOffice &&
             <Typography variant="body2" color="text.secondary">事業所オーナーに確認してください。</Typography>}
           {resolution === 'materials' && !hasMaterials && <Typography variant="body2" color="text.secondary">給与管理の担当者に算定根拠を確認してください。</Typography>}
+          {resolution === 'recalculate' && !canManage && <Typography variant="body2" color="text.secondary">給与管理の担当者に処理状況を確認してください。</Typography>}
         </Stack>}
         {!reason && target.state === 'pending' &&
           <Typography variant="body2" color="text.secondary">計算結果を待っています。通常は自動で更新されます。</Typography>}
         {materialsPrimary && <MaterialsForm key={target.basisPin + '/' + target.previousInput}
           target={target} disabled={locked || !target.basisPin} save={saveMaterials} priority />}
-        {target.detail ? <>
-          {latest && ['candidate', 'reviewed'].includes(target.state) &&
-            <Typography variant="body2">訂正候補　前回確定額 {yen(latest.detail.gross)}（第{latest.revision}版）
-              ／差額 {difference(target.detail.gross - latest.detail.gross)}</Typography>}
-          <StatementBreakdown detail={target.detail} disclosure={disclosure} summaryAction={stageAction} />
-        </> : <>
-          <Typography variant="body2" color="text.secondary">現在の計算額：未計算
-            {latest && '　前回確定額 ' + yen(latest.detail.gross)}</Typography>
-          {stageAction}
-        </>}
-        {canManage && canIssue && <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
-          <Typography component="h3" variant="subtitle1">CSVを取得（必要な場合）</Typography>
-          <Typography variant="body2" color="text.secondary">{baseline
-            ? '最終発行の第' + baseline.revision + '版との差額　' + difference(latest.detail.gross - baseline.detail.gross)
-            : '初回の発行には総額を記載します。'}支払い・振込は行いません。</Typography>
-          <AppButton variant="outlined" intent="secondary" disabled={locked} sx={{ alignSelf: 'flex-start' }}
-            onClick={() => download(latest, true)}>{baseline ? '差額CSVを取得' : '確定CSVを取得'}</AppButton>
-        </Stack>}
+        {target.detail && <StatementBreakdown detail={target.detail} summarized compact
+          showPeriod={target.detail.start !== start || target.detail.end !== end}
+          disclosure={disclosure} />}
+        {stageAction}
+        {canManage && isConfirmed && (stage === 'release' || canIssue || latest?.issueId || publicationNeedsRecipient) &&
+          <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+            <Typography component="h3" variant="subtitle1">必要な場合だけ行うこと</Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} useFlexGap flexWrap="wrap" gap={1}>
+              {stage === 'release' && <AppButton variant="outlined" intent="secondary" disabled={locked || !target.pin}
+                onClick={() => apply('release')}>{verbs.release}</AppButton>}
+              {canIssue && <AppButton variant="outlined" intent="secondary" disabled={locked}
+                onClick={() => download(latest, true)}>{baseline ? '差額CSVを取得' : '確定CSVを取得'}</AppButton>}
+              {latest?.issueId && <AppButton variant="outlined" intent="secondary" disabled={locked}
+                onClick={() => download(latest, false)}>発行済みCSVを再取得</AppButton>}
+            </Stack>
+            {publicationNeedsRecipient && <Stack spacing={0.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
+              <Typography variant="body2">本人に公開する場合：{heldMessage('recipient')}</Typography>
+              {canEditOffice
+                ? <AppButton disabled={locked} variant="text" intent="secondary" href={employmentLink}>職員の所属・在籍を確認</AppButton>
+                : <Typography variant="body2" color="text.secondary">事業所オーナーに確認してください。</Typography>}
+            </Stack>}
+            {canIssue && <Typography variant="body2" color="text.secondary">{baseline
+              ? '最終発行の第' + baseline.revision + '版との差額　' + difference(latest.detail.gross - baseline.detail.gross)
+              : '初回の発行には総額を記載します。'}</Typography>}
+            <Typography variant="body2" color="text.secondary">本人への公開とCSVは別の操作です。支払い・振込は行いません。</Typography>
+          </Stack>}
         {hasMaterials && !materialsPrimary && <MaterialsForm key={target.basisPin + '/' + target.previousInput}
           target={target} disabled={locked || !target.basisPin} save={saveMaterials} />}
         {(canOpenWork || canManage) && <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
@@ -281,10 +342,11 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
               expanded={!!view.open.work} setExpanded={open => expand('work', open)}
               start={target.actualStart} end={target.actualEnd} scope={location} disabled={locked} />}
         </Stack>}
-        {!!target.history.length && <>
-          <Divider />
-          <Typography variant="h6" component="h3" tabIndex={-1} ref={historyHeading}>確定・公開・発行履歴</Typography>
-          {target.history.map(doc => <Stack key={doc.id} spacing={1} data-testid={'salary-version-' + doc.revision}>
+        {!!target.history.length && <Box component="details" {...disclosure('history')}
+          sx={{ pt: 1, borderTop: 1, borderColor: 'divider', '& > summary': { cursor: 'pointer', py: 1 } }}>
+          <summary ref={historyHeading}>確定・公開・発行履歴（{target.history.length}版）</summary>
+          {target.history.map(doc => <Stack key={doc.id} spacing={1} data-testid={'salary-version-' + doc.revision}
+            sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
             <Typography fontWeight={500}>第{doc.revision}版　{yen(doc.detail.gross)}
               {doc.difference !== null && '（前版比 ' + difference(doc.difference) + '）'}</Typography>
             <Typography variant="body2">確定　{timeLabel(doc.at)}　{doc.publishedAt ? '公開　' + timeLabel(doc.publishedAt) : '非公開'}</Typography>
@@ -299,7 +361,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
               <StatementBreakdown detail={doc.detail} summarized disclosure={key => disclosure(doc.id + '/' + key)} />
             </details>
           </Stack>)}
-        </>}
+        </Box>}
       </>}
   </Stack>;
 }

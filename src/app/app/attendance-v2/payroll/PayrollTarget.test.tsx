@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Row, Target } from '@/features/attendance/payroll/schema';
 import { payrollLocation } from '@/features/attendance/payroll/location';
@@ -9,7 +9,7 @@ import { PayrollTarget } from './PayrollTarget';
 
 const mock = vi.hoisted(() => ({
   role: 'owner', paths: new Set<string>(), target: vi.fn(), apply: vi.fn(),
-  materials: vi.fn(), download: vi.fn(), work: vi.fn(),
+  materials: vi.fn(), download: vi.fn(), work: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: 'fixture-office', role: mock.role } }),
@@ -22,6 +22,7 @@ vi.mock('@/app/actions/normalPayroll', () => ({
   savePayrollMaterials: mock.materials, downloadPayrollStatement: mock.download,
 }));
 vi.mock('@/app/actions/attendanceWork', () => ({ readWork: mock.work }));
+vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => mock.confirm }));
 
 const staffId = '40000000-0000-4000-8000-000000000001';
 const contractId = '40000000-0000-4000-8000-000000000002';
@@ -59,6 +60,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mock.role = 'owner';
   mock.paths = new Set();
+  mock.confirm.mockResolvedValue(true);
 });
 afterEach(cleanup);
 
@@ -103,6 +105,7 @@ describe('the next action in an authorized payroll detail', () => {
     const remedy = await screen.findByRole('link', { name: '勤務規則を確認' });
     expect(href(remedy).searchParams.get('ruleDate')).toBe('2026-12-13');
     expect(href(remedy).searchParams.get('settingsPane')).toBe('rules');
+    expect(href(remedy).searchParams.get('staff')).toBe(staffId);
     expect(payrollLocation(href(remedy).searchParams)).toEqual(scope);
     expect(contained(remedy)).toBe(true);
     expect(screen.getByRole('link', { name: '勤怠・締めを確認' }).classList.contains('MuiButton-text')).toBe(true);
@@ -165,12 +168,29 @@ describe('the next action in an authorized payroll detail', () => {
     renderTarget({ ...base, state: 'finalized', history, canPublish: true }, listed);
     const publish = await screen.findByRole('button', { name: '本人に公開' });
     const csv = screen.getByRole('button', { name: '確定CSVを取得' });
-    expect(contained(publish)).toBe(true);
+    expect(contained(publish)).toBe(false);
     expect(contained(csv)).toBe(false);
     expect(publish.compareDocumentPosition(csv) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const historyToggle = screen.getByText('確定・公開・発行履歴（1版）');
+    expect(historyToggle.closest('details')?.open).toBe(false);
+    fireEvent.click(historyToggle);
+    expect(historyToggle.closest('details')?.open).toBe(true);
     expect(within(screen.getByTestId('salary-version-1')).getByText(/非公開/)).toBeTruthy();
     expect(screen.getByText('第1版の内訳').closest('details')?.open).toBe(false);
     expect(screen.queryByRole('button', { name: '給与を確定' })).toBeNull();
+  });
+
+  it('does not turn optional recipient setup into a mandatory payroll task', async () => {
+    const history = [{ id: statementId, recordId, revision: 1, at: '2027-01-17T00:00:00Z',
+      publishedAt: null, issueId: null, issuedAt: null, detail, difference: null }];
+    renderTarget({ ...base, state: 'finalized', history, canPublish: false }, {
+      ...row, state: 'finalized', statementId, revision: 1, confirmed: detail.gross,
+    });
+    const action = await screen.findByRole('link', { name: '職員の所属・在籍を確認' });
+    expect(contained(action)).toBe(false);
+    expect(screen.getByText('確定・非公開')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '確定CSVを取得' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /給与を確定|本人に公開/ })).toBeNull();
   });
 
   it('does not expose a management remedy or query originals to someone with payroll read-only access', async () => {
@@ -181,6 +201,79 @@ describe('the next action in an authorized payroll detail', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: /原本|給与を確定|本人に公開|CSV/ })).toBeNull();
     expect(mock.work).not.toHaveBeenCalled();
+  });
+
+  it('preserves the viewer’s authorized amount, breakdown and old revision without management actions', async () => {
+    mock.role = 'member';
+    const history = [{ id: statementId, recordId, revision: 1, at: '2027-01-17T00:00:00Z',
+      publishedAt: null, issueId: recordId, issuedAt: '2027-01-17T00:00:00Z', detail, difference: null }];
+    renderTarget({ ...base, history, detail: { ...detail, gross: 0, worked: 0,
+      lines: [{ ...detail.lines[0], quantity: 0, units: '0' }] }, canManage: false, canOpenWork: false },
+      { ...row, statementId, revision: 1, calculated: 0, canManage: false, canOpenWork: false });
+    await screen.findByRole('heading', { name: '控除前の総支給額　0円' });
+    expect(screen.getByText(/前回確定額 2,400円.*訂正候補との差額 -2,400円/)).toBeTruthy();
+    expect(screen.getByText(/基本給\s+0円/)).toBeTruthy();
+    fireEvent.click(screen.getByText('確定・公開・発行履歴（1版）'));
+    fireEvent.click(screen.getByText('第1版の内訳'));
+    expect(within(screen.getByTestId('salary-version-1')).getByText(/基本給\s+2,400円/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /計算結果を確認|給与を確定|本人に公開|CSV|原本/ })).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(mock.work).not.toHaveBeenCalled();
+  });
+
+  it('keeps the exact summary and the next operation accessible with a long breakdown', async () => {
+    const lines = Array.from({ length: 9 }, (_, index) => ({
+      kind: 'base-pay' as const, label: '基本給' + (index + 1), day: null, supplied: false,
+      unit: 'fixed' as const, rate: '100', quantity: 1, units: String(BigInt(100) * yenScale),
+    }));
+    renderTarget({ ...base, detail: { ...detail, gross: 900, lines } }, { ...row, calculated: 900 });
+    const amount = await screen.findByRole('heading', { name: '控除前の総支給額　900円' });
+    const group = screen.getByText('詳細内訳（9項目）');
+    expect(group.closest('details')?.open).toBe(false);
+    expect(screen.getByText('基本給')).toBeTruthy();
+    expect(screen.getAllByText('900円')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: '計算結果を確認' }).compareDocumentPosition(amount)
+      & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    fireEvent.click(group);
+    expect(group.closest('details')?.open).toBe(true);
+    expect(screen.getByText(/基本給9\s+100円/)).toBeTruthy();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes an amount that is not calculated from a calculated zero', async () => {
+    renderTarget({ ...base, state: 'held', reason: 'unsealed', detail: null });
+    await screen.findByRole('heading', { name: '控除前の総支給額　未計算' });
+    expect(screen.queryByRole('heading', { name: '控除前の総支給額　0円' })).toBeNull();
+  });
+
+  it('confirms the exact target and period before finalizing, and does not write on cancellation', async () => {
+    mock.confirm.mockResolvedValue(false);
+    renderTarget({ ...base, state: 'reviewed' });
+    const finalize = await screen.findByRole('button', { name: '給与を確定' });
+    fireEvent.click(finalize);
+    await waitFor(() => expect(mock.confirm).toHaveBeenCalledOnce());
+    expect(mock.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '給与を確定しますか', confirmText: '確定する' }));
+    expect(mock.apply).not.toHaveBeenCalled();
+    expect(mock.target).toHaveBeenCalledTimes(1);
+    mock.confirm.mockResolvedValue(true);
+    mock.apply.mockResolvedValue(ok({ status: 'recorded', id: recordId }));
+    fireEvent.click(finalize);
+    await waitFor(() => expect(mock.apply).toHaveBeenCalledExactlyOnceWith('fixture-office', {
+      ...period, stage: 'finalize', pin, statementId: null, request: expect.any(String),
+    }));
+  });
+
+  it('does not adopt an old calculation when the amount or pin changes during confirmation', async () => {
+    let accept!: (value: boolean) => void;
+    mock.confirm.mockReturnValueOnce(new Promise<boolean>(done => { accept = done; }));
+    renderTarget({ ...base, state: 'reviewed' });
+    fireEvent.click(await screen.findByRole('button', { name: '給与を確定' }));
+    mock.target.mockResolvedValue(ok({ ...base, state: 'candidate', pin: 'b'.repeat(64), detail: { ...detail, gross: 2700 } }));
+    fireEvent.focus(window);
+    await screen.findByRole('heading', { name: '控除前の総支給額　2,700円' });
+    await act(async () => accept(true));
+    expect(mock.apply).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '計算結果を確認' })).toBeTruthy();
   });
 
   it('never guesses a resolution for an unknown reason', async () => {
