@@ -2900,6 +2900,15 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      append_client_form_candidate_authorized: {
+        Args: {
+          p_append: Json
+          p_client: string
+          p_expected: Json
+          p_org: string
+        }
+        Returns: Json
+      }
       apply_payroll_operation: {
         Args: {
           p_contract: string
@@ -3574,7 +3583,15 @@ export type Database = {
       }
       mcp_access_token_hook: { Args: { event: Json }; Returns: Json }
       mcp_admin_payroll_status_choice: {
-        Args: { p_choice: string; p_contract: string; p_end: string; p_org: string; p_session: string; p_staff: string; p_start: string }
+        Args: {
+          p_choice: string
+          p_contract: string
+          p_end: string
+          p_org: string
+          p_session: string
+          p_staff: string
+          p_start: string
+        }
         Returns: Json
       }
       mcp_personal_overview_choices: {
@@ -4067,7 +4084,13 @@ export type Database = {
         Returns: Json
       }
       read_mcp_admin_attendance: {
-        Args: { p_end: string; p_org: string; p_section: string; p_staff: string; p_start: string }
+        Args: {
+          p_end: string
+          p_org: string
+          p_section: string
+          p_staff: string
+          p_start: string
+        }
         Returns: Json
       }
       read_mcp_attendance_review: {
@@ -4083,6 +4106,16 @@ export type Database = {
           p_end: string
           p_org: string
           p_section: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      read_mcp_payroll_target_status: {
+        Args: {
+          p_contract: string
+          p_end: string
+          p_org: string
+          p_staff: string
           p_start: string
         }
         Returns: Json
@@ -4552,10 +4585,6 @@ export type Database = {
           id: string
           organization_id: string
         }[]
-      }
-      append_client_form_candidate_authorized: {
-        Args: { p_org: string; p_client: string; p_expected: Json; p_append: Json }
-        Returns: Json
       }
       upsert_client_form_authorized: {
         Args: { p_client_id: string; p_organization_id: string; p_schema: Json }

@@ -25,6 +25,15 @@ import { observeMcpTool } from '../_shared/mcp-observability.ts';
 import { normalImportRecordUrl, importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
   parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
 
+import { clientAssignmentReviewInput, reviewClientAssignments } from '../_shared/mcp-master-settings-review.ts';
+import { businessAlertReviewInput, reviewBusinessAlertPreference } from '../_shared/mcp-business-alert-review.ts';
+import { policyReviewSelector, reviewSuppliedPolicy } from '../_shared/mcp-policy-review.ts';
+import { shiftAppResourceUri, shiftAppHtml } from '../_shared/mcp-shift-app.ts';
+import { shiftPatternDraftInput, planShiftPatternDrafts } from '../_shared/mcp-shift-pattern-tools.ts';
+import { formDocumentCandidateInput, prepareFormDocumentTool } from '../_shared/mcp-form-document-tool.ts';
+import { adminAttendanceSelector, readAdminAttendance } from '../_shared/mcp-admin-attendance.ts';
+import { payrollTargetStatusSelector, readPayrollTargetStatus } from '../_shared/mcp-payroll-target-status.ts';
+
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
 const shortText = z.string().max(255);
@@ -191,6 +200,75 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         instructions: '公開手順・設定先は search_manual で検索できます。個人名や記録内容を検索語に含めず、現在値・利用可否は既存の許可済み照会で確認してください。事業所は list_workspaces で本人に所属するものから選び、必要に応じて get_workspace_capabilities で確認済み範囲と正規案内を確認してください。機能の利用可否や外部AI提供条件を推測しないでください。Web案内ではMCPで選択した事業所へ切り替えてから確認してください。候補・変更案と正式処理は別です。確認URLが返された場合はCareRecordで本人が確認し、結果照会で完了を確認してください。勤怠の許可済み資料は get_attendance_review の指定用途・資料のみ確認できます。添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
       },
     );
+
+    const shiftMime = 'text/html;profile=mcp-app';
+    const shiftMeta = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
+    server.registerResource('shift-v1', shiftAppResourceUri, { title: 'シフトと候補の確認', mimeType: shiftMime, _meta: shiftMeta }, () => ({
+      contents: [{ uri: shiftAppResourceUri, mimeType: shiftMime, text: shiftAppHtml(appOrigin), _meta: shiftMeta }],
+    }));
+    server.registerTool('prepare_client_assignments', {
+      title: '担当・通常交通費の差分候補',
+      description: '利用者が明示した担当一覧と希望変更を比較する保存しない候補です。現在の全担当・在籍・権限は取得しません。正規Webで確認して保存します。',
+      inputSchema: clientAssignmentReviewInput,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('prepare_client_assignments', async () => {
+      await requireImportWorkspace(args.organization_id, () => supabase.rpc('list_mcp_workspaces'));
+      const output = reviewClientAssignments(args, appOrigin ?? null);
+      return { structuredContent: output, content: [{ type:'text', text: JSON.stringify(output) }] };
+    }));
+    server.registerTool('prepare_business_alert_preferences', {
+      title: '本人の業務通知設定の変更候補',
+      description: '本人の現在の業務通知設定と希望設定を比較します。保存・自動配信・配信確認は行いません。変更は正規Webで本人が確認します。',
+      inputSchema: businessAlertReviewInput,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('prepare_business_alert_preferences', async () => {
+      const output = await reviewBusinessAlertPreference(args, appOrigin ?? null, id => supabase.rpc('get_mcp_business_alert_status',{p_organization_id:id}));
+      return { structuredContent: output, content: [{ type:'text', text: JSON.stringify(output) }] };
+    }));
+    server.registerTool('review_supplied_policy', {
+      title: '提示された勤務・給与規程の差分を確認',
+      description: '明示された設定スナップショットと規程候補のみを比較します。現行設定・権限・法的妥当性・給与試算は確認せず、保存もしません。',
+      inputSchema: policyReviewSelector,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('review_supplied_policy', async () => {
+      const output = reviewSuppliedPolicy(args, appOrigin);
+      return { structuredContent: output, content: [{ type:'text', text: JSON.stringify(output) }] };
+    }));
+    server.registerTool('draft_shift_patterns', {
+      title: '確認済み勤務表から週次ひな形候補を作る',
+      description: '本人が提供・確認した対象月の構造化行のみを扱い、未解決行はschedule:nullとします。規則・例外を候補化しますが保存しません。正規Webのひな形フォームで候補を確認して保存・展開します。',
+      inputSchema: shiftPatternDraftInput,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('draft_shift_patterns', async () => {
+      const {data,error} = await supabase.rpc('check_mcp_shift_read',{p_organization_id:args.organization_id});
+      if(error||data!==true)throw new Error(connectionError);
+      const output=planShiftPatternDrafts(args,appOrigin);
+      return { structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}] };
+    }));
+    server.registerTool('prepare_form_document_candidate', {
+      title:'帳票からの設問候補を整理',
+      description:'資料から抽出した設問定義・固定項目・表現不能項目と根拠箇所を整理します。実記録の本文は含めません。保存は行いません。',
+      inputSchema:formDocumentCandidateInput,
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async ({candidate})=>observeMcpTool('prepare_form_document_candidate',async()=>prepareFormDocumentTool(candidate)));
+    server.registerTool('read_admin_attendance', {
+      title:'許可された職員の勤務状況・期間締め状態を確認',
+      description:'別途本人が明示許可した接続の事業所責任者のみ、指定された職員と期間の既存勤怠投影を取得します。原本本文・給与金額・正式更新は扱いません。',
+      inputSchema:adminAttendanceSelector,
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('read_admin_attendance',async()=>{
+      const output=await readAdminAttendance(args,params=>supabase.rpc('read_mcp_admin_attendance',params),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
+    server.registerTool('read_payroll_target_status', {
+      title:'明示許可された職員・給与期間の処理状態を確認',
+      description:'既存の給与閲覧権限を持つ事業所責任者が対象職員・契約・期間を明示許可した場合のみ、正式給与の状態と不足理由を確認します。給与金額・明細内容・正式更新は扱いません。',
+      inputSchema:payrollTargetStatusSelector,
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('read_payroll_target_status',async()=>{
+      const output=await readPayrollTargetStatus(args,params=>supabase.rpc('read_mcp_payroll_target_status',params),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
 
     server.registerTool('search_manual', {
       title: '操作手順・設定先を探す',
@@ -583,6 +661,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('propose_shift_create', {
+      _meta: {ui: {resourceUri:shiftAppResourceUri}, 'ui/resourceUri':shiftAppResourceUri},
       title: 'シフト作成内容を確認',
       description: '確認済みの利用者・スタッフIDと日時から確認待ちの案を作成します。CareRecord画面で本人が確認するまでシフトは登録されません。',
       inputSchema: z.object({ organization_id: uuid, client_id: uuid, staff_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }) }),
@@ -657,6 +736,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('prepare_shift_cancel', {
+      _meta: {ui: {resourceUri:shiftAppResourceUri}, 'ui/resourceUri':shiftAppResourceUri},
       title: 'シフト取消・論理削除の確認案を作成',
       description: '指定されたシフトの取消または論理削除の案を作ります。本人が CareRecord の画面で内容を確認するまで実行されません。操作は本人に確認し推測しないでください。関連記録は保持されます。',
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid, operation: z.enum(['cancel', 'soft_delete']), reason: z.string().max(500) }),
@@ -691,6 +771,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('prepare_shift_update', {
+      _meta: {ui: {resourceUri:shiftAppResourceUri}, 'ui/resourceUri':shiftAppResourceUri},
       title: 'シフト変更の確認案を作成',
       description: '変更後の全サービス区間と担当者を指定し、本人が CareRecord 画面で確認する案を作成します。区間を省略すると保持されません。確認までシフトは変更されません。',
       inputSchema: z.object({ organization_id: uuid, shift_id: uuid,
@@ -706,6 +787,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('prepare_shift_updates_batch', {
+      _meta: {ui: {resourceUri:shiftAppResourceUri}, 'ui/resourceUri':shiftAppResourceUri},
       title: '複数シフトの変更案をまとめて確認',
       description: '確認済みの変更後区間を最大10件まとめて案にします。各案の空き・競合を事前に確認してください。CareRecord の画面で本人が選んだ案だけ確定し、確定時にも競合を再確認します。',
       inputSchema: z.object({ organization_id: uuid, items: z.array(z.strictObject({ shift_id: uuid,
@@ -775,6 +857,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('list_shifts', {
+      _meta: {ui: {resourceUri:shiftAppResourceUri}, 'ui/resourceUri':shiftAppResourceUri},
       title: 'シフトを検索',
       description: '事業所のシフトをJSTの期間で検索します。氏名ではなく確認済みのIDで絞り込んでください。DBが正本であり、Google同期状況は別です。',
       inputSchema: z.object({
