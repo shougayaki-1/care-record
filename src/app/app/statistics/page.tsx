@@ -255,7 +255,9 @@ export default function StatisticsPage() {
         const range = monthRange(selectedMonth);
         const params = new URLSearchParams({ ...range, workMode: 'actuals' });
         if (row) {
-            if (!showStaffIdentityPreview || row.staffIdentity !== 'resolved' || !row.staffKey?.startsWith('staff:')) return null;
+            // An any-subject grant opens the scoped monthly list, not every
+            // individual staff member visible in the separate statistics role.
+            if (!attendanceMenu.allStaffAttendance || !showStaffIdentityPreview || row.staffIdentity !== 'resolved' || !row.staffKey?.startsWith('staff:')) return null;
             const staff = row.staffKey.slice('staff:'.length);
             params.set('staff', staff);
             const href = listLocation(destinations.work, params);

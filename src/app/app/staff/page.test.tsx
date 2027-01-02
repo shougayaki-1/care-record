@@ -389,6 +389,60 @@ it('opens only the requested related work and returns to the same staff, month, 
 });
 
 
+it.each([true, false])('waits for current staff grants before restoring related link focus (authorized=%s)', async allowed => {
+  const person = { ...unlinked, id: '80000000-0000-4000-8000-000000000001' };
+  state.read.mockImplementation((table: string) => Promise.resolve({ data: table === 'staffs' ? [person] : [], error: null }));
+  state.readAccess.mockResolvedValueOnce({ ok: true, data: { attendance: true } });
+  let finishReturn!: (value: unknown) => void;
+  state.readAccess.mockImplementationOnce(() => new Promise(resolve => { finishReturn = resolve; }));
+  window.history.replaceState(null, '', '/app/staff');
+  const mounted = render(view());
+  fireEvent.click(await screen.findByRole('button', { name: '甲の職員詳細' }));
+  const original = await screen.findByRole('link', { name: '勤務実績を確認' });
+  const destination = new URL(original.getAttribute('href')!, location.origin);
+  fireEvent.click(original);
+  mounted.unmount();
+  window.history.replaceState(null, '', staffReturnHref(destination.searchParams, person.id)!);
+  render(view());
+  const heading = await screen.findByRole('heading', { name: '甲' });
+  expect(document.activeElement).toBe(heading);
+  expect(screen.queryByRole('link', { name: '勤務実績を確認' })).toBeNull();
+  await waitFor(() => expect(state.readAccess).toHaveBeenCalledTimes(2));
+  await act(async () => finishReturn({ ok: true, data: { attendance: allowed } }));
+  if (allowed) expect(document.activeElement).toBe(await screen.findByRole('link', { name: '勤務実績を確認' }));
+  else {
+    expect(screen.queryByRole('link', { name: '勤務実績を確認' })).toBeNull();
+    expect(document.activeElement).toBe(heading);
+  }
+});
+
+it('separates mobile list scroll before selection from detail and inner-list scroll when returning and closing', async () => {
+  state.owner = true;
+  state.mobile = true;
+  const person = { ...unlinked, id: '80000000-0000-4000-8000-000000000001' };
+  state.read.mockImplementation((table: string) => Promise.resolve({ data: table === 'staffs' ? [person] : [], error: null }));
+  window.history.replaceState(null, '', '/app/staff');
+  const mounted = render(view());
+  const row = await screen.findByRole('button', { name: '甲の職員詳細' });
+  row.closest<HTMLElement>('[data-directory-scroll]')!.scrollTop = 240;
+  fireEvent.click(row);
+  const original = screen.getByRole('link', { name: '勤務実績を確認' });
+  const detailPage = original.closest<HTMLElement>('[data-directory-scroll]')!;
+  detailPage.scrollTop = 82;
+  detailPage.querySelector<HTMLElement>('[data-person-list]')!.scrollTop = 0;
+  const destination = new URL(original.getAttribute('href')!, location.origin);
+  fireEvent.click(original);
+  mounted.unmount();
+  window.history.replaceState(null, '', staffReturnHref(destination.searchParams, person.id)!);
+  render(view());
+  const returned = await screen.findByRole('link', { name: '勤務実績を確認' });
+  expect(returned.closest<HTMLElement>('[data-directory-scroll]')!.scrollTop).toBe(82);
+  fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
+  const restored = screen.getByRole('button', { name: '甲の職員詳細' });
+  expect(restored.closest<HTMLElement>('[data-directory-scroll]')!.scrollTop).toBe(240);
+  expect(document.activeElement).toBe(restored);
+});
+
 it('does not carry directory filters to another workspace or select a missing staff on return', async () => {
   state.owner = true;
   const person = { ...unlinked, id: '80000000-0000-4000-8000-000000000001' };

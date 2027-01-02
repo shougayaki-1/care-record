@@ -45,17 +45,19 @@ export function useDirectorySelection(view: View) {
 
 const sideBySide = '@container people (min-width: 46rem)';
 
-export type DirectoryReturnPosition = { staffId: string; returnFocus: string; pageScroll: number; listScroll: number };
+export type DirectoryReturnPosition = { staffId: string; returnFocus: string; pageScroll: number; listScroll: number; selectionPageScroll: number };
 
-export function PeopleDirectory({ list, selected, title, onClose, children, compactList, returnPosition }: {
+export function PeopleDirectory({ list, selected, title, onClose, children, compactList, returnPosition, returnFocusReady = true, onSelectionPageScroll }: {
   list: ReactNode; selected: string; title: string; onClose: () => void; children: ReactNode;
   compactList?: boolean; returnPosition?: DirectoryReturnPosition;
+  returnFocusReady?: boolean; onSelectionPageScroll?: (offset: number) => void;
 }) {
   const previous = useRef('');
   const scrollTop = useRef<number | null>(null);
   const directory = useRef<HTMLDivElement>(null);
   const detail = useRef<HTMLHeadingElement>(null);
   const returned = useRef(false);
+  const pendingFocus = useRef<DirectoryReturnPosition | null>(null);
   useEffect(() => {
     const page = directory.current?.closest<HTMLElement>('[data-directory-scroll]');
     if (selected) {
@@ -64,11 +66,11 @@ export function PeopleDirectory({ list, selected, title, onClose, children, comp
         returned.current = true;
         if (directory.current) directory.current.scrollTop = position.listScroll;
         if (page) page.scrollTop = position.pageScroll;
-        scrollTop.current = position.listScroll;
-        const target = Array.from(page?.querySelectorAll<HTMLElement>('[data-staff-related]') ?? [])
-          .find(row => row.dataset.staffRelated === position.returnFocus);
-        (target ?? detail.current)?.focus({ preventScroll: true });
+        scrollTop.current = position.selectionPageScroll;
+        pendingFocus.current = position;
+        detail.current?.focus({ preventScroll: true });
       } else {
+        pendingFocus.current = null;
         if (page) page.scrollTop = 0;
         detail.current?.focus({ preventScroll: true });
       }
@@ -76,7 +78,8 @@ export function PeopleDirectory({ list, selected, title, onClose, children, comp
       const rows = directory.current?.querySelectorAll<HTMLButtonElement>('[data-person-row]');
       const target = Array.from(rows ?? []).find(row => row.dataset.personRow === previous.current);
       if (page && scrollTop.current !== null) page.scrollTop = scrollTop.current;
-      (target ?? directory.current)?.focus();
+      (target ?? directory.current)?.focus({ preventScroll: scrollTop.current !== null });
+      pendingFocus.current = null;
       scrollTop.current = null;
     } else if (returnPosition && !returned.current) {
       // The intended person is no longer in the authorized roster.
@@ -86,6 +89,18 @@ export function PeopleDirectory({ list, selected, title, onClose, children, comp
     }
     previous.current = selected;
   }, [selected, returnPosition]);
+  useEffect(() => {
+    const position = pendingFocus.current;
+    if (!position || position.staffId !== selected || !returnFocusReady) return;
+    pendingFocus.current = null;
+    // Permission-dependent links may not exist until the current target grant resolves.
+    // Do not steal focus from a user who already moved elsewhere while waiting.
+    if (document.activeElement !== detail.current && document.activeElement !== document.body) return;
+    const page = directory.current?.closest<HTMLElement>('[data-directory-scroll]');
+    const target = Array.from(page?.querySelectorAll<HTMLElement>('[data-staff-related]') ?? [])
+      .find(row => row.dataset.staffRelated === position.returnFocus);
+    (target ?? detail.current)?.focus({ preventScroll: true });
+  }, [selected, returnFocusReady]);
 
   return <Box sx={{ container: 'people / inline-size', minWidth: 0 }}>
     <Box sx={{
@@ -95,6 +110,7 @@ export function PeopleDirectory({ list, selected, title, onClose, children, comp
       <Box ref={directory} data-person-list tabIndex={-1} onClickCapture={event => {
         if (!selected && (event.target as Element).closest('[data-person-row]')) {
           scrollTop.current = event.currentTarget.closest('[data-directory-scroll]')?.scrollTop ?? 0;
+          onSelectionPageScroll?.(scrollTop.current);
         }
       }} sx={{
         display: selected ? 'none' : 'block', minWidth: 0, maxWidth: compactList && !selected ? '64rem' : undefined,

@@ -9,6 +9,8 @@ import { useContext, useLayoutEffect } from 'react';
 import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
+import { useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
+import { destinations } from '@/features/attendance/navigation';
 
 const state = vi.hoisted(() => ({
   pathname: '/app',
@@ -687,6 +689,39 @@ describe('workspace drawer navigation', () => {
     state.pathname = '/app/clients';
     view.rerender(application());
     expect(state.access).toHaveBeenCalledExactlyOnceWith('org-fixture');
+  });
+
+  it.each([
+    ['/app/statistics', true, true, true],
+    ['/app/statistics', true, false, true],
+    ['/app/statistics', false, false, true],
+    ['/app/reports', true, true, false],
+  ])('checks the necessary direct mobile permission scope for %s, allowed=%s, all=%s', async (pathname, allowed, allStaff, shouldRead) => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
+    }));
+    try {
+      state.pathname = pathname;
+      state.access.mockResolvedValue({ ok: true, data: { attendance: allStaff, any_attendance: allowed && !allStaff } });
+      // This is the same menu permission context consumed by StatisticsPage.
+      function Probe() {
+        const menu = useAttendanceMenu();
+        return <span>{!menu ? '未確認' : menu.paths.has(destinations.work)
+          ? (menu.allStaffAttendance ? '全体の勤務導線' : '限定された勤務導線') : '勤務導線なし'}</span>;
+      }
+      render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><Probe /></AppLayout></ThemeProvider>);
+      await screen.findByRole('button', { name: '通知（未読2件）' });
+      expect(screen.queryByRole('navigation', { name: '業務メニュー' })).toBeNull();
+      if (shouldRead) {
+        await screen.findByText(allowed ? (allStaff ? '全体の勤務導線' : '限定された勤務導線') : '勤務導線なし');
+        expect(state.access).toHaveBeenCalledExactlyOnceWith('org-fixture');
+      } else {
+        expect(screen.getByText('未確認')).toBeTruthy();
+        expect(state.access).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('mounts one mobile drawer and operates its report group from the keyboard', async () => {

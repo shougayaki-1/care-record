@@ -70,6 +70,7 @@ function Roster({ currentOrg, scope }: { currentOrg: Workspace; scope: string })
     && params?.get('month') === pendingStaffReturn.month && params?.get('pane') === 'basic'
     && !pendingStaffReturn.session.aborted && pendingStaffReturn.expires > Date.now() ? pendingStaffReturn : undefined);
   useEffect(() => { pendingStaffReturn = undefined; }, []);
+  const selectionPageScroll = useRef(returned?.selectionPageScroll ?? 0);
   const [linkAccount] = useState(() => params?.get('link'));
   const [search, setSearch] = useState(returned?.search ?? '');
   const [createdStaff, setCreatedStaff] = useState<string | null>(null);
@@ -309,6 +310,7 @@ function Roster({ currentOrg, scope }: { currentOrg: Workspace; scope: string })
     if (!person) return;
     const page = event.currentTarget.closest<HTMLElement>('[data-directory-scroll]');
     pendingStaffReturn = { scope, staffId: person.id, month, search, showArchived, returnFocus: kind,
+      selectionPageScroll: selectionPageScroll.current,
       pageScroll: page?.scrollTop ?? 0, listScroll: page?.querySelector<HTMLElement>('[data-person-list]')?.scrollTop ?? 0,
       session: captureWorkspaceSession(), expires: Date.now() + 30 * 60_000 };
     event.preventDefault();
@@ -384,7 +386,9 @@ function Roster({ currentOrg, scope }: { currentOrg: Workspace; scope: string })
               {bindable ? distinctLabel(bindable, accountList) + 'と紐付ける職員を選んでください。' : '未連携のアカウントを確認できません。'}
             </Alert>}
             {selected && !person && <Alert severity="warning">指定した職員を確認できません。名簿から選び直してください。</Alert>}
-            <PeopleDirectory list={list} selected={person?.id ?? ''} title={label} compactList returnPosition={returned} onClose={() => {
+            <PeopleDirectory list={list} selected={person?.id ?? ''} title={label} compactList returnPosition={returned}
+              returnFocusReady={currentOrg.role === 'owner' || targetedAccess !== null || access.error != null}
+              onSelectionPageScroll={offset => { selectionPageScroll.current = offset; }} onClose={() => {
               setCreatedStaff(null);
               select('');
             }}>

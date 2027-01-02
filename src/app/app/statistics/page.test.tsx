@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
     getStatisticsData: vi.fn<typeof getStatisticsData>(),
     org: 'org-a', holdDeferred: false,
     lastDeferred: undefined as unknown,
-    attendance: false,
+    attendance: false, allStaffAttendance: false,
 }));
 
 const aggregateCalls = vi.hoisted(() => vi.fn());
@@ -27,7 +27,7 @@ vi.mock('@/context/WorkspaceContext', () => ({
     useWorkspace: () => ({ currentOrg: { id: mocks.org }, loading: false }),
 }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => ({ paths: new Set(mocks.attendance ? ['/app/attendance-v2/work'] : []) }) }));
+vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => ({ paths: new Set(mocks.attendance ? ['/app/attendance-v2/work'] : []), allStaffAttendance: mocks.allStaffAttendance }) }));
 vi.mock('@/app/actions/statistics', () => ({ getStatisticsData: mocks.getStatisticsData }));
 vi.mock('react', async importOriginal => {
     const react = await importOriginal<typeof import('react')>();
@@ -104,7 +104,7 @@ function clickExport() {
     }
 }
 beforeEach(() => {
-    mocks.org = 'org-a'; mocks.attendance = false; files = [];
+    mocks.org = 'org-a'; mocks.attendance = false; mocks.allStaffAttendance = false; files = [];
     mocks.holdDeferred = false;
     mocks.lastDeferred = undefined;
     mocks.getStatisticsData.mockReset();
@@ -389,6 +389,7 @@ describe('statistics CSV UI snapshot', () => {
         ];
         mocks.getStatisticsData.mockResolvedValue(reply);
         mocks.attendance = true;
+        mocks.allStaffAttendance = true;
         const rendered = render(<StatisticsPage />);
         const monthly = await screen.findByRole('link', { name: '対象月の正式な勤務実績を確認' });
         const params = (link: HTMLElement) => Object.fromEntries(new URL(link.getAttribute('href')!, window.location.origin).searchParams);
@@ -404,6 +405,15 @@ describe('statistics CSV UI snapshot', () => {
         fireEvent.click(screen.getByRole('button', { name: '予実詳細を閉じる：同名（同名 1）' }));
         fireEvent.click(screen.getByRole('button', { name: '予実詳細を開く：同名（同名 2）' }));
         expect(params(await screen.findByRole('link', { name: 'この職員の正式な勤務実績を確認' }))).toMatchObject({ staff: sameNameId });
+
+        // A delegated subset may open the same monthly work list, but the
+        // unspecific menu permission must not advertise this individual's work.
+        mocks.allStaffAttendance = false;
+        rendered.rerender(<StatisticsPage />);
+        expect(params(screen.getByRole('link', { name: '対象月の正式な勤務実績を確認' }))).toEqual({
+            start: '2026-12-01', end: '2027-01-01', workMode: 'actuals',
+        });
+        expect(screen.queryByRole('link', { name: 'この職員の正式な勤務実績を確認' })).toBeNull();
 
         mocks.attendance = false;
         rendered.rerender(<StatisticsPage />);
