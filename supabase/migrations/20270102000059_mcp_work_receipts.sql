@@ -11,13 +11,13 @@ declare actor_staff uuid; event_row private.attendance_work_events; current_even
 begin
  if p_org is null or p_staff is null or p_request is null or p_scope is null or p_scope not in ('own','admin')
    or p_operation is null or p_operation not in ('event','internal','internal_create','close')
-   or case p_operation
+   or (case p_operation
     when 'event' then p_day is null or not isfinite(p_day) or num_nonnulls(p_record,p_start,p_end)<>0
     when 'internal' then p_record is null or num_nonnulls(p_day,p_start,p_end)<>0
     when 'internal_create' then num_nonnulls(p_day,p_record,p_start,p_end)<>0
     when 'close' then p_scope<>'admin' or num_nonnulls(p_day,p_record)<>0
       or not coalesce(isfinite(p_start) and isfinite(p_end) and p_end-p_start between 1 and 62,false)
-    else true end
+    else true end)
  then raise invalid_parameter_value;end if;
  if p_scope='own' then
    actor_staff:=private.mcp_personal_staff(p_org);
