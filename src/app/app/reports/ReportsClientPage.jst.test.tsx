@@ -146,12 +146,23 @@ describe('provided-record list date labels in JST', () => {
 
   it('requires a new target rather than enabling a broader export if the restored client is unavailable',async()=>{
     mocks.params=new URLSearchParams('view=export&exportScope=restored&clientId=00000000-0000-4000-8000-000000000001&shiftId=00000000-0000-4000-8000-000000000002');
-    render(<ReportsClientPage/>);
+    const view=render(<ReportsClientPage/>);
     const csv=await screen.findByRole<HTMLButtonElement>('button',{name:'CSV'});
     expect(await screen.findByText('指定の利用者を確認できません。出力対象を選び直してください。')).toBeTruthy();
     expect(csv.disabled).toBe(true);
     expect(mocks.loadPage.mock.lastCall?.[0]).toMatchObject({filterClientId:'00000000-0000-4000-8000-000000000001',filterShiftId:'00000000-0000-4000-8000-000000000002'});
     expect(screen.queryByRole('button',{name:'CSV'})?.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'記録一覧へ戻る'}));
+    mocks.params=new URL(mocks.push.mock.lastCall![0],'http://localhost').searchParams;
+    expect(mocks.params.get('exportScope')).toBe('restored');
+    view.rerender(<ReportsClientPage/>);
+    expect(await screen.findByText('指定の利用者を確認できません。出力対象を選び直してください。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'帳票・出力'}));
+    mocks.params=new URL(mocks.push.mock.lastCall![0],'http://localhost').searchParams;
+    expect(mocks.params.get('exportScope')).toBe('restored');
+    view.rerender(<ReportsClientPage/>);
+    expect((await screen.findByRole<HTMLButtonElement>('button',{name:'CSV'})).disabled).toBe(true);
+    expect(mocks.loadPage.mock.lastCall?.[0]).toMatchObject({filterClientId:'00000000-0000-4000-8000-000000000001',filterShiftId:'00000000-0000-4000-8000-000000000002'});
   });
 
   it.each(['list', 'export'] as const)('shows both sides of the JST year boundary in the %s view', async (view) => {

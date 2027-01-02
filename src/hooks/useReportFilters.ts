@@ -45,14 +45,14 @@ function restore(key: string): Preferences | undefined {
 
 function resolveFilters(params: URLSearchParams, saved: Preferences | undefined, isExportView: boolean, clients?: readonly { id: string }[]): Filters | undefined {
   const filters = { ...defaults(isExportView), ...saved };
-  filters.protectedExportScope = isExportView && params.getAll('exportScope').length === 1 && params.get('exportScope') === 'restored';
+  filters.protectedExportScope = params.getAll('exportScope').length === 1 && params.get('exportScope') === 'restored';
   if (params.has('clientId')) filters.filterClientId = params.get('clientId') || 'all';
   // The roster only gates a specifically requested client. Never replace a
   // saved or linked selection with an all-client search while it is unavailable.
   if (filters.filterClientId !== 'all') {
     if (clients === undefined) return;
-    // On an export screen a disappearing target must never widen the output
-    // to every client. Keep it visibly unresolved until the user reselects.
+    // A restored export search must not widen when switching list/output modes
+    // while its client is unavailable. Keep it unresolved until explicitly reselected.
     if (!filters.protectedExportScope && !clients.some((client) => client.id === filters.filterClientId)) filters.filterClientId = 'all';
   }
   if (params.has('recordStatus')) {
@@ -98,7 +98,7 @@ function queryFor(filters: Filters, isExportView: boolean) {
   if (filters.filterShiftId) params.set('shiftId', filters.filterShiftId);
   if (filters.isCurrentMonth) params.set('period', 'current_month');
   if (isExportView) params.set('view', 'export');
-  if (isExportView && filters.protectedExportScope) params.set('exportScope', 'restored');
+  if (filters.protectedExportScope) params.set('exportScope', 'restored');
   return params.toString();
 }
 

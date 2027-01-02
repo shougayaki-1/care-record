@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { AppButton, AppTextField } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { distinctLabel } from '@/features/attendance/settings';
@@ -84,7 +85,7 @@ export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, 
       <Typography variant="body2" role="status">{count || pendingCandidates ? '設定の候補　' + count + '件' : '一致する設定はありません'}</Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
         {results.map(tab => <AppButton key={tab.id} variant="outlined" onClick={() => choose(tab.id)}>{tab.label}</AppButton>)}
-        {specialist.map(item => <AppButton key={item.href} variant="outlined" disabled={navigationDisabled}
+        {specialist.map(item => <AppButton key={item.href} component={Link} variant="outlined" disabled={navigationDisabled}
           href={item.href + (specialistReturn ? (item.href.includes('?') ? '&' : '?') + specialistReturn : '')}>{item.label}</AppButton>)}
         {controls.map(item => <AppButton key={item.id} variant="outlined" onClick={() => choose('ai', item.id)}>
           AIアプリ　{item.label}

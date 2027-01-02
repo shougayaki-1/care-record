@@ -4,6 +4,7 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { GOOGLE_CONNECTION_LABELS, googleConnectionMessage } from '@/utils/googleSync';
 
 import { useEffect, useState, useRef, Suspense } from 'react';
+import Link from 'next/link';
 import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
 import { checkManagementPermission, checkShiftPermission } from '@/utils/permissions';
 import {
@@ -569,7 +570,7 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     return (
         <PageLayout>
             <InnerPageHeader title="事業所設定" titleComponent="h1" actions={canOpenSpecialist &&
-                <AppButton variant="text" href={specialistHref} disabled={returnDisabled}>勤怠・給与設定</AppButton>} />
+                <AppButton component={Link} variant="text" href={specialistHref} disabled={returnDisabled}>勤怠・給与設定</AppButton>} />
             <PageBody maxWidth={false}>
                 <Stack direction="row" useFlexGap gap={1} flexWrap="wrap">
                     {canReturnToExport && (

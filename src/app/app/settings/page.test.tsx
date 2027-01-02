@@ -2,7 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SettingsPage from './page';
-import { rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
+import { completeReportExportSettingsReturn, rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 const state = vi.hoisted(() => ({
@@ -360,4 +362,28 @@ it.each(['malformed', 'duplicate', 'different-actor', 'aborted'] as const)('neve
     fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
     expect(state.router.replace).not.toHaveBeenCalled();
     expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
+});
+
+it.each([
+    ['勤怠・給与設定', '/app/attendance-v2/settings'],
+    ['正式な勤務規則', '/app/attendance-v2/settings/work'],
+] as const)('uses the actual Next Link client transition to %s and keeps the document-local receipt', async (label, path) => {
+    const token = rememberExport();
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=google&from=report-export&exportReturn=' + token);
+    // The actual, unmocked next/link consumes Next's Pages router context
+    // in this DOM runner; the App Router build uses its client Link alias.
+    const push = vi.fn().mockResolvedValue(true);
+    const router = { push, prefetch: vi.fn().mockResolvedValue(undefined),
+        pathname: '/app/settings', asPath: '/app/settings?' + state.params,
+        route: '/app/settings', query: {}, isReady: true } as unknown as NextRouter;
+    await act(async () => { render(<RouterContext.Provider value={router}><SettingsPage /></RouterContext.Provider>); });
+    if (label === '正式な勤務規則') fireEvent.change(screen.getByRole('searchbox'), { target: { value: '法定休日' } });
+    const link = screen.getByRole('link', { name: label });
+    const href = path + '?from=report-export&exportReturn=' + token;
+    expect(link.getAttribute('href')).toBe(href);
+    expect(fireEvent.click(link)).toBe(false); // Native document navigation is prevented.
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(push.mock.calls[0][0]).toBe(href);
+    expect(completeReportExportSettingsReturn({ userId: state.userId, organizationId: 'test-org' }, token)).toContain('shiftId=' + exportShift);
 });

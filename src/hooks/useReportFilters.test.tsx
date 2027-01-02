@@ -288,6 +288,13 @@ describe('saved report filters', () => {
     const restoredQuery=new URL(navigation.replace.mock.lastCall![0],'https://example.test').searchParams;
     expect(restoredQuery.get('exportScope')).toBe('restored');
     expect(localStorage.getItem('care-record-report-filters:v1:user-a:org-a:export')).not.toContain('protectedExportScope');
+    for (const exportView of [false,true]) {
+      act(()=>hook.result.current.switchMode(exportView));
+      navigation.params=new URL(navigation.push.mock.lastCall![0],'https://example.test').searchParams;
+      expect(navigation.params.get('exportScope')).toBe('restored');
+      hook.rerender();
+      expect(hook.result.current).toMatchObject({ready:true,isExportView:exportView,filterClientId:'deleted-client',filterShiftId:'shift-a',protectedExportScope:true});
+    }
     act(()=>hook.result.current.setFilterClientId('all'));
     expect(hook.result.current).toMatchObject({filterClientId:'all',filterShiftId:'shift-a',protectedExportScope:false});
   });

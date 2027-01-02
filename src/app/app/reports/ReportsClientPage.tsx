@@ -499,7 +499,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     verifySelectedReports: verifySelected, getOperationSignal,
   });
   const controlsDisabled = reviewBusy || loading || loadError != null || invalidPage || selectingAll || processing || exporting || transitionRecovery != null;
-  const unavailableExportClient = isExportView && filterClientId !== 'all' && Boolean(clients && !clients.some(client => client.id === filterClientId));
+  const unavailableExportClient = (isExportView || filters.protectedExportScope) && filterClientId !== 'all' && Boolean(clients && !clients.some(client => client.id === filterClientId));
   const exportDisabled = controlsDisabled || total === 0 || unavailableExportClient;
   const filtered = filterClientId !== 'all' || filterStatus !== 'all' || onlyPending || Boolean(startDate || endDate || filterShiftId);
 
