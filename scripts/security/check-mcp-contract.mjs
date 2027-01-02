@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 const stagingEndpoint = 'https://xhvvfovvlqzlkirpjocv.supabase.co/functions/v1/care-record-mcp';
 const maximumResponseBytes = 1_000_000;
-const toolNames = ['check_record_quality', 'find_import_shift_candidates', 'get_attendance_review', 'get_business_alert_status', 'get_master_edit_result', 'get_monthly_statistics', 'get_record', 'get_record_edit_result', 'get_record_edit_template', 'get_record_form', 'get_record_transition_batch_result', 'get_record_transition_result', 'get_shift', 'get_shift_cancel_result', 'get_shift_create_result', 'get_shift_update_result', 'get_shift_update_template', 'get_workspace_capabilities', 'list_approval_queue', 'list_billing_unrecorded_shifts', 'list_records', 'list_shifts', 'list_staff_availability', 'list_workspaces', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_change', 'propose_shift_create', 'review_billing_records', 'search_manual', 'search_people', 'submit_record_candidate', 'submit_record_candidates_batch'];
+const toolNames = ['check_record_quality', 'draft_shift_patterns', 'find_import_shift_candidates', 'get_attendance_review', 'get_business_alert_status', 'get_master_edit_result', 'get_monthly_statistics', 'get_my_dashboard', 'get_payroll_operation_receipt', 'get_record', 'get_record_edit_result', 'get_record_edit_template', 'get_record_form', 'get_record_transition_batch_result', 'get_record_transition_result', 'get_shift', 'get_shift_cancel_result', 'get_shift_create_result', 'get_shift_update_batch_result', 'get_shift_update_result', 'get_shift_update_template', 'get_workspace_capabilities', 'list_approval_queue', 'list_billing_unrecorded_shifts', 'list_records', 'list_shifts', 'list_staff_availability', 'list_workspaces', 'prepare_business_alert_preferences', 'prepare_client_assignments', 'prepare_form_document_candidate', 'prepare_internal_work_prefill', 'prepare_master_edit', 'prepare_payroll_operation', 'prepare_record_edit', 'prepare_record_prefill', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_role_update', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'prepare_work_action_prefill', 'propose_shift_change', 'propose_shift_create', 'propose_shift_create_segments', 'read_admin_attendance', 'read_my_work_overview', 'read_payroll_target_status', 'read_work_receipt', 'review_billing_records', 'review_import_candidates', 'review_supplied_policy', 'search_manual', 'search_people', 'submit_record_candidate', 'submit_record_candidates_batch'];
 
 export class McpContractError extends Error {
   constructor(code) { super(code); this.name = 'McpContractError'; }
@@ -15,9 +15,22 @@ export function validateToolContract(tools) {
     || tools.map(tool => tool?.name).sort().join(',') !== toolNames.join(',')) fail('tools_changed');
   for (const tool of tools) {
     if (tool.inputSchema?.type !== 'object') fail('input_schema_changed');
-    if (tool.annotations?.readOnlyHint !== (!['submit_record_candidate', 'submit_record_candidates_batch', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_create'].includes(tool.name))
+    if (tool.annotations?.readOnlyHint !== (!['submit_record_candidate', 'submit_record_candidates_batch', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_create','propose_shift_create_segments'].includes(tool.name))
       || tool.annotations?.destructiveHint !== false || tool.annotations?.openWorldHint !== false) fail('annotations_changed');
   }
+  const overview = tools.find(tool => tool.name === 'get_my_dashboard');
+  if (overview._meta?.ui?.resourceUri !== 'ui://carerecord/my-overview-v1.html'
+    || overview.inputSchema.additionalProperties !== false
+    || Object.keys(overview.inputSchema.properties ?? {}).sort().join(',') !== 'day,organization_id,own_payroll_resource_id'
+    || overview.inputSchema.required?.join(',') !== 'organization_id'
+    || overview.inputSchema.properties.organization_id?.format !== 'uuid'
+    || overview.inputSchema.properties.day?.format !== 'date'
+    || overview.inputSchema.properties.own_payroll_resource_id?.format !== 'uuid') fail('my_overview_contract_changed');
+  const myRead = tools.find(tool => tool.name === 'read_my_work_overview').inputSchema;
+  if (myRead.additionalProperties !== false || Object.keys(myRead.properties ?? {}).sort().join(',') !== 'end,organization_id,section,start'
+    || [...(myRead.required ?? [])].sort().join(',') !== 'end,organization_id,section,start'
+    || myRead.properties.organization_id?.format !== 'uuid' || myRead.properties.start?.format !== 'date' || myRead.properties.end?.format !== 'date'
+    || [...(myRead.properties.section?.enum ?? [])].sort().join(',') !== 'attendance,records,schedule,statements') fail('my_overview_read_contract_changed');
   const attendance = tools.find(tool => tool.name === 'get_attendance_review').inputSchema;
   const selectors = 'organization_id,purpose,resource_id';
   if (Object.keys(attendance.properties ?? {}).sort().join(',') !== selectors
@@ -41,7 +54,7 @@ export function validateToolContract(tools) {
   const cancel = tools.find(tool => tool.name === 'prepare_shift_cancel').inputSchema;
   const cancelResult = tools.find(tool => tool.name === 'get_shift_cancel_result').inputSchema;
   if (cancel.properties?.shift_id?.format !== 'uuid' || !cancel.required?.includes('shift_id')
-    || cancel.properties?.operation?.enum?.join(',') !== 'cancel,soft_delete' || !cancel.required?.includes('operation')
+    || cancel.properties?.operation?.enum?.join(',') !== 'cancel,soft_delete,restore' || !cancel.required?.includes('operation')
     || cancel.properties?.reason?.type !== 'string' || cancel.properties.reason.maxLength !== 500 || !cancel.required?.includes('reason')
     || cancelResult.properties?.proposal_id?.format !== 'uuid' || !cancelResult.required?.includes('proposal_id')) fail('cancel_input_changed');
   const update = tools.find(tool => tool.name === 'prepare_shift_update').inputSchema;
@@ -97,13 +110,20 @@ export function validateToolContract(tools) {
   const quality = tools.find(tool => tool.name === 'check_record_quality').inputSchema;
   const billing = tools.find(tool => tool.name === 'review_billing_records').inputSchema;
   const unrecorded = tools.find(tool => tool.name === 'list_billing_unrecorded_shifts').inputSchema;
-  const kpi = tools.find(tool => tool.name === 'get_monthly_statistics').inputSchema;
+  const kpiTool = tools.find(tool => tool.name === 'get_monthly_statistics');
+  if (kpiTool._meta?.ui?.resourceUri !== 'ui://carerecord/monthly-statistics-v1.html') fail('statistics_resource_changed');
+  const kpi = kpiTool.inputSchema;
   if (kpi.properties?.month?.type !== 'string' || typeof kpi.properties.month.pattern !== 'string' || !kpi.required?.includes('month')) fail('kpi_month_input_changed');
   for (const key of ['start_date', 'end_date']) {
     if (billing.properties?.[key]?.format !== 'date' || !billing.required?.includes(key)) fail('billing_date_input_changed');
     if (unrecorded.properties?.[key]?.format !== 'date' || !unrecorded.required?.includes(key)) fail('billing_date_input_changed');
   }
   if (quality.properties?.record_id?.format !== 'uuid' || !quality.required?.includes('record_id')) fail('record_input_changed');
+  const reviewImport = tools.find(tool => tool.name === 'review_import_candidates').inputSchema;
+  if (Object.keys(reviewImport.properties ?? {}).sort().join(',') !== 'candidate_id,limit,offset,organization_id'
+    || reviewImport.required?.join(',') !== 'organization_id' || reviewImport.properties?.candidate_id?.format !== 'uuid'
+    || reviewImport.properties?.limit?.minimum !== 1 || reviewImport.properties?.limit?.maximum !== 50
+    || reviewImport.properties?.offset?.minimum !== 0 || reviewImport.properties?.offset?.maximum !== 10000) fail('import_review_input_changed');
   const importBatch = tools.find(tool => tool.name === 'submit_record_candidates_batch').inputSchema;
   const importShifts = tools.find(tool => tool.name === 'find_import_shift_candidates').inputSchema;
   if (importBatch.properties?.items?.type !== 'array' || importBatch.properties.items.minItems !== 1 || importBatch.properties.items.maxItems !== 10
@@ -120,7 +140,7 @@ export function validateToolContract(tools) {
     || [...(capabilities.required ?? [])].sort().join(',') !== 'organization_id,purpose'
     || capabilities.additionalProperties !== false
     || capabilities.properties.organization_id?.format !== 'uuid'
-    || capabilities.properties.purpose?.enum?.join(',') !== 'workspace,record_import,record_review,shifts,attendance,payroll,statistics,business_alerts') fail('capabilities_input_changed');
+    || capabilities.properties.purpose?.enum?.join(',') !== 'workspace,record_import,record_review,shifts,attendance,payroll,statistics,business_alerts,own_work,admin_attendance,payroll_target,attendance_material,client_assignments,account_roles') fail('capabilities_input_changed');
   const workspace = tools.find(tool => tool.name === 'list_workspaces').inputSchema;
   if (Object.keys(workspace.properties ?? {}).length) fail('workspace_inputs_changed');
   const form = tools.find(tool => tool.name === 'get_record_form').inputSchema;

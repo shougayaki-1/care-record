@@ -1,6 +1,7 @@
 // src/utils/templateHelper.ts
 
 import { FormItem } from '@/constants/formTemplates';
+import { formTagKeyMap } from '../../supabase/functions/_shared/form-document-candidate';
 
 // 他の画面ファイル（clients/[id]/page.tsx等）でのインポート互換性を維持するため、
 // 集約先の型定義をここで安全に再エクスポートします。
@@ -11,29 +12,7 @@ export type FormValue = string | number | boolean | string[] | null | undefined;
 /**
  * フォームの設定(Schema)を元に、UUIDと日本語キーの対応マップを生成します
  */
-export const generateKeyMap = (schema: FormItem[]) => {
-    const idToLabelMap: Record<string, string> = {};
-    const labelCount: Record<string, number> = {};
-
-    schema.forEach(item => {
-        // 記号（●、■、▼、《》、【】）を除去する正規表現を適用
-        let cleanLabel = item.label.replace(/[{}[\].●■▼《》【】]/g, '').trim();
-
-        if (!cleanLabel) cleanLabel = "項目";
-
-        // 重複チェック（同じ名前の項目がある場合、_2, _3 を付与）
-        if (labelCount[cleanLabel]) {
-            labelCount[cleanLabel]++;
-            const uniqueLabel = `${cleanLabel}_${labelCount[cleanLabel]}`;
-            idToLabelMap[item.id] = uniqueLabel;
-        } else {
-            labelCount[cleanLabel] = 1;
-            idToLabelMap[item.id] = cleanLabel;
-        }
-    });
-
-    return idToLabelMap;
-};
+export const generateKeyMap = (schema: FormItem[]) => formTagKeyMap(schema);
 
 /**
  * GASに送信するために、スキーマのID部分を日本語キーに置換した新しいスキーマを作成します

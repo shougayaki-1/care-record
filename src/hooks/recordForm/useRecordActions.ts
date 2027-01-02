@@ -27,6 +27,7 @@ type RecordActionsOptions = {
   formVisible: boolean;
   shiftReturnPath?: string;
   onNewDraftSaved?: (reportId: string) => void;
+  onPrefillSavedReceipt?: (receipt:{reportId:string;revisionId:string;version:number;replayed:boolean;status:ReportStatus})=>Promise<void>|undefined;
   reviewClose?: () => void;
   reviewTransitionSuccess?: (reportId: string, action: 'approve' | 'remand') => void;
   currentOrg: Workspace | null;
@@ -63,7 +64,7 @@ function recordOrigin(scope: Parameters<typeof completeReportListReturn>[0], rep
 
 /** Share the existing operation lock across all writes and navigate only after success. */
 export function useRecordActions({
-  recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved, reviewClose, reviewTransitionSuccess,
+  recordScopeKey, autosaveAcknowledged, formVisible, shiftReturnPath, onNewDraftSaved, onPrefillSavedReceipt, reviewClose, reviewTransitionSuccess,
   currentOrg, userId, clientId, shiftId, segmentId, draftKey, selectedSegmentId, shiftSegmentCount,
   form, selectedHelpers, ui, actions, externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
 }: RecordActionsOptions) {
@@ -193,6 +194,11 @@ export function useRecordActions({
       finishAttempt('report');
       if (!isCurrent()) return false;
       const targetReportId = result.reportId;
+      try {
+        const receiptAck=onPrefillSavedReceipt?.({reportId:result.reportId,revisionId:result.revisionId,version:result.version,replayed:result.replayed,status});
+        if(receiptAck)await receiptAck;
+      } catch { /* receipt display failure is not a failed committed save */ }
+      if(!isCurrent())return false;
       contentVersionRef.current = result.version;
       applyForm({ travelExpenses: Object.fromEntries(travelExpenseRows.map((expense) => [expense.staff_id, { method: expense.method, amountYen: expense.amount_yen == null ? '' : String(expense.amount_yen) }])) });
       if (!currentReportId) applyUi({ currentReportId: targetReportId });
@@ -251,7 +257,7 @@ export function useRecordActions({
       router.replace(savedUrl);
     }
     return outcome.ok && outcome.value;
-  }, [shiftReturnPath, onNewDraftSaved, isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
+  }, [shiftReturnPath, onNewDraftSaved, onPrefillSavedReceipt, isSpanningMonth, originalShiftTimes, selectedPart, actualServiceTypeId, actualStaffs, answers, clientId, currentOrg, currentReportId, draftKey, discardCommittedAutosave, endDateTime, hasAiDraftSource, attemptKey, finishAttempt, openCloseDialog, router, run, segmentId, selectedHelpers, selectedSegmentId, serviceTime, applyUi, applyForm, shiftId, shiftSegmentCount, showToast, startDateTime, travelExpenseRows, travelTime, validate, externalPending, contentVersionRef]);
 
   const handleDraftSave = useCallback(() => saveReport('draft', true, { message: '下書きを保存しました' }), [saveReport]);
   // The dialog closes while the submit button is still disabled. Restore it

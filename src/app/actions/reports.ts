@@ -121,6 +121,27 @@ export type ReportAutosaveInput = {
   payload: Record<string, unknown>;
 };
 
+// A pasted ordinary-form candidate carries no permission proof. Recheck the
+// exact Web target and assignment before applying it to the user's form state.
+export async function verifyRecordPrefillTarget(organizationId:string,clientId:string,reportId:string|null,expectedVersion:number,status:string) {
+  return withActionResult('verifyRecordPrefillTarget',async()=>{
+    if(!z.guid().safeParse(organizationId).success||!z.guid().safeParse(clientId).success||(reportId!==null&&!z.guid().safeParse(reportId).success))
+      throw new ExpectedActionError('VALIDATION_ERROR','候補の対象を確認してください');
+    await assertRecordPermission(organizationId,'view',{clientId,reportId});
+    await assertRecordPermission(organizationId,reportId?'edit':'create',{clientId,reportId});
+    if(!Number.isSafeInteger(expectedVersion)||expectedVersion<0||(!reportId&&(expectedVersion!==0||status!=='new'))||
+      (reportId&&!['draft','pending','remanded'].includes(status)))throw new ExpectedActionError('VALIDATION_ERROR','候補の対象と版を確認してください');
+    if(reportId){
+      const session=await createSessionClient();
+      const {data,error}=await session.from('reports').select('id, client_id, current_version, status').eq('id',reportId).eq('client_id',clientId).is('deleted_at',null).maybeSingle();
+      if(error)throw sanitizeDbError(error,'action.reports.prefill-target');
+      if(data?.id!==reportId||data.client_id!==clientId||data.current_version!==expectedVersion||data.status!==status)
+        throw new ExpectedActionError('VERSION_CONFLICT','記録の状態が変わりました。再読込して候補を確認してください。');
+    }
+    return {authorized:true};
+  });
+}
+
 /** Stores private, recoverable form state without changing a submitted report. */
 export async function saveReportAutosave(input: ReportAutosaveInput) {
   return withActionResult('saveReportAutosave', async () => {

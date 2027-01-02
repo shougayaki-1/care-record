@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Box, Typography, Stack, FormControlLabel, RadioGroup, Radio } from '@/components/ui/mui';
+import { Box, Typography, Stack, FormControlLabel, RadioGroup, Radio, Checkbox, Alert } from '@/components/ui/mui';
 import { AppDialog, AppButton } from '@/components/ui';
 import { ShiftCalendarViewer } from '../ShiftCalendarViewer';
 import type { ShiftMonthPreview, ShiftClearMode } from '@/hooks/shifts/useShiftMonthOperations';
@@ -122,13 +122,18 @@ function ShiftMonthPreviewContent({ targetMonth, preview }: { targetMonth: strin
     </Stack>;
 }
 
-export function ShiftMonthPreviewDialog({ open, targetMonth, onClose, onConfirm, previewDetails, mastersReady }: DialogProps & {
-    previewDetails: ShiftMonthPreview | null; mastersReady: boolean;
+export function ShiftMonthPreviewDialog({ open, targetMonth, onClose, onConfirm, previewDetails, mastersReady, reviewDates=[] }: DialogProps & {
+    previewDetails: ShiftMonthPreview | null; mastersReady: boolean; reviewDates?:string[];
 }) {
+    const [reviewed,setReviewed]=useState(false);
     return (
         <AppDialog open={open} onClose={onClose} maxWidth="lg" title={`${targetMonth.slice(0, 4)}年${Number(targetMonth.slice(5))}月 シフト展開の確認`}
             actions={<><AppButton variant="text" intent="secondary" onClick={onClose}>閉じる</AppButton>
-                <AppButton disabled={!mastersReady || !previewDetails} onClick={onConfirm}>確定してカレンダーに展開</AppButton></>}>
+                <AppButton disabled={!mastersReady || !previewDetails || (reviewDates.length>0&&!reviewed)} onClick={onConfirm}>確定してカレンダーに展開</AppButton></>}>
+            {reviewDates.length>0&&<Alert severity="warning" sx={{mb:2}}>
+                例外・未確認日：{reviewDates.join('、')}。既存の月展開では、この日も通常のひな形が対象になる場合があります。この画面で展開後に個別調整してください。調整を行うまでは勤務表の反映完了ではありません。
+                <FormControlLabel control={<Checkbox checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />} label="対象日を確認し、展開結果を個別に調整することを確認しました" />
+            </Alert>}
             {open && previewDetails && <ShiftMonthPreviewContent key={targetMonth} targetMonth={targetMonth} preview={previewDetails} />}
         </AppDialog>
     );

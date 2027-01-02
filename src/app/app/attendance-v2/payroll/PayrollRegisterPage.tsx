@@ -17,7 +17,7 @@ import { Alert, Autocomplete, Box, IconButton, LinearProgress, Stack, Tooltip, T
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { applyPayrollOperation, getPayrollRegister, getPayrollTarget } from '@/app/actions/normalPayroll';
-import { readActionResult } from '@/utils/actionResult';
+import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import {
   contractRange, heldMessage, periodOf, personLabel, resultNotice, rowKey, unknownNotice, validMonth,
@@ -32,7 +32,8 @@ import {
 } from '@/features/attendance/payroll/registerPresentation';
 import type { Adoption, PayrollRegister, Row } from '@/features/attendance/payroll/schema';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
-import { PayrollTarget } from './PayrollTarget';
+import type { PayrollOperationCoordinate } from '@/features/attendance/payroll/mcpContext';
+import { PayrollTarget, PayrollReceiptCoordinate } from './PayrollTarget';
 
 type Choice = { adoption: Adoption; gross: number; revision: Row['revision']; unpinned?: Row };
 
@@ -75,6 +76,29 @@ function Register({ org }: { org: string }) {
   const { month, staff, filter } = scope;
   const statusFilter = scope.status;
   const [finalized, setFinalized] = useState<{ row: string; previous?: string; receipt: string }>();
+  // A document-local receipt is a lookup coordinate, not a successful
+  // operation. Preserve unresolved attempts across list navigation, but
+  // never across a different authenticated workspace/session lifetime.
+  const lifetime = captureWorkspaceSession();
+  const [receiptState, setReceiptState] = useState<{lifetime:AbortSignal; entries:Record<string,PayrollOperationCoordinate>}>(
+    {lifetime,entries:{}});
+  const attempts=receiptState.lifetime===lifetime&&!lifetime.aborted?receiptState.entries:{};
+  useEffect(()=>{
+    const clear=()=>setReceiptState(previous=>previous.lifetime===lifetime?{lifetime,entries:{}}:previous);
+    lifetime.addEventListener('abort',clear,{once:true});
+    return ()=>lifetime.removeEventListener('abort',clear);
+  },[lifetime]);
+  if(receiptState.lifetime!==lifetime)setReceiptState({lifetime,entries:{}});
+  function rememberAttempts(entries:Record<string,PayrollOperationCoordinate>){
+    if(lifetime.aborted)return;
+    setReceiptState(previous=>({lifetime,entries:{...(previous.lifetime===lifetime?previous.entries:{}),...entries}}));
+  }
+  function clearResolvedAttempts(){
+    if(lifetime.aborted)return;
+    setReceiptState(previous=>previous.lifetime!==lifetime?previous:{lifetime,
+      entries:Object.fromEntries(Object.entries(previous.entries).filter(([,value])=>value.unknown))});
+  }
+  const attemptedRow=scope.row?attempts[scope.row]:undefined;
   const listPosition = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const viewFocus = useRef<'overview' | 'list' | null>(null);
@@ -141,7 +165,7 @@ function Register({ org }: { org: string }) {
   }, [listReturn, canFocusMissing]);
   const chosen = visible.filter(row => {
     const choice = selected[rowKey(row)];
-    return query.data?.enabled && choice && matchesChoice(row, choice);
+    return query.data?.enabled && choice && matchesChoice(row, choice) && !attempts[rowKey(row)]?.unknown;
   });
   if (chosen.length !== Object.keys(selected).length) {
     setSelected(Object.fromEntries(chosen.map(row => [rowKey(row), selected[rowKey(row)]])));
@@ -178,6 +202,7 @@ function Register({ org }: { org: string }) {
       page: 0, row: undefined, statement: undefined, day: undefined, ...changes,
     }));
     setFinalized(undefined);
+    clearResolvedAttempts();
     setSelected({});
     setSelectionChanged(false);
     setResults({});
@@ -186,6 +211,7 @@ function Register({ org }: { org: string }) {
   function open(row: Row) {
     if (!active) listPosition.current = body.current?.scrollTop ?? 0;
     setFinalized(undefined);
+    if (scope.row !== rowKey(row)) clearResolvedAttempts();
     window.history.replaceState(null, '', registerHref(rowLocation({ ...scope, page }, row)));
   }
 
@@ -193,6 +219,7 @@ function Register({ org }: { org: string }) {
     const key = current ? scope.row : undefined;
     const origin = document.activeElement;
     setFinalized(undefined);
+    clearResolvedAttempts();
     window.history.replaceState(null, '', registerHref({ ...scope, page, status: statusFilter ?? 'all', row: undefined, statement: undefined, day: undefined }));
     requestAnimationFrame(() => {
       if (!body.current || (document.activeElement !== document.body && document.activeElement !== origin)) return;
@@ -211,7 +238,7 @@ function Register({ org }: { org: string }) {
   async function check(row: Row) {
     const key = rowKey(row);
     const period = periodOf(row);
-    if (locked || !period || !row.canManage || !query.data?.enabled || (!selected[key] && !batchSelectionKind(row))) return;
+    if (locked || attempts[key]?.unknown || !period || !row.canManage || !query.data?.enabled || (!selected[key] && !batchSelectionKind(row))) return;
     setSelectionChanged(false);
     const origin = document.activeElement;
     const checkingPending = batchSelectionKind(row) === 'check';
@@ -275,7 +302,7 @@ function Register({ org }: { org: string }) {
   }
 
   async function batch(stage: 'finalize' | 'release') {
-    const targets = chosen.filter(row => selected[rowKey(row)].adoption.stage === stage);
+    const targets = chosen.filter(row => selected[rowKey(row)].adoption.stage === stage && !attempts[rowKey(row)]?.unknown);
     if (locked || !targets.length) return;
     const lifetime = captureWorkspaceSession();
     const verb = stage === 'finalize' ? '確定' : '本人に公開';
@@ -289,6 +316,7 @@ function Register({ org }: { org: string }) {
       });
       if (!proceed || lifetime.aborted) return;
       const next: Record<string, Notice> = {};
+      const unresolved:Record<string,PayrollOperationCoordinate>={};
       for (const row of targets) {
         if (lifetime.aborted) return;
         if (live.current?.selected !== selected) {
@@ -300,11 +328,18 @@ function Register({ org }: { org: string }) {
         try {
           const outcome = await readActionResult(applyPayrollOperation(org, selected[key].adoption));
           next[key] = resultNotice(outcome, verb + 'しました。');
-        } catch {
-          next[key] = unknownNotice;
+        } catch (error) {
+          if(error instanceof ActionResultError && ['FORBIDDEN','VALIDATION_ERROR','VERSION_CONFLICT'].includes(error.code)){
+            next[key]={severity:'warning',text:error.message};
+          }else{
+            const {staffId,contractId,periodStart,periodEnd,request,stage:operation}=selected[key].adoption;
+            unresolved[key]={staffId,contractId,periodStart,periodEnd,request,operation,unknown:true};
+            next[key]=unknownNotice;
+          }
         }
       }
       if (lifetime.aborted || !Object.keys(next).length) return;
+      if(Object.keys(unresolved).length)rememberAttempts(unresolved);
       setResults(previous => ({ ...previous, ...next }));
       setSelected(previous => {
         const remaining = { ...previous };
@@ -357,7 +392,7 @@ function Register({ org }: { org: string }) {
     const notice = row.canManage && results[key];
     const id = 'payroll-row-' + key;
     const back = payrollReturnQuery(rowLocation({ ...scope, page }, row));
-    const kind = query.data?.enabled ? choice?.adoption.stage ?? batchSelectionKind(row) : null;
+    const kind = query.data?.enabled && !attempts[key]?.unknown ? choice?.adoption.stage ?? batchSelectionKind(row) : null;
     return <Stack spacing={0.5} alignItems="flex-start">
       <Stack direction="row" alignItems="center" gap={0.5} useFlexGap flexWrap="wrap">
         {periodOf(row) ? <AppButton id={id} data-testid="payroll-open-detail" variant="text" disabled={locked} onClick={() => open(row)}
@@ -530,6 +565,14 @@ function Register({ org }: { org: string }) {
           action={<AppButton variant="text" disabled={busy} onClick={close}>解除</AppButton>}>
           選択した契約・期間または確定版が変わりました。対象を選び直してください。
         </Alert>}
+        {!query.loading&&!query.error&&scoped.filter(row=>row.canManage&&rowKey(row)!==(active&&rowKey(active))
+          &&(attempts[rowKey(row)]?.unknown||scope.row===rowKey(row)&&attempts[rowKey(row)])).map(row=>{
+          const key=rowKey(row),value=attempts[key];
+          return <Stack key={key} spacing={0.5}>
+            <Typography variant="body2">{[personLabel(row,rows),contractLabel(row),periodLabel(periodKey(row))].filter(Boolean).join('　')}</Typography>
+            <PayrollReceiptCoordinate org={org} value={value} busy={locked} onResolved={()=>rememberAttempts({[key]:{...value,unknown:false}})}/>
+          </Stack>;
+        })}
         {selectionChanged && <Alert severity="warning" onClose={() => setSelectionChanged(false)}>
           現在の給与情報と照合できない選択があります。対象と金額を確認し、必要な給与を選び直してください。
         </Alert>}
@@ -585,6 +628,7 @@ function Register({ org }: { org: string }) {
       {active && <Box sx={{ minWidth: 0, [parallel]: { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
         {index < 0 && <Alert severity="info" sx={{ mb: 1 }}>選択した給与は、現在の状態の絞り込みに含まれません。</Alert>}
         <PayrollTarget org={org} key={rowKey(active)} row={active} label={personLabel(active, rows)} viewerReload={query.data?.reload}
+          attempted={attemptedRow} reportAttempt={value => rememberAttempts({[rowKey(active)]:value})}
           scope={{ ...scope, page }} contractLabel={contractLabel(active)} receipt={receipt} locked={locked} setBusy={setBusy} close={close}
           onChanged={async id => {
             if (id) setFinalized({ row: rowKey(active), previous: scope.statement, receipt: id });

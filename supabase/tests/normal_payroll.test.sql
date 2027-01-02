@@ -212,6 +212,30 @@ select is(pg_temp.detail()#>>'{detail,worked}','36000','09-14 and 15-20 hours');
 select is(pg_temp.detail()#>>'{detail,daily}','7200','two overtime hours');
 select is(pg_temp.detail()#>>'{detail,gross}','16800','1600 hourly plus 25 percent overtime');
 select is(pg_temp.detail()#>>'{detail,lines,0,until}','2026-01-16','the base line applies through the cut-off, not just the first day');
+-- #304 exact canonical Web preview without saving a new rate or facts.
+-- Synthetic 10h includes 2h overtime; the existing calculator must include
+-- that premium (separate pure test covers 10 ordinary hours without premium).
+reset role;
+select jsonb_build_array((select count(*) from private.payroll_period_inputs),(select count(*) from private.payroll_candidates),
+ (select count(*) from private.attendance_v2_statements),(select count(*) from private.attendance_v2_statement_events),
+ (select count(*) from private.attendance_v2_statement_terms),(select count(*) from private.attendance_period_closes)) as before_rate_trial \gset
+select ok(not has_function_privilege('mcp_import','public.preview_payroll_hourly_rate(uuid,uuid,uuid,date,date,text,text)','execute'),'no external trial amount permission');
+set local role authenticated;
+select pg_temp.actor(1);
+select pg_temp.detail()->>'pin' as trial_pin \gset
+select is(public.preview_payroll_hourly_rate(pg_temp.org(),pg_temp.staff(1),current_setting('test.contract')::uuid,
+ '2025-12-16','2026-01-16',:'trial_pin','1700')->>'state','ready','actual closed canonical hourly preview');
+select is(public.preview_payroll_hourly_rate(pg_temp.org(),pg_temp.staff(1),current_setting('test.contract')::uuid,
+ '2025-12-16','2026-01-16',:'trial_pin','1700')->>'differenceYen','1050','current 10h including legal daily premium');
+select is(public.preview_payroll_hourly_rate(pg_temp.org(),pg_temp.staff(1),current_setting('test.contract')::uuid,
+ '2025-12-16','2026-01-16',repeat('a',64),'1700')->>'reason','stale','changed evidence not previewed');
+reset role;
+select is(jsonb_build_array((select count(*) from private.payroll_period_inputs),(select count(*) from private.payroll_candidates),
+ (select count(*) from private.attendance_v2_statements),(select count(*) from private.attendance_v2_statement_events),
+ (select count(*) from private.attendance_v2_statement_terms),(select count(*) from private.attendance_period_closes)),
+ :'before_rate_trial'::jsonb,'no settings, inputs, candidate, close, statement or action records created');
+set local role authenticated;
+select pg_temp.actor(1);
 select is(pg_temp.act('finalize'),'review','confirmation cannot be skipped');
 select is(pg_temp.act('review','36e00000-0000-4000-8000-000000000102'),'recorded','owner may review own wages');
 select is(pg_temp.act('review','36e00000-0000-4000-8000-000000000102'),'unchanged','review replay');
@@ -543,7 +567,158 @@ select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,revisio
   'the first public edition keeps its actual statement revision after two private revisions');
 select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,difference}',null,
   'a private predecessor is not used to calculate a public difference');
+
+-- #856: reuse the actual published and two private editions above. No
+-- artificial statement fixtures or monetary scope expansion.
+reset role;
+grant usage on schema extensions to mcp_import;
+grant execute on all functions in schema extensions to mcp_import;
+grant execute on function pg_temp.org() to mcp_import;
+update public.profiles set last_organization_id=pg_temp.org() where id=pg_temp.who(5);
+insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method)
+ values('85600000-0000-4000-8000-000000000053','dynamic','http://localhost/callback','authorization_code','public','none');
+insert into auth.oauth_consents(id,user_id,client_id,scopes)
+ values('85600000-0000-4000-8000-000000000054',pg_temp.who(5),'85600000-0000-4000-8000-000000000053','openid');
+insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verified_at)
+ select user_id,client_id,granted_at,clock_timestamp() from auth.oauth_consents where id='85600000-0000-4000-8000-000000000054';
+insert into auth.sessions(id,user_id,oauth_client_id,created_at)
+ values('85600000-0000-4000-8000-000000000055',pg_temp.who(5),'85600000-0000-4000-8000-000000000053',clock_timestamp());
+select jsonb_build_object('sub',pg_temp.who(5),'role','mcp_import','exp',4102444800,
+ 'client_id','85600000-0000-4000-8000-000000000053','session_id','85600000-0000-4000-8000-000000000055') as mcp_context \gset
+set local role authenticated;
+select pg_temp.actor(5);
+select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000055','statements','allow')->>'state','allowed','explicit current recipient metadata consent');
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'mcp_context',true);
+select is(jsonb_array_length(public.read_mcp_my_overview(pg_temp.org(),'2026-12-01','2027-01-01','statements')->'rows'),1,
+ 'MCP metadata contains the actual released statement only');
+select is(public.read_mcp_my_overview(pg_temp.org(),'2026-12-01','2027-01-01','statements')#>>'{rows,0,revision}','3',
+ 'MCP released edition matches Web edition');
+select is((select count(*)::int from jsonb_object_keys(public.read_mcp_my_overview(pg_temp.org(),'2026-12-01','2027-01-01','statements')#>'{rows,0}')),5,
+ 'metadata excludes amounts, private editions, and detail');
+reset role;
+set local role authenticated;
+select pg_temp.actor(5);
+select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000055','statements','stop')->>'state','stopped','withdraw metadata consent');
 select pg_temp.actor(1);
+
+-- #859: same actual published edition; different actor (owner).
+-- Grant is separate from the recipient's #856 consent above, exact tuple
+-- and OAuth session only; do not expose detail or any money.
+reset role;
+select pg_temp.org() as status_org,pg_temp.staff(5) as status_staff,pg_temp.contract(5) as status_contract,
+ pg_temp.who(1) as status_owner,gen_random_uuid() as status_client,gen_random_uuid() as status_session \gset
+update public.profiles set last_organization_id=:'status_org' where id=:'status_owner';
+insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method)
+ values(:'status_client','dynamic','http://localhost/callback','authorization_code','public','none');
+insert into auth.oauth_consents(id,user_id,client_id,scopes) values(gen_random_uuid(),:'status_owner',:'status_client','openid');
+insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verified_at)
+ select user_id,client_id,granted_at,clock_timestamp() from auth.oauth_consents where client_id=:'status_client';
+insert into auth.sessions(id,user_id,oauth_client_id,created_at) values(:'status_session',:'status_owner',:'status_client',clock_timestamp());
+select jsonb_build_object('sub',:'status_owner','role','mcp_import','exp',4102444800,
+ 'client_id',:'status_client','session_id',:'status_session') as status_context \gset
+select ok(not has_function_privilege('authenticated','public.read_mcp_payroll_target_status(uuid,uuid,uuid,date,date)','execute'),'Web cannot spoof external status role');
+select ok(not has_function_privilege('mcp_import','public.mcp_admin_payroll_status_choice(uuid,uuid,uuid,uuid,date,date,text)','execute'),'MCP cannot grant itself target status');
+set local role authenticated;
+select pg_temp.actor(1);
+select public.read_payroll_target(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16') as status_web_doc \gset
+select :'status_web_doc'::jsonb->>'state' as status_web, :'status_web_doc'::jsonb->>'canPublish' as status_web_can_publish,
+ exists(select from jsonb_array_elements(:'status_web_doc'::jsonb->'history') h where h->>'issueId' is not null) as status_web_has_issued_history \gset
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'),'42501',null,'owner OAuth alone cannot read');
+reset role;
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.mcp_admin_payroll_status_choice(:'status_org',:'status_session',:'status_staff',:'status_contract','2026-11-16','2026-12-16','allow')->>'state','allowed','exact Web owner consent');
+reset role;
+-- The real owner-generated Web request IDs of the released version,
+-- captured from immutable fixture events, not fabricated result objects.
+select d.statement_id as receipt_statement, d.candidate_id as receipt_candidate
+ from private.attendance_v2_statements d where d.staff_id=:'status_staff' and d.contract_id=:'status_contract'
+ order by d.revision desc limit 1 \gset
+select e.request_id as receipt_review from private.attendance_v2_statement_events e
+ where e.candidate_id=:'receipt_candidate' and e.stage='review' and e.actor_id=:'status_owner' \gset
+select e.request_id as receipt_finalize from private.attendance_v2_statement_events e
+ where e.statement_id=:'receipt_statement' and e.stage='finalize' and e.actor_id=:'status_owner' \gset
+select e.request_id as receipt_release from private.attendance_v2_statement_events e
+ where e.statement_id=:'receipt_statement' and e.stage='release' and e.actor_id=:'status_owner' \gset
+-- Earlier real issuance was performed by the delegated manager, not owner.
+select e.request_id as other_actor_issue from private.attendance_v2_statement_events e
+ where e.statement_id=current_setting('test.second')::uuid and e.stage='issue' and e.actor_id=pg_temp.who(2) \gset
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select is(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'state',
+ :'status_web','MCP status equals actual Web state');
+select is((select count(*)::int from jsonb_object_keys(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'))),10,'status only projection excludes amounts and detail');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'can_publish')::boolean,
+ :'status_web_can_publish'::boolean,'canonical publication eligibility equals Web, no recipient data');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'has_issued_history')::boolean,
+ :'status_web_has_issued_history'::boolean,'historical issued availability equals Web');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'csv_issued')::boolean,
+ false,'current released revision is not issued');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'has_issued_history')::boolean,
+ true,'earlier issued revision remains retrievable');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','review',:'receipt_review')->>'operation','review','recorded review receipt');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','finalize',:'receipt_finalize')->>'statement_id',:'receipt_statement','recorded finalize exact statement');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','release',:'receipt_release')->>'statement_id',:'receipt_statement','recorded release exact statement');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','csv_issue',:'receipt_release'),null::jsonb,'release is not a CSV issue');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','csv_issue',:'other_actor_issue'),null::jsonb,'another actor issuance is not own operation receipt');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','materials',:'receipt_review'),null::jsonb,'review is not a materials input receipt');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','release',gen_random_uuid()),null::jsonb,'unknown request is not success');
+select is((select count(*)::int from jsonb_object_keys(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','release',:'receipt_release'))),9,'receipt excludes money and raw operation contents');
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-17','2026-12-16'),'42501',null,'another period denied');
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org','36e00000-0000-4000-8000-000000000001',:'status_contract','2026-11-16','2026-12-16'),'42501',null,'another target denied');
+reset role;
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.mcp_admin_payroll_status_choice(:'status_org',:'status_session',:'status_staff',:'status_contract','2026-11-16','2026-12-16','stop')->>'state','stopped','exact status consent withdrawn');
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'),'42501',null,'withdrawn status denied');
+select throws_ok(format('select public.get_mcp_payroll_operation_receipt(%L,%L,%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','release',:'receipt_release'),'42501',null,'withdrawn receipt denied');
+
+-- Same owner, a newly selected exact target/period, known historical
+-- issuance and retrieval of the original immutable statement. These
+-- request IDs originate from the genuine fixture calls above.
+reset role;
+select pg_temp.staff(1) as status_owner_staff,current_setting('test.contract')::uuid as status_owner_contract,
+ current_setting('test.v1')::uuid as receipt_original_statement \gset
+select e.request_id as receipt_issue from private.attendance_v2_statement_events e
+ where e.statement_id=:'receipt_original_statement' and e.stage='issue' and e.actor_id=:'status_owner' \gset
+select e.request_id as receipt_retrieve from private.attendance_v2_statement_events e
+ where e.statement_id=:'receipt_original_statement' and e.stage='retrieve' and e.actor_id=:'status_owner'
+ order by e.recorded_at limit 1 \gset
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.mcp_admin_payroll_status_choice(:'status_org',:'status_session',:'status_owner_staff',:'status_owner_contract',
+ '2025-12-16','2026-01-16','allow')->>'state','allowed','separate exact original period consent');
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_owner_staff',:'status_owner_contract',
+ '2025-12-16','2026-01-16','csv_issue',:'receipt_issue')->>'statement_id',:'receipt_original_statement',
+ 'actual CSV issuance receipt binds original immutable statement');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_owner_staff',:'status_owner_contract',
+ '2025-12-16','2026-01-16','csv_retrieve',:'receipt_retrieve')->>'statement_id',:'receipt_original_statement',
+ 'actual CSV retrieval receipt binds same immutable statement');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_owner_staff',:'status_owner_contract',
+ '2025-12-16','2026-01-16','csv_retrieve',:'receipt_issue'),null::jsonb,'issuance is not retrieval');
+select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_owner_staff',:'status_owner_contract',
+ '2025-12-16','2026-01-16','csv_issue',:'receipt_retrieve'),null::jsonb,'retrieval is not issuance');
+reset role;
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.mcp_admin_payroll_status_choice(:'status_org',:'status_session',:'status_owner_staff',:'status_owner_contract',
+ '2025-12-16','2026-01-16','stop')->>'state','stopped','historical exact consent withdrawn');
 
 -- One hour of actual work across two dates and two rates. The verified
 -- start belongs to day 1. Day 2 still earns its own night premium.

@@ -68,7 +68,7 @@ export function AccountOperations({ currentOrg, data, isFetching, onSuccess, ref
     {inviteOpen && <InvitationDialog currentOrg={currentOrg} initialStaff={candidate}
       availableRoles={data.availableRoles} inviteStaffCandidates={data.inviteStaffCandidates}
       onClose={() => { setInviteOpen(false); clearRequest(); }} onSuccess={onSuccess} />}
-    {roleTarget && <MemberRoleDialog key={roleTarget.id} orgId={currentOrg.id} selectedAccount={roleTarget} currentUserId={data.currentUserId} availableRoles={data.availableRoles} isOwner={isOwner} onClose={() => setRoleTarget(null)} onSuccess={onSuccess} />}
+    {roleTarget && <MemberRoleDialog key={roleTarget.id} orgId={currentOrg.id} selectedAccount={roleTarget} currentUserId={data.currentUserId} availableRoles={data.availableRoles} isOwner={isOwner} canInspectRoles={canManageRoles} onClose={() => setRoleTarget(null)} onSuccess={onSuccess} />}
     {removeTarget && <AccountRemovalDialog key={removeTarget.id} orgId={currentOrg.id} selectedAccount={removeTarget} onClose={() => setRemoveTarget(null)} onSuccess={onSuccess} />}
     {ownerAddDialog}
   </>;

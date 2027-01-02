@@ -48,8 +48,14 @@ export function PayrollSettingsPage(props: Initial) {
   const params = useSearchParams();
   if (!workspace) return null;
   const link = registerLink(props, params);
-  const key = JSON.stringify(props.embedded ? [props.staff, props.contract] : [props, link]);
-  return <Settings key={workspace.key + key} org={workspace.org} {...props} {...link} />;
+  // An explicit candidate version only selects a record already loaded
+  // through the existing authorized settings query; it grants no access.
+  const terms=params.getAll('payrollTerm');
+  const requestedTerm=!props.embedded&&!link.linked&&props.staff&&props.contract&&terms.length
+    ? terms.length===1&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(terms[0])?terms[0]:'invalid'
+    : undefined;
+  const key = JSON.stringify(props.embedded ? [props.staff, props.contract] : [props, link,requestedTerm]);
+  return <Settings key={workspace.key + key} org={workspace.org} {...props} {...link} requestedTerm={requestedTerm} />;
 }
 
 function matchingRow(rows: Row[], origin?: PayrollLocation) {
@@ -58,7 +64,7 @@ function matchingRow(rows: Row[], origin?: PayrollLocation) {
   return matches.length === 1 && matches[0].canManage && matches[0].reason !== 'archive' ? matches[0] : undefined;
 }
 
-function Settings({ org, staff, month, contract, embedded, inSettings, origin, linked, registerMonth }: Initial & RegisterLink & { org: string }) {
+function Settings({ org, staff, month, contract, embedded, inSettings, origin, linked, registerMonth, requestedTerm }: Initial & RegisterLink & { org: string; requestedTerm?: string }) {
   const { currentOrg } = useWorkspace();
   const [selected, setSelected] = useState<string>();
   const [choosingStaff, setChoosingStaff] = useState(false);
@@ -102,7 +108,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   const from = row?.contractStart ?? start;
   const until = row?.contractEnd ?? end;
   const explicit = fromLink && contract !== undefined;
-  const matched = explicit ? active.find(t => t.contractId === contract && (!linked || (from && until
+  const matched = explicit ? active.find(t => t.contractId === contract && (!requestedTerm || t.id===requestedTerm) && (!linked || (from && until
     && t.from < until && (!t.effectiveUntil || t.effectiveUntil > from)))) : undefined;
   const suggested = explicit ? matched : row ? undefined : active[0];
   if (person && !initialTerm && !choice && !inconsistent && (!explicit || matched)) {
@@ -251,7 +257,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
               {t.premiumBasisYen && '　割増基礎時給 ' + t.premiumBasisYen + '円'}</Typography>)}
           <AppButton variant="text" href={destination}>給与一覧で明細を確認</AppButton>
         </Stack></SectionCard>}
-        {!unavailable && person && <TermsForm key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
+        {!unavailable && person && <TermsForm org={org} key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
           term={chosen} save={save} disabled={disabled} saving={saving} blockingReason={blockingReason} />}
         {!unavailable && person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">設定の変更履歴</Typography>

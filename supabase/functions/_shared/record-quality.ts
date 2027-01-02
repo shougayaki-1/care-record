@@ -5,7 +5,7 @@ import { normalizeValues, type FormItem } from './validate-candidate.ts';
 
 type TemplateItem = FormItem & { required?: boolean };
 type Source = {
-  record_id: string; service_date: string | null; start_at: string | null; end_at: string | null;
+  record_id: string; current_version?: number | null; service_date: string | null; start_at: string | null; end_at: string | null;
   values: Record<string, unknown>; template: TemplateItem[] | null; actual_staff_count: number;
   linked_shift_count: number; shift: { id: string; start_at: string | null; end_at: string | null; client_matches: boolean | null; status: string | null } | null;
 };
@@ -50,5 +50,5 @@ export function checkRecordQuality(source: Source, defaultTemplate: TemplateItem
     if (!Number.isFinite(plannedStart) || !Number.isFinite(plannedEnd)) issues.push('予定の日時を確認してください');
     else if (Number.isFinite(start) && Number.isFinite(end) && (start !== plannedStart || end !== plannedEnd)) issues.push('予定と実績の日時が異なります。理由を確認してください');
   }
-  return { record_id: source.record_id, issues: [...new Set(issues)], status: issues.length ? 'needs_confirmation' : 'no_issues_detected', note: '現在のフォームと参照可能な予定による確認です。過去のフォームや分割記録などは別途確認してください。' };
+  return { record_id: source.record_id, current_version: typeof source.current_version==='number'&&Number.isSafeInteger(source.current_version)&&source.current_version>=0?source.current_version:null, issues: [...new Set(issues)], status: issues.length ? 'needs_confirmation' : 'no_issues_detected', note: '現在のフォームと参照可能な予定による確認です。過去のフォームや分割記録などは別途確認してください。' };
 }

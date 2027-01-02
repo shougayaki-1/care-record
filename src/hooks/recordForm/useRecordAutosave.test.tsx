@@ -46,6 +46,22 @@ afterEach(() => {
 });
 
 describe('record autosave lifecycle', () => {
+  it('accepts external prefill only after verifying an empty personal draft', async () => {
+    const saved=deferred<Awaited<ReturnType<typeof loadReportAutosave>>>();
+    vi.mocked(loadReportAutosave).mockReturnValueOnce(saved.promise);
+    const {result}=renderHook(useRecordAutosave,{initialProps:options()});
+    expect(result.current.canAcceptExternalPrefill()).toBe(false);
+    await act(async()=>saved.resolve({ok:true,data:null}));
+    expect(result.current.canAcceptExternalPrefill()).toBe(true);
+  });
+
+  it('does not allow external prefill over a restored personal draft', async () => {
+    vi.mocked(loadReportAutosave).mockResolvedValueOnce({ok:true,data:{...identity,payload:values,autosave_revision:1}});
+    const {result}=renderHook(useRecordAutosave,{initialProps:options()});
+    await act(async()=>{});
+    expect(result.current.canAcceptExternalPrefill()).toBe(false);
+  });
+
   it('restores only after body loading and continues the saved revision', async () => {
     const saved = deferred<Awaited<ReturnType<typeof loadReportAutosave>>>();
     vi.mocked(loadReportAutosave).mockReturnValue(saved.promise);

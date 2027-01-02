@@ -6,6 +6,7 @@ import type { ShiftOperationFeedback } from '@/features/shifts/manageTypes';
 import type { SyncProgress } from '@/hooks/useCalendarSync';
 
 export type ShiftMonthPreview = Extract<Awaited<ReturnType<typeof previewShiftsForMonth>>, { ok: true }>['data'];
+type GenerationReceipt={org:string;month:string;count:number;updated:number;skipped:number;failed:number;sync:'pending'|'completed'|'unconfirmed'};
 type FailedGeneration = {
     org: string;
     month: string;
@@ -24,6 +25,7 @@ type Options = ShiftOperationFeedback & {
 
 /** Preview is read-only. Only the confirmation callback creates the month's shifts. */
 export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady, showToast, onRefresh, onGenerated, runUnsyncedSyncLoop }: Options) {
+    const [receipt,setReceipt]=useState<GenerationReceipt|null>(null);
     const [failures, setFailures] = useState<FailedGeneration | null>(null);
     const [writing, setGenerating] = useState(false);
     const [clearDialogOpen, setClearDialogOpen] = useState(false);
@@ -57,10 +59,13 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
         const { org, month } = currentPreview;
         setPreview(null);
         setFailures(null);
+        setReceipt(null);
         setGenerating(true);
         try {
             const res = await readActionResult(generateShiftsForMonth(org, month));
             setGenerating(false);
+            const committed:GenerationReceipt={org,month,count:res.count,updated:res.updated,skipped:res.skipped,failed:res.failed,sync:'pending'};
+            setReceipt(committed);
             onGenerated(month);
             const resultSummary = `新規${res.count}件 / 更新${res.updated}件 / 編集済みスキップ${res.skipped}件 / 失敗${res.failed}件`;
             if (res.failed > 0) {
@@ -70,7 +75,11 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
                 showToast(`${resultSummary}。続けてGoogleカレンダーへ同期します。`, 'success');
             }
             onRefresh();
-            await runUnsyncedSyncLoop();
+            // The generation RPC already committed. Sync is a separate
+            // operation; never turn its failure into a generation failure.
+            let synced=false;
+            try { synced=await runUnsyncedSyncLoop(); } catch { /* state remains pending/unknown */ }
+            setReceipt(value=>value===committed?{...committed,sync:synced?'completed':'unconfirmed'}:value);
             onRefresh();
         } catch (error) {
             console.error(error);
@@ -141,6 +150,8 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
     };
 
     return {
+        generationReceipt: receipt?.org===currentOrg?.id && receipt?.month===targetMonth?receipt:null,
+        dismissGenerationReceipt:()=>setReceipt(null),
         generationFailures: failures && failures.org === currentOrg?.id && failures.month === targetMonth ? failures : null,
         dismissGenerationFailures: () => setFailures(null),
         generating, syncProgress, clearDialogOpen, previewDialogOpen, clearMode, previewDetails,

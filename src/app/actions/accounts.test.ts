@@ -12,7 +12,7 @@ vi.mock('@/utils/supabase/auth', () => ({
 }));
 vi.mock('@/utils/supabase/serviceRole', () => ({ serviceRoleForAuthManagement: vi.fn(() => ({})) }));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: mocks.audit }));
-import { removeAccount } from './accounts';
+import { removeAccount, updateMemberRoles } from './accounts';
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -57,5 +57,24 @@ describe('account removal authorization', () => {
     await readActionResult(removeAccount('org', { targetId: 'invite', status: 'invited' }));
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.assertOrgPermission).toHaveBeenCalledWith('org', 'accounts');
+  });
+});
+
+
+describe('role candidate audit contract',()=>{
+  it('candidate save uses the guarded transaction and does not duplicate its audit',async()=>{
+    await readActionResult(updateMemberRoles('org','member',[],{membershipId:'member-record',expectedRoleIds:['old']}));
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('apply_account_role_candidate',{p_organization_id:'org',p_target_user_id:'member',p_role_ids:[],p_membership_id:'member-record',p_expected_role_ids:['old']});
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+  it('keeps the existing ordinary role replacement and its audit event',async()=>{
+    await readActionResult(updateMemberRoles('org','member',[]));
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('account_replace_member_roles',{p_organization_id:'org',p_target_user_id:'member',p_role_ids:[]});
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({organizationId:'org',actorId:'actor',action:'account.roles_update',resourceType:'account',resourceId:'member',details:{roleIds:[]}});
+  });
+  it('candidate mismatch is not reported or audited as success',async()=>{
+    mocks.rpc.mockResolvedValueOnce({error:{code:'22023',message:'role_candidate_changed'}});
+    expect(await updateMemberRoles('org','member',[],{membershipId:'member-record',expectedRoleIds:['old']})).toMatchObject({ok:false,error:{code:'VALIDATION_ERROR'}});
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 });

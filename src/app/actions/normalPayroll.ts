@@ -139,6 +139,31 @@ export async function getPayrollTarget(org: string, input: Period) {
   });
 }
 
+// Web-only trial: no settings save, payroll adoption or external amount
+// provider. The exact current target evidence is independently re-read in SQL.
+export async function previewPayrollHourlyRate(org: string, input: Period & { pin: string; candidateRate: string }) {
+  return withActionResult('payroll.rateComparison', async () => {
+    const db = await session(org, 'payroll_manage', input?.staffId);
+    const p = validated(period.extend({
+      pin: z.string().regex(/^[a-f0-9]{64}$/), candidateRate: z.string().regex(/^[1-9][0-9]{0,8}$/)
+        .refine(rate => Number(rate) <= 100000000),
+    }), input);
+    const { data, error } = await db.rpc('preview_payroll_hourly_rate', {
+      p_org: org, ...periodArgs(p), p_expected_pin: p.pin, p_candidate_rate: p.candidateRate,
+    });
+    if (error) fail(error);
+    const output = z.discriminatedUnion('state', [
+      z.strictObject({ state: z.literal('held'), reason: z.string().max(100) }),
+      z.strictObject({ state: z.literal('ready'), pin: z.literal(p.pin),
+        currentRate: z.string().regex(/^[1-9][0-9]{0,8}(\.0+)?$/), candidateRate: z.literal(p.candidateRate),
+        currentGrossYen: z.int().nonnegative(), candidateGrossYen: z.int().nonnegative(), differenceYen: z.int() }),
+    ]).parse(data);
+    if (output.state === 'ready' && output.candidateGrossYen - output.currentGrossYen !== output.differenceYen)
+      throw new ExpectedActionError('VERSION_CONFLICT', '比較結果を確認できません。');
+    return output;
+  });
+}
+
 export async function savePayrollMaterials(org: string, input: Materials) {
   return withActionResult('payroll.materials', async () => {
     const db = await session(org, 'payroll_manage', input?.staffId);

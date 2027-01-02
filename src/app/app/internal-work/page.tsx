@@ -25,6 +25,8 @@ import {
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import InternalWorkDialog, { internalWorkTypes } from '@/components/internal-work/InternalWorkDialog';
+import {ReceiptCoordinateView} from '@/features/attendance/work/ReceiptCoordinateView';
+import type {ReceiptCoordinate} from '@/features/attendance/work/receiptCoordinate';
 import dynamic from 'next/dynamic';
 import { normalizePermissions, type RecordScope } from '@/utils/permissions';
 
@@ -126,6 +128,7 @@ function InternalWorkLocation() {
   if (hash === null || loading || !currentOrg) return <FormPageSkeleton />;
   const from = params.get('fromWork');
   const source = params.has('fromWork') || hash.startsWith('#internal-');
+  const mcpPrefill = !source && params.getAll('mcpPrefill').length===1 && params.get('mcpPrefill')==='1';
   const month = params.get('month');
   const returnHref = sourceReturnHref(params);
   const recordId = hash.startsWith('#internal-') ? hash.slice('#internal-'.length) : '';
@@ -137,20 +140,21 @@ function InternalWorkLocation() {
       {returnHref && <AppButton LinkComponent={Link} href={returnHref} variant="text">元の画面に戻る</AppButton>}
     </PageBody>;
   }
-  return <InternalWorkHistory key={JSON.stringify([userId, currentOrg.id, month, recordId, sourceStaff, from])}
+  return <InternalWorkHistory key={JSON.stringify([userId, currentOrg.id, month, recordId, sourceStaff, from,mcpPrefill])}
     initialMonth={month && validMonth(month) ? month : currentJstMonth()}
-    recordId={recordId} sourceStaff={sourceStaff ?? null} from={from} returnHref={returnHref} />;
+    mcpPrefill={mcpPrefill} recordId={recordId} sourceStaff={sourceStaff ?? null} from={from} returnHref={returnHref} />;
 }
 
-function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, returnHref }: {
-  initialMonth: string; recordId: string; sourceStaff: string | null; from: string | null; returnHref: string | null;
+function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, returnHref, mcpPrefill }: {
+  initialMonth: string; recordId: string; sourceStaff: string | null; from: string | null; returnHref: string | null; mcpPrefill:boolean;
 }) {
   const { currentOrg, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
   const [targetMonth, setTargetMonth] = useState(initialMonth);
   const selectMonth = (month: string) => { if (validMonth(month)) setTargetMonth(month); };
   const [selectedStaffId, setSelectedStaffId] = useState('all');
-  const [openDialog, setOpenDialog] = useState(false);
+  const [openDialog, setOpenDialog] = useState(mcpPrefill);
+  const [lastReceipt,setLastReceipt]=useState<ReceiptCoordinate|null>(null);
   const internalWorkPermissions = normalizePermissions(currentOrg?.effectivePermissions).internalWork;
   const requestAll = internalWorkPermissions.view === 'all';
   const canCreateInternalWork = internalWorkPermissions.create !== 'none';
@@ -186,6 +190,7 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
         actions={!recordId && canCreateInternalWork ? <AppButton startIcon={<AddIcon />}
           onClick={() => setOpenDialog(true)} disabled={loading || !!loadError || staffOptions.length === 0}>新規記録</AppButton> : undefined} />
       <PageBody maxWidth={900}>
+        {lastReceipt&&<ReceiptCoordinateView receipt={lastReceipt}/>}
         <Stack spacing={2} sx={{ minWidth: 0, '& summary': { cursor: 'pointer', minHeight: 44, py: 1 } }}>
           {recordId ? <PageToolbar>
             {returnHref && <AppButton LinkComponent={Link} href={returnHref} variant="outlined">
@@ -253,7 +258,10 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
         </Stack>
       </PageBody>
       {!recordId && canCreateInternalWork &&
-        <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} onClose={() => setOpenDialog(false)} />}
+        <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} mcpPrefill={mcpPrefill} onSaved={receipt=>{
+          setLastReceipt(receipt&&receipt.organizationId===currentOrg.id?{organization_id:receipt.organizationId,staff_id:receipt.staffId,
+            request_id:receipt.requestId,scope:receipt.scope,operation:'internal_create'}:null);
+        }} onClose={() => setOpenDialog(false)} />}
     </PageLayout>
   );
 }

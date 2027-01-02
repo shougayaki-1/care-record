@@ -33,7 +33,7 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
   let handle;
   const priorDeno = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
   Object.defineProperty(globalThis, 'Deno', { configurable: true, value: Object.freeze({
-    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return undefined; } },
+    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return 'https://fixture.invalid'; } },
     serve: handler => { assert.equal(handle, undefined); handle = handler; },
   }) });
   t.after(() => {
@@ -356,9 +356,11 @@ test('shift read tools preserve the authorized synthetic flow at the tracked Edg
     const row = { id: shift, organization_id: selectedOrganization, client_id: selectedClient,
       start_at: start, end_at: end, status: 'published', client_name: '合成で非公開の値' };
     const page = { shifts: [row], has_more: false, limit: 100, offset: 42 };
-    const guidance = '利用者と日時を原本で確認してください。候補の自動選択、記録への紐付け、送信権限の確認は行っていません。';
+    const guidance = '利用者と日時を原本で確認してください。候補の自動選択、記録への紐付け、送信権限の確認は行っていません。担当制のAI候補送信は現在利用できません。通常の記録画面で原本と対象を確認してください。';
     const response = (candidates, label, { hasMore = false, nextOffset = null, next = '' } = {}) => ({
-      candidates, has_more: hasMore, next_offset: nextOffset, message: label + next + guidance,
+      candidates: candidates.map(candidate=>({...candidate,normal_record_url:candidate.status==='published'
+        ? 'https://fixture.invalid/app/record/'+args.client_id+'?shiftId='+candidate.id : null})),
+      has_more: hasMore, next_offset: nextOffset, submission_authorization:'unverified', message: label + next + guidance,
     });
     await t.test('preserves confirmed candidates, excludes cancellation and adjacency, and emits no scope/source details', async () => {
       const rows = [

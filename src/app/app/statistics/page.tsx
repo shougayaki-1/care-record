@@ -3,7 +3,7 @@
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
-import React, { useDeferredValue, useEffect, useState, useMemo, useCallback, useTransition } from 'react';
+import React, { Suspense, useDeferredValue, useEffect, useState, useMemo, useCallback, useTransition } from 'react';
 import { Alert, Box, Typography, CircularProgress, LinearProgress, Tabs, Tab, Stack, IconButton, Tooltip } from '@/components/ui/mui';
 import DownloadIcon from '@mui/icons-material/Download';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
@@ -11,7 +11,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { monthRange } from '@/features/attendance/work/format';
 import { useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
 import { destinations, listLocation } from '@/features/attendance/navigation';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -46,13 +46,33 @@ type StatisticsSnapshot = {
     source: StatisticsSourceData;
 };
 
+type McpStatisticsHandoff = { organizationId: string; month: string; tabIndex: 0 | 1 | 2 };
+
 export default function StatisticsPage() {
+    return <Suspense fallback={<TablePageSkeleton />}><ScopedStatisticsPage /></Suspense>;
+}
+
+function ScopedStatisticsPage() {
+    const params = useSearchParams();
+    if (!params.has('mcpOrg')) return <StatisticsWorkspace />;
+    const organizations = params.getAll('mcpOrg'), months = params.getAll('month'), views = params.getAll('view');
+    const view = views[0];
+    const valid = organizations.length === 1 && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(organizations[0])
+        && months.length === 1 && /^(?:19\d{2}|20\d{2}|2100)-(?:0[1-9]|1[0-2])$/.test(months[0])
+        && views.length === 1 && (view === 'staff' || view === 'client' || view === 'variance') && !params.has('recordReturn');
+    if (!valid) return <PageLayout><PageBody><Alert severity="warning">集計の対象を確認できません。会話または通常の統計画面から開き直してください。</Alert></PageBody></PageLayout>;
+    const handoff: McpStatisticsHandoff = { organizationId: organizations[0], month: months[0], tabIndex: view === 'staff' ? 0 : view === 'client' ? 1 : 2 };
+    return <StatisticsWorkspace key={JSON.stringify(handoff)} handoff={handoff} />;
+}
+
+function StatisticsWorkspace({ handoff }: { handoff?: McpStatisticsHandoff }) {
     const router = useRouter();
     const { currentOrg, loading: wsLoading, userId, workspaceSelectionPending } = useWorkspace();
     const { showToast } = useToast();
     const attendanceMenu = useAttendanceMenu();
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
+        if (handoff) return handoff.month;
         const parts = new Intl.DateTimeFormat('en-US', {
             timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit',
         }).formatToParts(new Date());
@@ -60,14 +80,15 @@ export default function StatisticsPage() {
         const month = parts.find(part => part.type === 'month')!.value;
         return `${year}-${month}`;
     });
-    const [tabIndex, setTabIndex] = useState(0); 
+    const [tabIndex, setTabIndex] = useState<number>(handoff?.tabIndex ?? 0);
     const [isPending, startTransition] = useTransition();
 
     const [staffIdentityPreview, setStaffIdentityPreview] = useState(false);
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
     const [showSummaryDetails, setShowSummaryDetails] = useState(false);
 
-    const organizationId = workspaceSelectionPending ? undefined : currentOrg?.id;
+    const handoffMismatch = Boolean(handoff && currentOrg && currentOrg.id.toLowerCase() !== handoff.organizationId.toLowerCase());
+    const organizationId = workspaceSelectionPending || handoffMismatch ? undefined : currentOrg?.id;
     useEffect(() => {
         if (wsLoading || !userId || !organizationId) return;
         const token = new URLSearchParams(window.location.search).get('recordReturn');
@@ -278,6 +299,7 @@ export default function StatisticsPage() {
 
     if (loadError != null && needsActionRecovery(loadError)) return <Box p={3}><Alert severity="error" action={<RecoveryLogoutButton />}>{getActionErrorMessage(loadError)}</Alert></Box>;
     if (wsLoading || workspaceSelectionPending || !currentOrg) return <TablePageSkeleton />;
+    if (handoffMismatch) return <PageLayout><PageBody><PageHeader title="統計・予実管理" /><Alert severity="warning">MCPで選択した事業所へ切り替えてください。この事業所の集計は取得していません。</Alert></PageBody></PageLayout>;
 
     return (
         <PageLayout>

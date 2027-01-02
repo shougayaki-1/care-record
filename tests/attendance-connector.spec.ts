@@ -27,7 +27,7 @@ test('外部連携は対象資料ごとに本人の明示同意が必要で停�
   await expect(page.getByText('本人に公開済みの控除前総額')).toBeVisible();
   await page.getByRole('button', { name: 'この資料の照会を許可する' }).click();
   await page.getByRole('button', { name: '照会を停止する' }).click();
-  await expect(page.getByText(/現在、照会できる資料/)).toBeVisible();
+  await expect(page.getByText('個別資料の照会許可や確認待ちはありません。', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'この資料の照会を許可する' })).toHaveCount(0);
   expect(localAttendanceFixture(owner.orgName, `select count(*) from public.audit_events

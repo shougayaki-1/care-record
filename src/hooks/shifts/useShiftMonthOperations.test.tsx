@@ -107,6 +107,16 @@ it('keeps the actual date and reason after calendar sync, scoped to the same off
   act(() => result.current.dismissGenerationFailures());
   expect(result.current.generationFailures).toBeNull();
 });
+it('retains committed generation receipt even if Google sync fails', async () => {
+  const opts=options();
+  opts.runUnsyncedSyncLoop.mockRejectedValueOnce(new Error('synthetic sync error'));
+  mocks.generate.mockResolvedValueOnce({ok:true,data:{count:2,updated:1,skipped:3,failed:0}});
+  const {result}=renderHook(()=>useShiftMonthOperations(opts));
+  await act(async()=>{await result.current.handleCalculatePreview();});
+  await act(async()=>{await result.current.executeGenerate();});
+  expect(result.current.generationReceipt).toMatchObject({month:'2026-02',count:2,updated:1,skipped:3,failed:0,sync:'unconfirmed'});
+  expect(opts.showToast).not.toHaveBeenCalledWith(expect.stringContaining('自動展開に失敗'), 'error');
+});
 it('keeps generation blocked if masters became unavailable after preview', async () => {
   const opts = options();
   const { result, rerender } = renderHook(() => useShiftMonthOperations(opts));

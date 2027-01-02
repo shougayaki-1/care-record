@@ -23,7 +23,7 @@ afterEach(() => {
 });
 it('shows the target and requires a second explicit confirmation', async () => {
   mocks.review.mockResolvedValue({ ok: true, data: pending }); mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-  mocks.action.mockResolvedValue({ ok: true, data: { operation: 'soft_delete', googleSyncStatus: 'pending_delete' } });
+  mocks.action.mockResolvedValue({ ok: true, data: { operation: 'soft_delete', shiftId:'shift', googleSyncStatus: 'pending_delete' } });
   await renderPage();
   expect(await screen.findByText('利用者: 利用者 A')).toBeTruthy();
   expect(screen.getByText(/関連する記録: 1 件/)).toBeTruthy();

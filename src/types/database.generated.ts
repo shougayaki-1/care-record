@@ -2900,6 +2900,36 @@ export type Database = {
         Args: { p_org_id: string; p_report_id: string; p_shift_id: string }
         Returns: undefined
       }
+      append_client_form_candidate_authorized: {
+        Args: {
+          p_append: Json
+          p_client: string
+          p_expected: Json
+          p_org: string
+        }
+        Returns: Json
+      }
+      apply_account_role_candidate: {
+        Args: {
+          p_expected_role_ids: string[]
+          p_membership_id: string
+          p_organization_id: string
+          p_role_ids: string[]
+          p_target_user_id: string
+        }
+        Returns: undefined
+      }
+      apply_business_alert_candidate: {
+        Args: {
+          p_enabled: boolean
+          p_expected: Json
+          p_frequency: string
+          p_organization_id: string
+          p_pending_reports: boolean
+          p_unassigned_shifts: boolean
+        }
+        Returns: undefined
+      }
       apply_payroll_operation: {
         Args: {
           p_contract: string
@@ -3275,6 +3305,18 @@ export type Database = {
         Args: { p_proposal: string }
         Returns: Json
       }
+      get_mcp_payroll_operation_receipt: {
+        Args: {
+          p_contract: string
+          p_end: string
+          p_operation: string
+          p_org: string
+          p_request: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
       get_mcp_person_search_control: {
         Args: { p_organization_id: string }
         Returns: Json
@@ -3297,6 +3339,10 @@ export type Database = {
       }
       get_mcp_record_edit_template: {
         Args: { p_org: string; p_report: string }
+        Returns: Json
+      }
+      get_mcp_record_form: {
+        Args: { p_client: string; p_org: string }
         Returns: Json
       }
       get_mcp_record_quality_source: {
@@ -3369,6 +3415,10 @@ export type Database = {
       }
       get_mcp_shift_update_batch: {
         Args: { p_batch_id: string }
+        Returns: Json
+      }
+      get_mcp_shift_update_batch_result: {
+        Args: { p_batch_id: string; p_organization_id: string }
         Returns: Json
       }
       get_mcp_shift_update_control: {
@@ -3569,6 +3619,27 @@ export type Database = {
         Returns: undefined
       }
       mcp_access_token_hook: { Args: { event: Json }; Returns: Json }
+      mcp_admin_payroll_status_choice: {
+        Args: {
+          p_choice: string
+          p_contract: string
+          p_end: string
+          p_org: string
+          p_session: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      mcp_personal_overview_choices: {
+        Args: {
+          p_choice: string
+          p_org: string
+          p_purpose: string
+          p_session: string
+        }
+        Returns: Json
+      }
       mcp_reauth_prepared: {
         Args: { p_authorization_id: string }
         Returns: boolean
@@ -3660,6 +3731,18 @@ export type Database = {
         Args: { p_items: Json; p_organization_id: string }
         Returns: Json
       }
+      preview_payroll_hourly_rate: {
+        Args: {
+          p_candidate_rate: string
+          p_contract: string
+          p_end: string
+          p_expected_pin: string
+          p_org: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
       probe_attendance_v2_statement: {
         Args: { p_case: string; p_org: string }
         Returns: boolean
@@ -3680,6 +3763,16 @@ export type Database = {
           p_end: string
           p_organization_id: string
           p_staff_id: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      propose_mcp_shift_create_segments: {
+        Args: {
+          p_client_id: string
+          p_end: string
+          p_organization_id: string
+          p_segments: Json
           p_start: string
         }
         Returns: Json
@@ -4049,11 +4142,54 @@ export type Database = {
         Args: { p_cursor?: Json; p_run: string }
         Returns: Json
       }
+      read_mcp_admin_attendance: {
+        Args: {
+          p_end: string
+          p_org: string
+          p_section: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
       read_mcp_attendance_review: {
         Args: {
           p_organization_id: string
           p_purpose: string
           p_resource_id: string
+        }
+        Returns: Json
+      }
+      read_mcp_my_overview: {
+        Args: {
+          p_end: string
+          p_org: string
+          p_section: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      read_mcp_payroll_target_status: {
+        Args: {
+          p_contract: string
+          p_end: string
+          p_org: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      read_mcp_work_receipt: {
+        Args: {
+          p_day: string
+          p_end: string
+          p_operation: string
+          p_org: string
+          p_record: string
+          p_request: string
+          p_scope: string
+          p_staff: string
+          p_start: string
         }
         Returns: Json
       }
@@ -4236,6 +4372,15 @@ export type Database = {
       }
       review_attendance_v2_setup_initial_responsible: {
         Args: { p_decision_id: string; p_org_id: string }
+        Returns: Json
+      }
+      review_mcp_import_candidates: {
+        Args: {
+          p_candidate_id?: string
+          p_limit?: number
+          p_offset?: number
+          p_organization_id: string
+        }
         Returns: Json
       }
       run_mcp_business_alerts: { Args: never; Returns: number }

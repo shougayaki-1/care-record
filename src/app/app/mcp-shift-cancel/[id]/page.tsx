@@ -13,14 +13,14 @@ async function readReview(id: string) { return readActionResult(getMcpShiftCance
 type Review = Awaited<ReturnType<typeof readReview>>;
 const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'full', timeStyle: 'short' }).format(new Date(value));
 const syncLabel = (status: string | null) => ({ synced: '同期済み', pending_upsert: '未同期', pending_delete: '削除待ち', failed: '同期失敗' }[status ?? ''] ?? '未確認');
-const verb = (operation: 'cancel' | 'soft_delete') => operation === 'cancel' ? '取消' : '論理削除';
+const verb = (operation: 'cancel' | 'soft_delete' | 'restore') => operation === 'cancel' ? '取消' : operation === 'restore' ? '復元' : '論理削除';
 
 async function confirm(id: string) { return readActionResult(confirmMcpShiftCancel(id)); }
 type Result = Awaited<ReturnType<typeof confirm>>;
 function matches(original: Review, response: Review | Result) {
   return original.status === 'confirmation_required' && 'operation' in response
     && response.operation === original.operation
-    && ('googleSyncStatus' in response || (response.status === 'updated' && response.shift_id === original.before.id));
+    && ('googleSyncStatus' in response ? response.shiftId === original.before.id : (response.status === 'updated' && response.shift_id === original.before.id));
 }
 
 function ReviewContent({ id }: { id: string }) {
@@ -33,7 +33,7 @@ function ReviewContent({ id }: { id: string }) {
   }
   const identitiesKnown = review?.status === 'confirmation_required' && Boolean(review.references.organization.name && review.references.client.name && review.references.staffs.every(person => person.name));
   return <PageLayout><PageBody maxWidth={false}><Stack spacing={2} sx={{ maxWidth: 760, mx: 'auto', minWidth: 0 }}>
-    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からのシフト取消・削除案を確認</Typography>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からのシフト取消・復元・削除案を確認</Typography>
     {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : review?.status === 'confirmation_required' ? <>
       <Typography>操作: {verb(review.operation)}</Typography>
@@ -45,7 +45,7 @@ function ReviewContent({ id }: { id: string }) {
       <Typography>理由: {review.reason || '指定なし'}</Typography>
       <Typography>関連する記録: {review.before.linked_report_count} 件（記録との関連は保持されます）</Typography>
       <Typography>確認期限: {dateTime(review.expires_at)}（日本時間）</Typography>
-      <Alert severity="warning">{review.operation === 'cancel' ? 'シフトを取消状態にします。' : 'シフトを論理削除し、承認済みの保持方針に従って保持します。'} Google カレンダーにも同期します。</Alert>
+      <Alert severity="warning">{review.operation === 'cancel' ? 'シフトを取消状態にします。' : review.operation === 'restore' ? '取消済みのシフトを公開済みに戻します。重複を再確認し、関連記録・区間は変更しません。' : 'シフトを論理削除し、承認済みの保持方針に従って保持します。'} Google カレンダーにも同期します。</Alert>
       {result ? <Alert severity="success">シフトを{verb(result.operation)}しました。Google 同期状態: {syncLabel(result.googleSyncStatus)}。</Alert>
         : !identitiesKnown ? <Alert severity="warning">対象の名前を確認できないため、この案は確定できません。</Alert>
         : <AppButton intent="danger" onClick={() => void execute()} loading={saving}>この内容で{verb(review.operation)}</AppButton>}

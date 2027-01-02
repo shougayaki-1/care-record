@@ -51,7 +51,7 @@ async function getInternalWorkPermission(
   organizationId: string,
   userId: string,
   action: InternalWorkAction,
-): Promise<{ scope: 'all' | 'assigned' | 'none'; ownStaffId: string | null }> {
+): Promise<{ scope: 'all' | 'assigned' | 'none'; ownStaffId: string | null; owner: boolean }> {
   const sessionClient = await createSessionClient();
   const { data: member, error } = await sessionClient
     .from('organization_members')
@@ -62,7 +62,7 @@ async function getInternalWorkPermission(
   if (error) throw sanitizeDbError(error, 'action.internalWork.membership');
   if (!member) throw new ExpectedActionError('FORBIDDEN', 'この事業所へのアクセス権がありません');
   if (member.role === 'owner') {
-    return { scope: 'all', ownStaffId: await getOptionalMyStaffId(organizationId, userId) };
+    return { scope: 'all', ownStaffId: await getOptionalMyStaffId(organizationId, userId), owner: true };
   }
 
   const { data: roleLinks, error: roleError } = await sessionClient
@@ -78,7 +78,7 @@ async function getInternalWorkPermission(
     .map((permissions) => normalizePermissions(permissions as Parameters<typeof normalizePermissions>[0]).internalWork[action]);
 
   const scope = scopes.includes('all') ? 'all' : scopes.includes('assigned') ? 'assigned' : 'none';
-  return { scope, ownStaffId: await getOptionalMyStaffId(organizationId, userId) };
+  return { scope, ownStaffId: await getOptionalMyStaffId(organizationId, userId), owner: false };
 }
 
 async function getOptionalMyStaffId(organizationId: string, userId: string): Promise<string | null> {
@@ -158,7 +158,14 @@ export async function saveInternalWork(input: SaveInternalWorkInput) {
     if (!result || typeof result.id !== 'string') {
       throw sanitizeDbError({ code: 'invalid_save_result' }, 'action.internalWork');
     }
-    return { success: true, id: result.id };
+    // This is a display coordinate, not an external read grant. Derive it
+    // from the same authenticated, organization-scoped staff lookup used
+    // by this save. Owners' own records use their own consent; proxy
+    // records require the independent owner consent. The receipt RPC
+    // rechecks live account, employment and purpose on every read.
+    const receiptScope: 'own' | 'admin' | null = requestedStaffId === permission.ownStaffId
+      ? 'own' : permission.owner && permission.ownStaffId ? 'admin' : null;
+    return { success: true, id: result.id, receiptScope };
   });
 }
 

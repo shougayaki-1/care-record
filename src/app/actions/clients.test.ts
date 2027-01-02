@@ -4,7 +4,7 @@ import { ExpectedActionError } from '@/utils/errors';
 const mocks = vi.hoisted(() => ({ guard: vi.fn(), client: vi.fn(), from: vi.fn(), rpc: vi.fn(), audit: vi.fn() }));
 vi.mock('@/utils/supabase/auth', () => ({ assertOrgPermission: mocks.guard, createSessionClient: mocks.client }));
 vi.mock('@/utils/supabase/audit', () => ({ recordAuditEvent: mocks.audit }));
-import { createClient, updateClientName, setClientArchived, softDeleteClient, saveClientForm, saveClientAssignments, updateClientGoogleLink, getClientAssignmentPermissionHints } from './clients';
+import { createClient, updateClientName, setClientArchived, softDeleteClient, appendClientFormCandidate, saveClientForm, saveClientAssignments, updateClientGoogleLink, getClientAssignmentPermissionHints } from './clients';
 
 const operations = [
   ['create', () => createClient('org-a', '名前')],
@@ -69,6 +69,34 @@ describe('client action authorization', () => {
     if (['form', 'assignments', 'permission hints'].includes(name)) expect(mocks.rpc).toHaveBeenCalledOnce();
   });
 
+
+  it('confirms each selected client by exact post-save form readback', async()=>{
+    const old=[{id:'old',label:'旧',type:'text',required:false}];
+    const addition=[{id:'new',label:'新',type:'number',required:true}];
+    const schema=[...old,...addition];
+    const scopedQueries:string[]=[];
+    const query=(data:unknown)=>{const q={select:vi.fn(),eq:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data,error:null})};q.select.mockReturnValue(q);q.eq.mockImplementation((key,value)=>{if(key==='client_id')scopedQueries.push(value);return q;});return q;};
+    mocks.rpc.mockResolvedValue({data:schema,error:null});
+    for(const clientId of ['client-a','client-b']){
+      mocks.from.mockImplementation(table=>table==='clients'?query({id:clientId,deleted_at:null}):query({client_id:clientId,schema,updated_at:'2027-01-02T00:00:00Z'}));
+      expect(await appendClientFormCandidate('org-a',clientId,old,addition)).toEqual({ok:true,data:{clientId,schema,addedCount:1,updatedAt:'2027-01-02T00:00:00Z'}});
+    }
+    expect(scopedQueries).toEqual(['client-a','client-b']);
+    expect(mocks.rpc.mock.calls.map(call=>call[1].p_client)).toEqual(['client-a','client-b']);
+    mocks.from.mockImplementation(table=>table==='clients'?query({id:'client-a',deleted_at:null}):query({client_id:'client-b',schema,updated_at:'2027-01-02T00:00:00Z'}));
+    expect(await appendClientFormCandidate('org-a','client-a',old,addition)).toMatchObject({ok:false,error:{code:'VERSION_CONFLICT'}});
+    expect(mocks.rpc).toHaveBeenCalledTimes(3);
+    // Even an exact readback is not success if the returned schema would
+    // replace an existing field rather than append to the previewed prefix.
+    const changed=[{...old[0],label:'変更'},...addition];
+    mocks.rpc.mockResolvedValue({data:changed,error:null});
+    mocks.from.mockImplementation(table=>table==='clients'?query({id:'client-a',deleted_at:null}):query({client_id:'client-a',schema:changed,updated_at:'2027-01-02T00:00:00Z'}));
+    expect(await appendClientFormCandidate('org-a','client-a',old,addition)).toMatchObject({ok:false,error:{code:'VERSION_CONFLICT'}});
+    expect(mocks.rpc).toHaveBeenCalledTimes(4);
+    // Candidate saves are audited by the SQL transaction, not a second
+    // best-effort write after the transaction is committed.
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
 
   it('does not return database details when the target lookup fails', async () => {
     const query = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: 'private database details' } }) };

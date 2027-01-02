@@ -18,7 +18,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { callGasApi } from '@/app/actions/gas';
-import { STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
+import { DEFAULT_TEMPLATE, STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
 import { convertSchemaToReadable, FormItem as HelperFormItem } from '../../../../utils/templateHelper';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -27,12 +27,15 @@ import { useFetchData } from '@/hooks/useFetchData';
 import {
     getClientAssignmentPermissionHints,
     saveClientAssignments,
-    saveClientForm,
+    saveClientForm, appendClientFormCandidate,
     updateClientGoogleLink,
     type AssignmentPermissionHint,
 } from '@/app/actions/clients';
+import { FormDocumentCandidate } from '@/components/clients/FormDocumentCandidate';
 import { FormBuilderTab } from '@/components/clients/FormBuilderTab';
 import { IntegrationsTab } from '@/components/clients/IntegrationsTab';
+import { AssignmentMcpCandidate } from '@/components/clients/AssignmentMcpCandidate';
+import { inspectAssignmentCandidate } from '@/features/mcp/settingsCandidate';
 import { StaffAssignmentTab } from '@/components/clients/StaffAssignmentTab';
 
 import { assignmentKey, isFormSchema, loadSettings } from './clientSettings';
@@ -65,17 +68,20 @@ function SettingsLoader({ orgId, clientId }: Scope) {
 
 function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited<ReturnType<typeof loadSettings>> }) {
     const router = useRouter();
-    const showSetupWizard = useSearchParams().get('setup') === '1';
+    const params = useSearchParams();
+    const showSetupWizard = params.get('setup') === '1';
     const { showToast } = useToast();
     const confirm = useConfirm();
     const { name: clientName, staffs: allStaffs, assignmentsBlocked } = initial;
-    const [tabIndex, setTabIndex] = useState(0);
+    const [tabIndex, setTabIndex] = useState(() => params.get('tab') === 'assignments' ? 1 : 0);
     const [formItems, setFormItems] = useState<FormItem[]>(initial.schema);
     const [assignedStaffIds, setAssignedStaffIds] = useState(initial.ids);
     const [defaultTravelCosts, setDefaultTravelCosts] = useState(initial.costs);
     const [templateId, setTemplateId] = useState(initial.templateId);
     const [savedForm, setSavedForm] = useState(initial.newForm ? null : JSON.stringify(initial.schema));
     const [savedAssignments, setSavedAssignments] = useState(assignmentKey(initial.ids, initial.costs));
+    const [assignmentCandidateAdopted, setAssignmentCandidateAdopted] = useState(false);
+    const [assignmentCandidateNeedsReload, setAssignmentCandidateNeedsReload] = useState(false);
     const [savedTemplate, setSavedTemplate] = useState(initial.templateId.trim());
     const changedTabs = [savedForm !== JSON.stringify(formItems),
         savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()];
@@ -207,17 +213,44 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
     };
 
     const save = () => run('save', async () => {
-        if (!changed || (tabIndex === 1 && assignmentsBlocked)) return;
+        if (!changed || (tabIndex === 1 && (assignmentsBlocked || assignmentCandidateNeedsReload))) return;
         if (tabIndex === 0) {
             await readActionResult(saveClientForm(orgId, clientId, formItems));
             setSavedForm(JSON.stringify(formItems));
             setMessage({ type: 'success', text: 'フォーム設定を保存しました！' });
         } else if (tabIndex === 1) {
+            if (assignmentCandidateAdopted) {
+                const latest = await loadSettings(orgId, clientId);
+                if (!active.current || latest.assignmentsBlocked || assignmentKey(latest.ids, latest.costs) !== savedAssignments) {
+                    setAssignmentCandidateNeedsReload(true);
+                    setMessage({ type: 'error', text: '担当設定が変わりました。画面を開き直して現在の担当を確認してください。' });
+                    return;
+                }
+            }
             const costs = Object.fromEntries(assignedStaffIds
                 .filter(id => defaultTravelCosts[id])
                 .map(id => [id, Number(defaultTravelCosts[id])]));
-            await readActionResult(saveClientAssignments(orgId, clientId, assignedStaffIds, costs));
+            try {
+                await readActionResult(saveClientAssignments(orgId, clientId, assignedStaffIds, costs));
+                if (assignmentCandidateAdopted) {
+                    const verified = await loadSettings(orgId, clientId);
+                    if (!active.current) return;
+                    if (verified.assignmentsBlocked || assignmentKey(verified.ids, verified.costs) !== assignmentKey(assignedStaffIds, defaultTravelCosts)) {
+                        setAssignmentCandidateNeedsReload(true);
+                        setMessage({ type: 'error', text: '候補の保存結果を照合できません。再送信せず、画面を開き直して現在の担当と交通費を確認してください。' });
+                        return;
+                    }
+                }
+            } catch (error) {
+                if (assignmentCandidateAdopted) {
+                    setAssignmentCandidateNeedsReload(true);
+                    setMessage({ type: 'error', text: '候補の保存結果を照合できません。再送信せず、画面を開き直して現在の担当と交通費を確認してください。' });
+                    return;
+                }
+                throw error;
+            }
             setSavedAssignments(assignmentKey(assignedStaffIds, defaultTravelCosts));
+            setAssignmentCandidateAdopted(false);
             setMessage({ type: 'success', text: '担当スタッフを更新しました！' });
         } else {
             await readActionResult(updateClientGoogleLink(orgId, clientId, { templateId }));
@@ -225,6 +258,26 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             setMessage({ type: 'success', text: 'テンプレートIDを保存しました' });
         }
     });
+
+    // The unregistered settings preview uses generated comprehensive IDs;
+    // ordinary record entry instead uses DEFAULT_TEMPLATE. Preserve that
+    // actual default when registering the first document-derived additions.
+    const candidateBase = savedForm === null ? DEFAULT_TEMPLATE : formItems;
+    const appendCandidate = async (additions: FormItem[]) => {
+        if (unsaved || busy || locked.current || !active.current) return false;
+        let confirmed = false;
+        const session = captureWorkspaceSession();
+        await run('save', async () => {
+            const expected = savedForm === null ? null : JSON.parse(savedForm) as FormItem[];
+            const next = await readActionResult(appendClientFormCandidate(orgId, clientId, expected, additions));
+            if (!active.current || session.aborted || next.clientId!==clientId || next.addedCount!==additions.length || !isFormSchema(next.schema)) return;
+            setFormItems(next.schema);
+            setSavedForm(JSON.stringify(next.schema));
+            setMessage({ type: 'success', text: `この利用者のフォームに${next.addedCount}件を追加し、保存結果を確認しました` });
+            confirmed = true;
+        });
+        return confirmed;
+    };
 
     const handleCopy = (sourceType: 'standard' | 'client', sourceId: string) => run('edit', async () => {
         if (!(await confirm({ message: '現在の設定はすべて上書きされます。よろしいですか？' }))) return;
@@ -397,6 +450,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
 
                 <Box role="tabpanel" id="client-settings-panel-0" aria-labelledby="client-settings-tab-0" hidden={tabIndex !== 0}>
                 {tabIndex === 0 && (
+                    <>
+                    <FormDocumentCandidate base={candidateBase} unregistered={savedForm===null} disabled={unsaved || Boolean(busy)} onSave={appendCandidate}/>
                     <FormBuilderTab
                         formItems={formItems}
                         onOpenCopy={() => { setOpenCopyDialog(true); setCopyTab(0); }}
@@ -411,12 +466,20 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         onRemoveOption={removeOption}
                         onMoveOption={moveOption}
                     />
+                    </>
                 )}
                 </Box>
                 <Box role="tabpanel" id="client-settings-panel-1" aria-labelledby="client-settings-tab-1" hidden={tabIndex !== 1}>
                 {tabIndex === 1 && (assignmentsBlocked ? (
                     <Alert severity="warning">現在の担当者一覧では確認できない割当があります。既存の割当を保護するため、担当スタッフの変更・保存を保留しています。記録フォームと帳票・連携は設定できます。</Alert>
                 ) : (
+                    <>
+                    <AssignmentMcpCandidate context={{organizationId:orgId,clientId,staff:allStaffs,ids:assignedStaffIds,costs:defaultTravelCosts}}
+                        disabled={unsaved || Boolean(busy) || assignmentCandidateNeedsReload} onAdopt={raw => {
+                            if (unsaved || busy || locked.current || !active.current || assignmentCandidateNeedsReload) throw Error('現在の設定を確認してください。');
+                            const plan = inspectAssignmentCandidate(raw,{organizationId:orgId,clientId,staff:allStaffs,ids:assignedStaffIds,costs:defaultTravelCosts});
+                            setAssignedStaffIds(plan.ids); setDefaultTravelCosts(plan.costs); setAssignmentCandidateAdopted(true);
+                        }} />
                     <StaffAssignmentTab
                         allStaffs={allStaffs}
                         assignedStaffIds={assignedStaffIds}
@@ -425,6 +488,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         setDefaultTravelCosts={setDefaultTravelCosts}
                         permissionHints={permissionHints}
                     />
+                    </>
                 ))}
                 </Box>
                 <Box role="tabpanel" id="client-settings-panel-2" aria-labelledby="client-settings-tab-2" hidden={tabIndex !== 2}>
@@ -446,7 +510,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             </PageBody>
             <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, py: 1.5, borderTop: 1, borderColor: 'divider', display: 'flex', justifyContent: 'flex-start',
                 bgcolor: 'background.paper', flexShrink: 0 }}>
-                <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)}
+                <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && (assignmentsBlocked || assignmentCandidateNeedsReload))}
                     sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: '12rem' } }}>
                     {busy === 'save' ? '保存中...' : '設定を保存'}
                 </AppButton>

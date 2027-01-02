@@ -331,3 +331,38 @@ it('shows the receipt and detail statuses independently throughout a combined ed
   expect(screen.queryByText(/通知頻度・内容の変更/)).toBeNull();
   expect(save).toHaveProperty('disabled', true);
 });
+
+it('adopts a matching MCP draft only on click and uses normal explicit save with expected current state',async()=>{
+ const org='31500000-0000-4000-8000-000000000001';
+ const desired={...initial,enabled:true,pending_reports:true,frequency:'weekly'};
+ mocks.set.mockResolvedValue({ok:true,data:desired});
+ render(<BusinessAlertSettings organizationId={org} organizationName="合成事業所" />);
+ fireEvent.click(await screen.findByRole('button',{name:'AIの通知設定候補を確認'}));
+ fireEvent.change(screen.getByLabelText('通知設定候補JSON'),{target:{value:JSON.stringify({candidate:{organization_id:org,current:initial,desired}})}});
+ fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+ expect(mocks.set).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'未保存の通知設定に反映'}));
+ expect(mocks.set).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'通知設定を保存'}));
+ await screen.findByText('通知設定を保存しました。');
+ expect(mocks.get).toHaveBeenCalledTimes(1);
+ expect(mocks.set).toHaveBeenCalledExactlyOnceWith(org,desired,initial);
+});
+it('holds a stale notification candidate at save rather than overriding current settings',async()=>{
+ const org='31500000-0000-4000-8000-000000000001';
+ const desired={...initial,enabled:true,pending_reports:true};
+ mocks.get.mockResolvedValueOnce({ok:true,data:initial}).mockResolvedValueOnce({ok:true,data:{...initial,frequency:'weekly'}});
+ mocks.set.mockResolvedValue({ok:false,error:{code:'VALIDATION_ERROR',message:'通知設定が変更されました。現在の設定を確認してください。'}});
+ render(<BusinessAlertSettings organizationId={org} organizationName="合成事業所" />);
+ fireEvent.click(await screen.findByRole('button',{name:'AIの通知設定候補を確認'}));
+ fireEvent.change(screen.getByLabelText('通知設定候補JSON'),{target:{value:JSON.stringify({candidate:{organization_id:org,current:initial,desired}})}});
+ fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+ fireEvent.click(screen.getByRole('button',{name:'未保存の通知設定に反映'}));
+ fireEvent.click(screen.getByRole('button',{name:'通知設定を保存'}));
+ await screen.findByText('通知設定が変更されました。現在の設定を確認してください。');
+ expect(mocks.set).toHaveBeenCalledExactlyOnceWith(org,desired,initial);
+ expect((screen.getByRole('button',{name:'通知設定を保存'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.click(screen.getByRole('button',{name:'現在の通知設定を再取得'}));
+ await screen.findByRole('switch',{name:'業務通知を受け取る'});
+ expect((screen.getByRole('radio',{name:'毎週'}) as HTMLInputElement).checked).toBe(true);
+});

@@ -14,6 +14,8 @@ let controls: ReviewControls;
 type Sort = { column: string; ascending: boolean };
 
 const mocks = vi.hoisted(() => ({
+  target: '',
+  candidateFilter: vi.fn(),
   read: vi.fn(),
   candidatePage: vi.fn(),
   rpc: vi.fn(),
@@ -21,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   org: { id: 'org-1', effectivePermissions: { management: { reports: true } } },
 }));
 
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mocks.target) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: mocks.org }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('@/components/ui/ToastProvider', () => ({
@@ -41,7 +44,7 @@ vi.mock('@/lib/supabase', () => ({
       const ordering: Sort[] = [];
       const query = {
         select: () => query,
-        eq: (field: string, value: string) => { if (field === 'organization_id') organizationId = value; return query; },
+        eq: (field: string, value: string) => { if (field === 'organization_id') organizationId = value; if (field === 'id') mocks.candidateFilter(value); return query; },
         order: (column: string, { ascending = true } = {}) => {
           ordering.push({ column, ascending });
           return query;
@@ -87,6 +90,7 @@ const readSuccess = (table: string) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.target = '';
   mocks.org = { id: 'org-1', effectivePermissions: { management: { reports: true } } };
   mocks.read.mockImplementation(readSuccess);
   mocks.candidatePage.mockImplementation((organizationId) => mocks.read('ai_import_candidates', organizationId));
@@ -414,4 +418,36 @@ describe('reviewed candidate approval', () => {
     expect(screen.getByText(/承認結果を確認できません/)).toBeTruthy();
     expect(screen.queryByText(/private transport details/)).toBeNull();
   });
+});
+
+it('filters an explicit MCP candidate to the current Web organization without approving it', async () => {
+  const id = 'dddddddd-0000-4000-8000-000000000001';
+  mocks.target = 'candidate_id=' + id;
+  mocks.candidatePage.mockResolvedValue({ data: [{ ...candidate, id }], error: null });
+  render(<Page />);
+  expect(await screen.findByText('合成候補.pdf:pending')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '候補一覧に戻る' }).getAttribute('href')).toBe('/app/ai-candidates');
+  expect(mocks.candidateFilter).toHaveBeenCalledWith(id);
+  expect(mocks.candidatePage).toHaveBeenCalledWith('org-1', expect.any(Array), 1);
+  expect(mocks.approve).not.toHaveBeenCalled();
+});
+it('does not turn an ambiguous or invalid MCP link into an unfiltered candidate list', async () => {
+  mocks.target = 'candidate_id=not-a-uuid&candidate_id=another';
+  render(<Page />);
+  expect(await screen.findByText('候補IDを確認できません。候補一覧から選択してください。')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '候補一覧に戻る' }).getAttribute('href')).toBe('/app/ai-candidates');
+  expect(mocks.candidatePage).not.toHaveBeenCalled();
+});
+
+it('allows returning to the pending list when the selected candidate has been processed', async () => {
+  mocks.target = 'candidate_id=dddddddd-0000-4000-8000-000000000001';
+  mocks.candidatePage.mockResolvedValueOnce({ data: [], error: null });
+  const view = render(<Page />);
+  expect(await screen.findByText(/指定した候補はこの事業所で確認できません/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: '候補一覧に戻る' }).getAttribute('href')).toBe('/app/ai-candidates');
+  mocks.target = '';
+  view.rerender(<Page />);
+  expect(await screen.findByText('合成候補.pdf:pending')).toBeTruthy();
+  expect(mocks.candidatePage).toHaveBeenLastCalledWith('org-1', expect.any(Array), 100);
+  expect(mocks.approve).not.toHaveBeenCalled();
 });

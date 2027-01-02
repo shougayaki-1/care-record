@@ -15,7 +15,10 @@ import { getServiceTypes, type ServiceType } from '@/app/actions/serviceTypes';
 import { getStaffRoles, type StaffRole } from '@/app/actions/staffRoles';
 import type { ClientData, StaffData, ShiftPatternFormData } from '@/features/shifts/types';
 import { useToast } from '@/components/ui/ToastProvider';
-import { AppButton, AppDialog, DateTimeField, SelectField } from '@/components/ui';
+import { AppButton, AppDialog, AppTextField, DateTimeField, SelectField } from '@/components/ui';
+
+import { importPatternReview, previewPatternDraft, type PatternReviewDays } from '@/features/shifts/mcpPatternDraftReview';
+import type { ShiftPatternDraft } from '../../../supabase/functions/_shared/mcp-shift-pattern-candidates';
 
 type Props = {
     open: boolean;
@@ -25,6 +28,8 @@ type Props = {
     staffs: StaffData[];
     organizationId: string;
     initialData?: ShiftPatternFormData | null;
+    targetMonth?: string;
+    onReviewDays?: (days:PatternReviewDays) => void;
 };
 
 type SegmentDraft = {
@@ -86,7 +91,7 @@ const normalizeTimeInput = (time: string) => time ? time.slice(0, 5) : '';
 
 const toPayloadTime = (time: string) => time.length === 5 ? `${time}:00` : time;
 
-export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, organizationId, initialData }: Props) => {
+export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, organizationId, initialData, targetMonth, onReviewDays }: Props) => {
     const { showToast } = useToast();
     const [loading, setLoading] = useState(false);
     const [saveError, setSaveError] = useState<unknown>(null);
@@ -102,6 +107,12 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
     const [selectedDays, setSelectedDays] = useState<string[]>([]);
     const [selectedWeeks, setSelectedWeeks] = useState<string[]>([]);
     const [autoAssign, setAutoAssign] = useState(true);
+    const [candidateText, setCandidateText] = useState('');
+    const [candidate, setCandidate] = useState<ShiftPatternDraft | null>(null);
+    const [candidateError, setCandidateError] = useState('');
+    const [candidatePreview, setCandidatePreview] = useState<ReturnType<typeof previewPatternDraft>>([]);
+    const [candidateApplied, setCandidateApplied] = useState(false);
+    const [reviewDays,setReviewDays]=useState<PatternReviewDays|null>(null);
 
     useEffect(() => {
         if (open) {
@@ -116,6 +127,11 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                 });
             queueMicrotask(() => {
               setSaveError(null);
+              setCandidateText('');
+              setCandidate(null);
+              setCandidateError('');
+              setCandidatePreview([]);
+              setCandidateApplied(false);setReviewDays(null);
               if (initialData) {
                 setClientId(initialData.client_id || '');
                 setStartTime(initialData.start_time ? initialData.start_time.slice(0, 5) : '10:00');
@@ -153,6 +169,38 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
             });
         }
     }, [open, initialData, organizationId, showToast]);
+
+    const checkCandidate = () => {
+        setCandidate(null);
+        setCandidatePreview([]);
+        setCandidateError('');
+        setCandidateApplied(false);setReviewDays(null);
+        try {
+            const {draft,days}=importPatternReview(candidateText,{organizationId,clients,staffs,serviceTypes,staffRoles},targetMonth);
+            setReviewDays(days);
+            if(initialData && draft.client_id !== initialData.client_id.toLowerCase()) throw new Error('編集するひな形の利用者と候補が一致しません。別のひな形を選択してください。');
+            if(targetMonth) setCandidatePreview(previewPatternDraft(draft,targetMonth));
+            setCandidate(draft);
+        } catch(error) {
+            setCandidateError(error instanceof Error ? error.message : '候補を確認できませんでした。');
+        }
+    };
+    const applyCandidate = () => {
+        if(!candidate || candidate.organization_id !== organizationId.toLowerCase()) return;
+        setClientId(candidate.client_id);
+        setStartTime(candidate.start_time);
+        setEndTime(candidate.end_time);
+        setFreq(candidate.recurrence?.frequency??'WEEKLY');
+        setIntervalCount(candidate.recurrence?.frequency==='WEEKLY'?candidate.recurrence.interval:1);
+        setSelectedDays(candidate.weekdays);
+        setSelectedWeeks(candidate.recurrence?.frequency==='MONTHLY'?candidate.recurrence.weeks.map(String):[]);
+        setAutoAssign(false);
+        setSegments(candidate.segments.map(s=>({
+            service_type_id:s.service_type_id??'',start_time:s.start_time,end_time:s.end_time,
+            staffs:s.staffs.map(st=>({staff_id:st.staff_id,staff_role_id:st.staff_role_id??''})),
+        })));
+        setCandidateApplied(true);
+    };
 
     const handleSave = async () => {
         if (segments.length === 0) {
@@ -214,6 +262,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                 segments: payloadSegments,
                 autoAssign: !initialData ? autoAssign : false,
             }, initialData?.id);
+            if(candidateApplied&&reviewDays)onReviewDays?.(reviewDays);
             onClose();
         } catch (e) {
             console.error(e);
@@ -260,6 +309,31 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
         >
                 <Stack spacing={3}>
                     {saveError != null && <Alert severity="error" action={needsActionRecovery(saveError) ? <RecoveryLogoutButton /> : undefined}>{getActionErrorMessage(saveError, 'ひな形の保存に失敗しました')}</Alert>}
+                    <Box component="details">
+                        <Typography component="summary" variant="body2" sx={{ cursor:'pointer' }}>MCPのひな形候補を取り込む</Typography>
+                        <Stack spacing={1.5} sx={{ mt:1.5 }}>
+                            <Typography variant="body2" color="text.secondary">候補の review_payload JSON を1件だけ貼り付け、現在の設定と比較してからフォームへ反映します。保存・月次展開は別操作です。</Typography>
+                            <AppTextField label="ひな形候補のJSON" value={candidateText} multiline minRows={3} fullWidth
+                                onChange={e=>{setCandidateText(e.target.value);setCandidate(null);setCandidateError('');setCandidatePreview([]);setCandidateApplied(false);setReviewDays(null);}} />
+                            <Box><AppButton variant="outlined" onClick={checkCandidate} disabled={!candidateText.trim()||loading}>候補を確認</AppButton></Box>
+                            {candidateError&&<Alert severity="warning">{candidateError}</Alert>}
+                            {candidate&&<>
+                                <Typography variant="subtitle2">現在の設定 → 候補</Typography>
+                                <Typography variant="body2">{initialData?initialData.start_time.slice(0,5)+'〜'+initialData.end_time.slice(0,5)+' ／ '+initialData.rrule:'新規'} → {candidate.start_time}〜{candidate.end_time}／{candidate.recurrence?.frequency==='MONTHLY'?'毎月 第'+candidate.recurrence.weeks.join('・')+'週':(candidate.recurrence?.interval??1)===1?'毎週':candidate.recurrence?.interval+'週間に1回（各月初起点）'} {candidate.weekdays.map(d=>DAYS_OF_WEEK.find(w=>w.value===d)?.label??d).join('・')}</Typography>
+                                {initialData?.shift_pattern_segments?.map((seg,i)=><Typography key={seg.id} variant="body2" color="text.secondary">現在の区間 {i+1}：{seg.start_time.slice(0,5)}〜{seg.end_time.slice(0,5)}／{seg.shift_pattern_segment_staffs.map(st=>(staffs.find(s=>s.id===st.staff_id)?.name??st.staff_id)+(st.staff_role_id?'（'+(staffRoles.find(r=>r.id===st.staff_role_id)?.name??'役割名未取得')+'）':'')).join('、')}</Typography>)}
+                                {candidate.segments.map((seg,i)=><Typography key={i} variant="body2">候補の区間 {i+1}：{seg.start_time}〜{seg.end_time}／{seg.service_type_id?(serviceTypes.find(t=>t.id===seg.service_type_id)?.name??'サービス名未取得')+'／':''}{seg.staffs.map(st=>(staffs.find(s=>s.id===st.staff_id)?.name??st.staff_id)+(st.staff_role_id?'（'+(staffRoles.find(r=>r.id===st.staff_role_id)?.name??'役割名未取得')+'）':'')).join('、')}</Typography>)}
+                                {targetMonth&&<Typography variant="body2">{targetMonth} の暦日出現：{candidatePreview.length}件（{candidatePreview.map(x=>x.day.slice(8)).join('、')}日）。新規登録件数ではありません。</Typography>}
+                                {reviewDays ? <Alert severity={reviewDays.exceptions.length||reviewDays.unverifiedDays.length?'warning':'info'}>
+                                    {reviewDays.exceptions.map(e=><Typography key={e.line} variant="body2">{e.date}：例外 {e.start}〜{e.end}（資料 {e.line}行）／{e.segments.join('；')}</Typography>)}
+                                    {reviewDays.unverifiedDays.length>0&&<Typography variant="body2">未確認日：{reviewDays.unverifiedDays.join('、')}</Typography>}
+                                    例外・未確認日は自動変更しません。この画面で保存から月展開・個別調整まで進めてください。再読込や別日の再開時は元の候補を取り込み直し、例外を確認してください。
+                                </Alert>:<Alert severity="warning">定型だけの候補です。資料の例外・未確認日が含まれていません。</Alert>}
+                                <Typography variant="body2" color="text.secondary">基本担当者は自動追加しません。</Typography>
+                                <Box><AppButton variant="outlined" onClick={applyCandidate} disabled={candidateApplied||loading}>フォームに反映</AppButton></Box>
+                                {candidateApplied&&<Typography variant="body2" role="status">フォームに反映しました。確認後に既存の保存操作を行ってください。</Typography>}
+                            </>}
+                        </Stack>
+                    </Box>
                     <SelectField
                         required
                         label="利用者"

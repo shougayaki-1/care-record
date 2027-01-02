@@ -291,3 +291,45 @@ it('keeps the staff choice editable if the roster shrinks during unconfirmed sea
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-1' }));
 });
+
+describe('internal work candidate explicit prefill',()=>{
+ const organizationId='85700000-0000-4000-8000-000000000001',staffId='85700000-0000-4000-8000-000000000002';
+ const candidate={kind:'care-record-internal-work-v1',organization_id:organizationId,staff_id:staffId,title:'合成研修',work_type:'training',
+   start_at:'2027-01-02T09:00:00+09:00',end_at:'2027-01-02T12:00:00+09:00',work_hours:2,note:'合成備考'};
+ function openCandidate(onSaved=vi.fn()){
+   render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId={organizationId}
+     staffOptions={[{id:staffId,name:'合成職員'}]} mcpPrefill onClose={vi.fn()} onSaved={onSaved}/></ThemeProvider>);
+   return screen.getByRole('dialog',{name:'内勤を記録'});
+ }
+ function paste(dialog:HTMLElement,value:unknown){
+   fireEvent.change(within(dialog).getByLabelText('入力候補JSON'),{target:{value:JSON.stringify(value)}});
+   fireEvent.click(within(dialog).getByRole('button',{name:'候補を確認'}));
+ }
+ it('requires preview, apply, then genuine save using existing payload',async()=>{
+   const onSaved=vi.fn();
+   save.mockResolvedValue({ok:true,data:{success:true,id:'work-1',receiptScope:'own'}});
+   const dialog=openCandidate(onSaved);
+   expect(within(dialog).getByRole('button',{name:'保存'})).toHaveProperty('disabled',true);paste(dialog,candidate);
+   expect(within(dialog).getByRole('button',{name:'この候補を入力に反映する'})).toBeTruthy();
+   expect(save).not.toHaveBeenCalled();
+   fireEvent.click(within(dialog).getByRole('button',{name:'この候補を入力に反映する'}));
+   expect(save).not.toHaveBeenCalled();
+   expect(within(dialog).getByLabelText('件名',{exact:false})).toHaveProperty('value','合成研修');
+   fireEvent.click(within(dialog).getByRole('button',{name:'保存'}));
+   await waitFor(()=>expect(save).toHaveBeenCalledOnce());
+   expect(save).toHaveBeenCalledWith(expect.objectContaining({organizationId,staffId,title:'合成研修',workType:'training',
+      startAt:'2027-01-02T00:00:00.000Z',endAt:'2027-01-02T03:00:00.000Z',workHours:2,note:'合成備考'}));
+   await waitFor(()=>expect(onSaved).toHaveBeenCalledWith({organizationId,staffId,recordId:'work-1',
+     requestId:save.mock.calls[0][0].idempotencyKey,scope:'own'}));
+ });
+ it('rejects wrong staff and dirty input without modifying fields',()=>{
+   const dialog=openCandidate();
+   paste(dialog,{...candidate,staff_id:organizationId});
+   expect(within(dialog).queryByRole('button',{name:'この候補を入力に反映する'})).toBeNull();
+   fireEvent.change(within(dialog).getByLabelText('件名',{exact:false}),{target:{value:'編集済み'}});
+   paste(dialog,candidate);
+   expect(within(dialog).queryByRole('button',{name:'この候補を入力に反映する'})).toBeNull();
+   expect(within(dialog).getByLabelText('件名',{exact:false})).toHaveProperty('value','編集済み');
+   expect(save).not.toHaveBeenCalled();
+ });
+});

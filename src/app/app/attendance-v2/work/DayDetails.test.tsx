@@ -78,3 +78,52 @@ it('requires a reason when confirming a past nonwork day that has an actual punc
     operation:'event',staff:staff.id,date:ready.workDate,pin,command:{verb:'submit',kind:'nonwork',reason:'誤打刻を確認した'},
   })})]);
 });
+
+const org=id(8);
+const own={...staff,mine:true};
+const draftBase={kind:'care-record-work-action-v1',organization_id:org,staff_id:staff.id,day:ready.workDate,previous_id:null};
+function showCandidate(day:WorkDay,action:'manual'|'leave'){
+ render(<DayDetails day={day} staff={own} employee approval enabled today={today}
+   operations={operations} reviews={[]} returnHref="/app/attendance-v2/me/work" onSource={()=>{}}
+   prefill={{organizationId:org,staffId:staff.id,action}}/>);
+}
+function pasteWorkCandidate(value:unknown){
+ fireEvent.change(screen.getByLabelText('勤務・休暇の入力候補JSON'),{target:{value:JSON.stringify(value)}});
+ fireEvent.click(screen.getByRole('button',{name:'候補を確認'}));
+}
+it('own supplement candidate only fills existing form after explicit review and normal save',()=>{
+ showCandidate(ready,'manual');
+ const value={...draftBase,action:'manual',work_kind:'work',start:39600,end:40500,reason:'合成研修'};
+ pasteWorkCandidate(value);
+ expect(operations.run).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'この候補を入力に反映する'}));
+ expect(operations.run).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'勤務を申請'}));
+ expect(operations.run).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({mutation:expect.objectContaining({
+   operation:'event',staff:staff.id,date:ready.workDate,pin,employee:true,
+   command:{verb:'submit',eventId:undefined,kind:'work',start:39600,end:40500,reason:'合成研修'},
+ })})]);
+});
+it('rejects cross-staff and dirty supplement forms without overwriting',()=>{
+ showCandidate(ready,'manual');
+ const value={...draftBase,action:'manual',work_kind:'work',start:39600,end:40500,reason:'合成研修'};
+ pasteWorkCandidate({...value,staff_id:org});
+ expect(screen.queryByRole('button',{name:'この候補を入力に反映する'})).toBeNull();
+ fireEvent.change(screen.getByLabelText(/^補完・訂正の理由/),{target:{value:'既存入力'}});
+ pasteWorkCandidate(value);
+ expect(screen.queryByRole('button',{name:'この候補を入力に反映する'})).toBeNull();
+ expect(screen.getByDisplayValue('既存入力')).toBeTruthy();
+ expect(operations.run).not.toHaveBeenCalled();
+});
+it('own leave candidate selects only a real eligible lot and never autoconfirms',()=>{
+ const lot={id:id(5),label:'年次有給休暇',paid:true,valid_from:'2027-01-01',expires:'2027-12-31',day_minutes:480,
+   full_day:true,half_boundary:240,remaining:4800,hourly:300,required:null,due:null};
+ showCandidate({...ready,lots:[lot]},'leave');
+ pasteWorkCandidate({...draftBase,action:'leave',leave_id:lot.id,unit:'hour',start:36000,end:39600,reason:''});
+ fireEvent.click(screen.getByRole('button',{name:'この候補を入力に反映する'}));
+ expect(operations.run).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'休暇を申請'}));
+ expect(operations.run).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({mutation:expect.objectContaining({
+  employee:true,date:ready.workDate,pin,command:{verb:'submit',eventId:undefined,kind:'leave',leaveId:lot.id,unit:'hour',start:36000,end:39600,reason:''}
+ })})]);
+});

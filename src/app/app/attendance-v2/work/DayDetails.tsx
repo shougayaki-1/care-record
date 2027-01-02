@@ -12,8 +12,14 @@ import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
 import { ExternalEvidence, ExternalForm } from './ExternalWork';
 import { ClaimReview } from './ClaimReview';
 import { workRecalculationHref, workSourceHref } from '@/features/attendance/work/sourceLocation';
+import { WorkActionPaste, type PrefillContext } from './WorkActionPrefill';
+import type { WorkActionPrefill } from '../../../../../supabase/functions/_shared/work-action-prefill';
 
 type Submit = (command: EventCommand) => Promise<boolean>;
+type Prefill={organizationId:string;staffId:string;action:'manual'|'leave'};
+function pasteContext(prefill:Prefill|undefined,day:WorkDay,action:Prefill['action'],previous?:WorkEvent):PrefillContext|undefined {
+  return prefill?.action===action&&day.pin?{...prefill,day:day.workDate,previousId:previous?.id??null}:undefined;
+}
 const kinds = {external:'他社勤務',work:'勤務補完',break:'休憩',subtract:'勤務の短縮',leave:'休暇',nonwork:'非勤務','clock-in':'出勤打刻','clock-out':'退勤打刻'};
 const states = {pending:'承認待ち',confirmed:'確認済み',remanded:'差戻し',cancelled:'取消済み'};
 const sourceStates = {pending:'承認待ち',approved:'承認済み',remanded:'差戻し',conflict:'要訂正'};
@@ -125,18 +131,34 @@ function SecondsFields({start,end,onStart,onEnd}:{start:string;end:string;onStar
   </>;
 }
 
-function LeaveForm({day,save,disabled,previous,heading=true}:{day:WorkDay;save:Submit;disabled:boolean;previous?:WorkEvent;heading?:boolean}) {
+function LeaveForm({day,save,disabled,previous,heading=true,prefill}:{day:WorkDay;save:Submit;disabled:boolean;previous?:WorkEvent;heading?:boolean;prefill?:PrefillContext}) {
   const [lotId,setLot] = useState(previous?.leaveId ?? '');
   const [unit,setUnit] = useState<string>(previous?.unit ?? '');
   const [start,setStart] = useState(previous ? clock(previous.start) : '');
   const [end,setEnd] = useState(previous ? clock(previous.end) : '');
   const [reason,setReason] = useState('');
+  const [prefillUnit,setPrefillUnit]=useState<string|null>(null);
+  const [prefilled,setPrefilled]=useState(false);
+  const [prefillSubmitted,setPrefillSubmitted]=useState(false);
   const lot = day.lots.find(l=>l.id===lotId);
   const lo = clockSeconds(start);
   const hi = clockSeconds(end);
-  const valid = lot && unit && (unit!=='hour' || (lo<hi && (hi-lo)%3600===0)) && (!previous || reason.trim());
+  const supports=(l:WorkDay['lots'][number]|undefined,u:string)=>Boolean(l&&(u==='day'?l.full_day:u==='am'||u==='pm'?l.half_boundary:u==='hour'?l.hourly:false));
+  function canApply(c:WorkActionPrefill){
+    return !disabled&&!prefillSubmitted&&c.action==='leave'&&lotId===(previous?.leaveId??'')&&unit===(previous?.unit??'')&&
+      start===(previous?clock(previous.start):'')&&end===(previous?clock(previous.end):'')&&!reason&&
+      (!c.leave_id||supports(day.lots.find(l=>l.id.toLowerCase()===c.leave_id),c.unit));
+  }
+  function apply(c:WorkActionPrefill){
+    if(c.action!=='leave'||!canApply(c))return;
+    const selected=day.lots.find(l=>l.id.toLowerCase()===c.leave_id);
+    setLot(selected?.id??'');setUnit(c.unit);setPrefillUnit(c.unit);setPrefilled(true);
+    setStart(c.start===null?'':clock(c.start));setEnd(c.end===null?'':clock(c.end));setReason(c.reason);
+  }
+  const valid = lot && supports(lot,unit) && (unit!=='hour' || (lo<hi && (hi-lo)%3600===0)) && (!previous || reason.trim());
   return <Stack spacing={1.5}>
     {heading && <Typography component="h3" variant="subtitle1" fontWeight={500}>休暇</Typography>}
+    {prefill&&<WorkActionPaste context={prefill} locked={disabled} canApply={canApply} apply={apply}/>}
     {day.lots.map(l=><Stack key={l.id}>
       <Typography variant="body2">{l.label}（{l.paid?'有給':'無給'}）　残り{duration(l.remaining*60)}　{dateShift(l.expires,-1)}まで</Typography>
       {l.hourly!==null && <Typography variant="body2">うち時間休 {duration(l.hourly*60)}</Typography>}
@@ -144,24 +166,27 @@ function LeaveForm({day,save,disabled,previous,heading=true}:{day:WorkDay;save:S
     </Stack>)}
     {!day.lots.length ? <Typography variant="body2">この日に使える休暇がありません。付与期間・残数を担当者に確認してください。</Typography> : <>
       <SelectField label="使用する休暇" value={lotId} options={day.lots.map(l=>({value:l.id,label:l.label}))}
-        onChange={v=>{setLot(v);setUnit('');}}/>
+        onChange={v=>{setLot(v);const next=day.lots.find(l=>l.id===v);setUnit(prefillUnit&&supports(next,prefillUnit)?prefillUnit:'');setPrefillUnit(null);}}/>
       {lot && <SelectField label="取得単位" value={unit} onChange={setUnit}
         options={[{value:'day',label:'1日',disabled:!lot.full_day},
           {value:'am',label:'午前',disabled:!lot.half_boundary},{value:'pm',label:'午後',disabled:!lot.half_boundary},
           {value:'hour',label:'時間単位',disabled:!lot.hourly}]}/>}
       {unit==='hour' && <SecondsFields start={start} end={end} onStart={setStart} onEnd={setEnd}/>}
       {previous && <AppTextField label="再申請理由" required value={reason} onChange={e=>setReason(e.target.value)}/>}
-      <AppButton variant="outlined" disabled={disabled || !valid}
-        onClick={()=>void save({verb:previous?'resubmit':'submit',eventId:previous?.id,kind:'leave',leaveId:lotId,
-          unit:unit==='hour'||unit==='am'||unit==='pm'?unit:'day', ...(unit==='hour'?{start:lo,end:hi}:{}),reason})}>
+      <AppButton variant="outlined" disabled={disabled || !valid || prefillSubmitted}
+        onClick={()=>void (async()=>{
+          const ok=await save({verb:previous?'resubmit':'submit',eventId:previous?.id,kind:'leave',leaveId:lotId,
+            unit:unit==='hour'||unit==='am'||unit==='pm'?unit:'day', ...(unit==='hour'?{start:lo,end:hi}:{}),reason});
+          if(ok&&prefilled)setPrefillSubmitted(true);
+        })()}>
         {previous?'休暇を再申請':'休暇を申請'}
       </AppButton>
     </>}
   </Stack>;
 }
 
-function ManualForm({day,save,disabled,employee,approval,previous,heading=true}:{
-  day:WorkDay;save:Submit;disabled:boolean;employee:boolean;approval:boolean;previous?:WorkEvent;heading?:boolean;
+function ManualForm({day,save,disabled,employee,approval,previous,heading=true,prefill}:{
+  day:WorkDay;save:Submit;disabled:boolean;employee:boolean;approval:boolean;previous?:WorkEvent;heading?:boolean;prefill?:PrefillContext;
 }) {
   const [duty,setDuty] = useState<string>(previous?.continued?'continue':'');
   const [kind,setKind] = useState<string>(previous?.kind ?? 'work');
@@ -170,22 +195,38 @@ function ManualForm({day,save,disabled,employee,approval,previous,heading=true}:
   const [reason,setReason] = useState('');
   const lo = clockSeconds(start);
   const hi = clockSeconds(end);
+  const [prefilled,setPrefilled]=useState(false);
+  const [prefillSubmitted,setPrefillSubmitted]=useState(false);
   const correctNonwork = employee && day.nonwork && kind==='work';
   const submitting = employee && (correctNonwork || approval || kind!=='work');
   const chooseDuty = kind==='work' && ((lo===0 && day.allowMidnight)
     || (day.previousDutyPin && lo<=(day.continuationUntil ?? 0)));
+  function canApply(c:WorkActionPrefill){
+    return !disabled&&!prefillSubmitted&&c.action==='manual'&&kind===(previous?.kind??'work')&&duty===(previous?.continued?'continue':'')&&
+      start===(previous?clock(previous.start):'')&&end===(previous?clock(previous.end):'')&&!reason&&
+      (!previous||c.work_kind===previous.kind)&&(!day.nonwork||c.work_kind==='work');
+  }
+  function apply(c:WorkActionPrefill){
+    if(c.action!=='manual'||!canApply(c))return;
+    setKind(c.work_kind);setStart(clock(c.start));setEnd(clock(c.end));setReason(c.reason);setPrefilled(true);
+    // Existing continuity/overnight decision remains explicitly selected in Web.
+  }
   const punches = day.history.filter(e => e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out'));
-  const submit = () => save({
+  const submit = async () => {
+    const ok=await save({
     verb:previous?'resubmit':'submit',eventId:previous?.id,kind:kind==='break'||kind==='subtract'?kind:'work',
     start:lo,end:hi,reason,
     ...(chooseDuty && duty==='continue'
       ? day.previousDutyPin ? {continuityPin:day.previousDutyPin} : {continueAtMidnight:true as const}
       : {}),
     ...(chooseDuty && duty==='separate' ? {separateDuty:true as const}:{}),
-  });
+    });
+    if(ok&&prefilled)setPrefillSubmitted(true);
+  };
   return <Stack spacing="0.75rem">
     {heading && <Typography component="h3" variant="subtitle1" fontWeight={500}>{correctNonwork?'非勤務日の訂正申請':previous?'申請の訂正':'勤務の補完・訂正'}</Typography>}
     {correctNonwork && <Alert severity="info">実際に勤務した時間を入力してください。承認されると非勤務の確定が取り消され、勤務に反映されます。</Alert>}
+    {prefill&&<WorkActionPaste context={prefill} locked={disabled} canApply={canApply} apply={apply}/>}
     {!previous && !correctNonwork && <SelectField label="補完・訂正内容" value={kind} options={manualOptions} onChange={setKind}/>}
     <Typography variant="body2" color="text.secondary">{kind==='work'
       ? '原本にない実働だけを追加します。打刻の間や訪問の空き時間は自動で計上されません。'
@@ -204,14 +245,14 @@ function ManualForm({day,save,disabled,employee,approval,previous,heading=true}:
     {start && end && !(lo<hi) && <Alert severity="warning">終了は開始より後にしてください。</Alert>}
     <AppTextField required label="補完・訂正の理由" value={reason} onChange={e=>setReason(e.target.value)}
       slotProps={{inputLabel:{shrink:true},htmlInput:{maxLength:500}}}/>
-    <AppButton disabled={disabled || !reason.trim() || !(lo<hi) || Boolean(chooseDuty && !duty)} onClick={()=>void submit()}>
+    <AppButton disabled={disabled || prefillSubmitted || !reason.trim() || !(lo<hi) || Boolean(chooseDuty && !duty)} onClick={()=>void submit()}>
       {previous ? '訂正して再申請' : correctNonwork?'非勤務の訂正を申請':submitting?'勤務を申請':kind==='work'?'勤務を追加':'訂正を反映'}
     </AppButton>
   </Stack>;
 }
 
-function EventCard({day,item,employee,approval,save,disabled}:{
-  day:WorkDay;item:WorkEvent;employee:boolean;approval:boolean;save:Submit;disabled:boolean;
+function EventCard({day,item,employee,approval,save,disabled,prefill}:{
+  day:WorkDay;item:WorkEvent;employee:boolean;approval:boolean;save:Submit;disabled:boolean;prefill?:Prefill;
 }) {
   const [action,setAction] = useState<'remand'|'cancel'|'resubmit'|null>(null);
   const [reason,setReason] = useState('');
@@ -243,8 +284,8 @@ function EventCard({day,item,employee,approval,save,disabled}:{
       {cancel && <AppButton disabled={disabled} variant="text" intent="danger" onClick={()=>setAction('cancel')}>{kinds[item.kind]}を取り消す</AppButton>}
     </Stack>}
     {action==='resubmit' && (item.kind==='external' ? <ExternalForm save={save} disabled={disabled} previous={item}/> :
-      item.kind==='leave' ? <LeaveForm day={day} previous={item} save={save} disabled={disabled}/> :
-      <ManualForm day={day} previous={item} save={save} disabled={disabled} employee={employee} approval={approval}/>)}
+      item.kind==='leave' ? <LeaveForm day={day} previous={item} save={save} disabled={disabled} prefill={item.mine&&employee?pasteContext(prefill,day,'leave',item):undefined}/> :
+      <ManualForm day={day} previous={item} save={save} disabled={disabled} employee={employee} approval={approval} prefill={item.mine&&employee?pasteContext(prefill,day,'manual',item):undefined}/>)}
     {(action==='remand'||action==='cancel') && <>
       <AppTextField required label={action==='remand'?'差戻しの理由':'取消理由'} value={reason} onChange={e=>setReason(e.target.value)}/>
       <AppButton intent="warning" disabled={disabled || !reason.trim()} onClick={()=>void save({verb:action,eventId:item.id,reason})}>
@@ -257,8 +298,8 @@ function EventCard({day,item,employee,approval,save,disabled}:{
 
 // Native disclosures keep the same mounted form and the same formal action.
 // No new draft/approval paths; the user chooses when an optional form is needed.
-function TaskDetails({label,children}:{label:string;children:ReactNode}) {
-  return <Box component="details" sx={{
+function TaskDetails({label,children,initialOpen}:{label:string;children:ReactNode;initialOpen?:boolean}) {
+  return <Box component="details" open={initialOpen||undefined} sx={{
     minWidth:0,
     '& > summary':{cursor:'pointer',minHeight:44,py:1,overflowWrap:'anywhere',fontWeight:500,color:'text.primary'},
   }}>
@@ -267,18 +308,21 @@ function TaskDetails({label,children}:{label:string;children:ReactNode}) {
   </Box>;
 }
 
-export function DayDetails({day,staff,employee,approval,enabled,today,operations,canReviewInternal,onClose,returnHref,reviews,onSource,ruleSettingsHref}:{
+export function DayDetails({day,staff,employee,approval,enabled,today,operations,canReviewInternal,onClose,returnHref,reviews,onSource,ruleSettingsHref,prefill}:{
   returnHref:string;
   onSource:(id:string)=>void;
   reviews:InternalReview[];
   onClose?:()=>void;
   canReviewInternal?:boolean;
   ruleSettingsHref?:string;
+  prefill?:Prefill;
   day:WorkDay;staff:WorkStaff;employee:boolean;approval:boolean;enabled:boolean;today:string;operations:WorkOperations;
 }) {
   const [note,setNote] = useState('');
+  const candidatePrefill=employee&&staff.mine&&prefill?.staffId===staff.id?prefill:undefined;
   const save: Submit = command => day.pin ? operations.run([{
     label:staff.name+'　'+day.workDate,
+    eventKind:'eventId' in command?day.history.find(e=>e.active&&e.id===command.eventId)?.kind:undefined,
     mutation:{operation:'event', staff:staff.id,employee,date:day.workDate,pin:day.pin,request:crypto.randomUUID(),command},
   }]) : Promise.resolve(false);
   const disabled = !enabled || operations.disabled;
@@ -351,7 +395,7 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
         returnHref={returnHref} reviews={reviews} onSource={onSource}/>}
       {pendingEvents.length>0 && <Stack spacing={1.5}>
         <Typography component="h3" variant="subtitle1" fontWeight={500}>承認待ち・差戻しの申請</Typography>
-        {pendingEvents.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled}/>)}
+        {pendingEvents.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled} prefill={candidatePrefill}/>)}
       </Stack>}
       {enabled && canConfirm && <Stack spacing={0.5}>
         <Typography variant="body2">実際に勤務した場合は原本または不足する勤務を確認し、勤務がなかった場合だけ非勤務を確定してください。</Typography>
@@ -366,16 +410,16 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
         </TaskDetails>
       </Stack>}
       {canSupplement && (correctNonwork ?
-        <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled}/> :
-        <TaskDetails label="勤務の補完・訂正">
-          <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled} heading={false}/>
+        <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled} prefill={pasteContext(candidatePrefill,day,'manual')}/> :
+        <TaskDetails label="勤務の補完・訂正" initialOpen={candidatePrefill?.action==='manual'}>
+          <ManualForm day={day} save={save} employee={employee} approval={approval} disabled={disabled} heading={false} prefill={pasteContext(candidatePrefill,day,'manual')}/>
         </TaskDetails>)}
-      {day.pin && <TaskDetails label="休暇を申請・確認">
-        <LeaveForm day={day} save={save} disabled={disabled} heading={false}/>
+      {day.pin && <TaskDetails label="休暇を申請・確認" initialOpen={candidatePrefill?.action==='leave'}>
+        <LeaveForm day={day} save={save} disabled={disabled} heading={false} prefill={pasteContext(candidatePrefill,day,'leave')}/>
       </TaskDetails>}
       {history.length>0 && <TaskDetails label="申請・打刻・訂正履歴">
         <Stack spacing={1.5}>
-          {history.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled}/>)}
+          {history.map(item=><EventCard key={item.id} day={day} item={item} employee={employee} approval={approval} save={save} disabled={disabled} prefill={candidatePrefill}/>)}
         </Stack>
       </TaskDetails>}
       {employee && day.pin && day.workDate<today && enabled && !day.history.some(h=>h.kind==='external' && h.active) &&

@@ -319,5 +319,13 @@ export function useRecordAutosave({
     return session.scopeKey !== scopeKey || session.heldDuringOperation;
   }, [scopeKey]);
 
-  return { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft };
+  // External candidate must never replace an existing or still-loading
+  // personal draft. Formal saves keep the existing validation path.
+  const canAcceptExternalPrefill = useCallback(() => {
+    const session = sessionRef.current;
+    return session.scopeKey === scopeKey && session.verified && !session.blocked && !session.moved && !session.committed
+      && !session.confirmed && !session.uncertain && !session.heldDuringOperation && !session.edit;
+  }, [scopeKey]);
+
+  return { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft, canAcceptExternalPrefill };
 }

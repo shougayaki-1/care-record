@@ -6,11 +6,13 @@ import { AppButton } from '@/components/ui';
 import { findWorkReceipts, saveWork, type WorkOutcome } from '@/app/actions/attendanceWork';
 import { refreshRecordFeeds } from '@/utils/recordFeedUpdates';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
-import type { WorkMutation } from './contract';
+import type { WorkEvent, WorkMutation } from './contract';
 import { workReason } from './format';
+import { workReceiptCoordinate,type ReceiptCoordinate } from './receiptCoordinate';
+import { ReceiptCoordinateView } from './ReceiptCoordinateView';
 
-type Job = { label: string; mutation: WorkMutation };
-type Row = { label: string; request: string; outcome: WorkOutcome };
+type Job = { label: string; mutation: WorkMutation; eventKind?:WorkEvent['kind'] };
+type Row = { label: string; request: string; outcome: WorkOutcome; receipt?:ReceiptCoordinate };
 export type WorkOperations = ReturnType<typeof useWorkOperations>;
 
 function describe(outcome: WorkOutcome) {
@@ -59,7 +61,7 @@ export function useWorkOperations(org: string) {
         return false;
       }
       const rows = await reconcile(jobs.map((job, i) => ({
-        label: job.label, request: job.mutation.request,
+        label: job.label, request: job.mutation.request, receipt:workReceiptCoordinate(org,job.mutation,job.eventKind),
         outcome: result?.ok ? result.data[i] : {status:'unknown'},
       })));
       if (session.aborted) return false;
@@ -98,9 +100,9 @@ export function WorkNotice({ operations }: {operations: WorkOperations}) {
   if (!results.length) return null;
   // Keep the receipt in document flow. A floating notice can cover the
   // next action at the bottom of a small screen after a list shrinks.
-  if (results.length===1 && succeeded(results[0])) return <Typography role="status">
+  if (results.length===1 && succeeded(results[0])) return <Stack spacing={0.5}><Typography role="status">
     {results[0].label}　{describe(results[0].outcome)}
-  </Typography>;
+  </Typography>{results[0].receipt&&<ReceiptCoordinateView receipt={results[0].receipt}/>}</Stack>;
   const summary = <Stack spacing={1}>
     <Typography fontWeight={500}>処理結果　{results.filter(succeeded).length} / {results.length}件反映</Typography>
     <BoxedRows rows={results} />
@@ -111,6 +113,7 @@ export function WorkNotice({ operations }: {operations: WorkOperations}) {
 
 function BoxedRows({rows}: {rows: Row[]}) {
   return <Stack tabIndex={0} role="group" aria-label="対象ごとの処理結果" sx={{maxHeight: 250, overflow: 'auto', overflowWrap: 'anywhere'}}>
-    {rows.map(r => <Typography key={r.request} variant="body2">{r.label}　{describe(r.outcome)}</Typography>)}
+    {rows.map(r => <Stack key={r.request}><Typography variant="body2">{r.label}　{describe(r.outcome)}</Typography>
+      {r.receipt&&(succeeded(r)||r.outcome.status==='unknown')&&<ReceiptCoordinateView receipt={r.receipt}/>}</Stack>)}
   </Stack>;
 }

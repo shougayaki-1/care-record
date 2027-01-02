@@ -3,24 +3,27 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { AppButton, AppTextField } from '@/components/ui';
 import { Alert, Box, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { useConfirm, type ConfirmOptions } from '@/components/ui/ConfirmProvider';
-import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials } from '@/app/actions/normalPayroll';
+import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials, previewPayrollHourlyRate } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { payrollHref, payrollReturnQuery, type PayrollLocation } from '@/features/attendance/payroll/location';
 import { PayrollSources } from './PayrollSources';
 import { StatementBreakdown } from '@/features/attendance/payroll/StatementBreakdown';
-import type { Adoption, Materials, PayrollOutcome, Revision, Row, Target } from '@/features/attendance/payroll/schema';
+import type { Adoption, Materials, PayrollOutcome, Revision, Row, Target, Period } from '@/features/attendance/payroll/schema';
 import {
   dateRange, difference, heldMessage, payrollResolution, periodOf, resultNotice, rowKey, stateLabel, timeLabel, unknownNotice, yen, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError } from '@/features/attendance/payroll/workspace';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
+import { CopyMcpCoordinate } from '@/features/attendance/payroll/CopyMcpCoordinate';
+import { payrollConsentHref, payrollCoordinate, type PayrollOperationCoordinate } from '@/features/attendance/payroll/mcpContext';
 import { destinations } from '@/features/attendance/navigation';
 
 type Props = {
   org: string; row: Row; viewerReload?: number; label: string; contractLabel: string; scope: PayrollLocation; receipt?: string;
+  attempted?: PayrollOperationCoordinate; reportAttempt?: (value: PayrollOperationCoordinate) => void;
   locked: boolean; setBusy: (busy: boolean) => void; close: () => void; onChanged: (receipt?: string) => Promise<void>;
 };
 type Result = PayrollOutcome | { status: 'download'; csv: string; recordId: string };
@@ -37,7 +40,7 @@ function saveFile(csv: string, recordId: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PayrollTarget({ org, row, viewerReload, label, contractLabel, scope, receipt, locked: registerLocked, setBusy, close, onChanged }: Props) {
+export function PayrollTarget({ org, row, viewerReload, label, contractLabel, scope, receipt, attempted, reportAttempt, locked: registerLocked, setBusy, close, onChanged }: Props) {
   const { month } = scope;
   const { currentOrg } = useWorkspace();
   const menu = useAttendanceMenu();
@@ -51,6 +54,10 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
     heading.current?.scrollIntoView?.({ block: 'nearest' });
   }, []);
   const [notice, setNotice] = useState<Notice>();
+  const [localReceipt, setLocalReceipt] = useState<PayrollOperationCoordinate>();
+  const operationReceipt = reportAttempt ? attempted : localReceipt;
+  const setOperationReceipt = reportAttempt ?? setLocalReceipt;
+  const submitting = useRef(false);
   const { staffId, contractId, periodStart, periodEnd } = row;
   // Preserve the open panel on ordinary reloads. A changed calculation or
   // authorization must drop the old detail before its actions become usable.
@@ -119,7 +126,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   const canManage = row.canManage && target?.canManage;
   const canOpenWork = row.canOpenWork && target?.canOpenWork;
   const canIssue = latest && !latest.issueId && (target?.state === 'finalized' || target?.state === 'published');
-  const locked = registerLocked || query.loading;
+  const locked = registerLocked || query.loading || Boolean(operationReceipt?.unknown);
   const start = target?.actualStart ?? period.periodStart;
   const end = target?.actualEnd ?? period.periodEnd;
   const workLink = '/app/attendance-v2/work?staff=' + staffId + '&start=' + start + '&end=' + end + '&' + back;
@@ -150,8 +157,9 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   // confirmed version is not a blocker to completing the payroll itself.
   const publicationNeedsRecipient = isConfirmed && resolution === 'recipient';
 
-  async function mutate(action: () => Promise<Result>, success: string, finalize = false, confirmation?: ConfirmOptions) {
-    if (locked || !canManage) return;
+  async function mutate(action: () => Promise<Result>, success: string, operation: string, request: string, finalize = false, confirmation?: ConfirmOptions) {
+    if (!period || locked || !canManage || submitting.current || operationReceipt?.unknown) return;
+    submitting.current = true;
     let finalized: string | undefined;
     let attempted = false;
     const lifetime = captureWorkspaceSession();
@@ -166,6 +174,10 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
         }
       }
       attempted = true;
+      // The UUID belongs to the genuine existing Web action. It is only a
+      // lookup coordinate, not evidence that the action succeeded.
+      const coordinate = { ...period, operation, request };
+      setOperationReceipt(coordinate);
       const result = await action();
       if (lifetime.aborted) return;
       if (result.status === 'download') {
@@ -176,6 +188,10 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
         setNotice(resultNotice(result, success));
       }
     } catch (error) {
+      if (!lifetime.aborted && attempted && !(error instanceof ActionResultError
+        && ['FORBIDDEN', 'VALIDATION_ERROR', 'VERSION_CONFLICT'].includes(error.code))) {
+        setOperationReceipt({ ...period, operation, request, unknown: true });
+      }
       if (!lifetime.aborted) setNotice(error instanceof ActionResultError
         && ['FORBIDDEN', 'VALIDATION_ERROR', 'VERSION_CONFLICT'].includes(error.code)
         ? { severity: 'warning', text: error.message } : unknownNotice);
@@ -187,6 +203,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           await query.refresh();
           await onChanged(finalized);
         }
+        submitting.current = false;
         setBusy(false);
       }
     }
@@ -204,21 +221,24 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
         控除前総額　{gross == null ? '未計算' : yen(gross)}<br />
         {stage === 'finalize' ? '非公開の給与明細を作成します。' : 'この確定版を本人に公開します。'}</>,
     };
+    const request = crypto.randomUUID();
     return mutate(() => readActionResult(applyPayrollOperation(org, {
-      ...period, stage, pin, statementId: latest?.id ?? null, request: crypto.randomUUID(),
-    })), verbs[stage] + 'しました。', stage === 'finalize', confirmation);
+      ...period, stage, pin, statementId: latest?.id ?? null, request,
+    })), verbs[stage] + 'しました。', stage, request, stage === 'finalize', confirmation);
   }
   function download(doc: Revision, issue: boolean) {
+    const request = crypto.randomUUID();
     return mutate(() => readActionResult(downloadPayrollStatement(org, {
-      staffId, statementId: doc.id, prior: issue ? baseline?.issueId ?? null : doc.issueId, issue, request: crypto.randomUUID(),
-    })), issue ? '確定CSVを発行しました。' : '発行済みのCSVを再取得しました。');
+      staffId, statementId: doc.id, prior: issue ? baseline?.issueId ?? null : doc.issueId, issue, request,
+    })), issue ? '確定CSVを発行しました。' : '発行済みのCSVを再取得しました。', issue ? 'csv_issue' : 'csv_retrieve', request);
   }
   function saveMaterials(facts: Materials['facts']) {
     const basis = target?.basisPin;
     if (!period || !basis) return;
+    const request = crypto.randomUUID();
     return mutate(() => readActionResult(savePayrollMaterials(org, {
-      ...period, basis, facts, previous: target.previousInput ?? null, request: crypto.randomUUID(),
-    })), '根拠を保存し、給与を再計算しました。');
+      ...period, basis, facts, previous: target.previousInput ?? null, request,
+    })), '根拠を保存し、給与を再計算しました。', 'materials', request);
   }
   const stageAction = canManage && stage && stage !== 'release' && <Stack spacing={0.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
     <Typography variant="body2" color="text.secondary">
@@ -242,6 +262,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
             <Typography variant="body2" color="text.secondary">在籍・適用期間　{dateRange(start, end)}</Typography>}
         </Stack>}
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
+      {operationReceipt && canManage && <PayrollReceiptCoordinate org={org} value={operationReceipt} busy={registerLocked || query.loading} onResolved={() => setOperationReceipt({...operationReceipt,unknown:false})} />}
       {stale && !registerLocked ? <Alert severity="warning">一覧と確定版が変わりました。一覧を再読して対象を選び直してください。</Alert>
         : !target ? <LoadState error={query.error} retry={query.refresh} /> : <>
         <Stack direction="row" alignItems="center" gap={1} useFlexGap flexWrap="wrap">
@@ -328,13 +349,18 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           </Stack>}
         {hasMaterials && !materialsPrimary && <MaterialsForm key={target.basisPin + '/' + target.previousInput}
           target={target} disabled={locked || !target.basisPin} save={saveMaterials} />}
+        {canManage && target.pin && target.detail && <RateComparison key={target.pin} org={org} period={period}
+          pin={target.pin} disabled={locked} />}
         {(canOpenWork || canManage) && <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <Typography component="h3" variant="subtitle1">関連情報・設定</Typography>
           <Stack direction="row" useFlexGap gap={1} flexWrap="wrap">
             {canOpenWork && !primaryWork && <AppButton disabled={locked} variant="text" intent="secondary" href={workLink}>勤怠・締めを確認</AppButton>}
             {canManage && !primaryConditions && <AppButton disabled={locked} variant="text" intent="secondary" href={conditions}>給与条件</AppButton>}
+            {owner && canManage && <AppButton disabled={registerLocked || query.loading} variant="text" intent="secondary"
+              href={payrollConsentHref(period, row.statementId ?? undefined)}>AIで給与状況を照会</AppButton>}
             {canManage && !primaryRecalculate && <AppButton disabled={locked} variant="text" intent="secondary" href={recalculate}>再計算・処理状況</AppButton>}
           </Stack>
+          {owner && canManage && <CopyMcpCoordinate text={JSON.stringify(payrollCoordinate(org, period))} label="AI照会用の対象をコピー" />}
           {canOpenWork && target.actualStart && target.actualEnd
             && period.periodStart <= target.actualStart && target.actualStart < target.actualEnd
             && target.actualEnd <= period.periodEnd && <PayrollSources
@@ -363,6 +389,21 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           </Stack>)}
         </Box>}
       </>}
+  </Stack>;
+}
+
+export function PayrollReceiptCoordinate({ org, value, busy, onResolved }: { org: string; value: PayrollOperationCoordinate; busy?: boolean; onResolved: () => void }) {
+  return <Stack spacing={1}>
+    {value.unknown && <Alert severity="warning">操作結果が不明です。再送せず、確定・公開・発行履歴と照会用IDで結果を確認してください。確認後に操作を再開できます。</Alert>}
+    <Box component="details" open={value.unknown || undefined}>
+    <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>AIで操作結果を照会する場合</Typography>
+    <Typography variant="body2" color="text.secondary">操作種別：{value.operation}　照会用ID（成功を保証するものではありません）</Typography>
+    <AppTextField label="照会用ID" value={value.request} slotProps={{ htmlInput: { readOnly: true } }} />
+    <CopyMcpCoordinate text={JSON.stringify({ ...payrollCoordinate(org, value), operation: value.operation, request_id: value.request })}
+      label="AI照会用の操作情報をコピー" />
+    </Box>
+    {value.unknown && <AppButton type="button" variant="outlined" intent="secondary" disabled={busy} onClick={onResolved}
+      sx={{alignSelf:{xs:'stretch',sm:'flex-start'}}}>結果を確認したので続ける</AppButton>}
   </Stack>;
 }
 
@@ -404,4 +445,51 @@ function MaterialsForm({ target, disabled, save, priority = false }: {
     <summary>期間ごとの算定根拠</summary>
     {form}
   </details>;
+}
+
+function RateComparison({ org, period, pin, disabled }: { org: string; period: Period; pin: string; disabled: boolean }) {
+  type Preview = Awaited<ReturnType<typeof previewPayrollHourlyRate>>;
+  type Data = Extract<Preview, { ok: true }>['data'];
+  const [rate, setRate] = useState('');
+  const [result, setResult] = useState<Data>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const sequence = useRef(0);
+  const valid = /^[1-9][0-9]{0,8}$/.test(rate) && Number(rate) <= 100000000;
+  useEffect(() => () => { sequence.current++; }, []);
+  async function compare() {
+    if (!valid || disabled || loading) return;
+    const request = ++sequence.current;
+    const lifetime = captureWorkspaceSession();
+    setResult(undefined); setError(''); setLoading(true);
+    try {
+      const data = await readActionResult(previewPayrollHourlyRate(org, { ...period, pin, candidateRate: rate }));
+      if (!lifetime.aborted && request === sequence.current) setResult(data);
+    } catch {
+      if (!lifetime.aborted && request === sequence.current) setError('比較結果を確認できません。対象と現在の計算を確認してください。');
+    } finally {
+      if (!lifetime.aborted && request === sequence.current) setLoading(false);
+    }
+  }
+  return <Box component="details">
+    <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>未保存の時給比較</Typography>
+    <Stack spacing={1} sx={{ mt: 1 }}>
+      <Typography variant="body2" color="text.secondary">この締め済み期間の基本時給だけを変えた場合の控除前総額を比較します。設定・勤怠・確定済み給与は変更されません。</Typography>
+      <AppTextField label="仮の基本時給（円）" value={rate} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 9 } }}
+        disabled={disabled || loading} onChange={e => { sequence.current++; setRate(e.target.value); setResult(undefined); setError(''); }} />
+      <Box><AppButton type="button" variant="outlined" disabled={!valid || disabled} loading={loading}
+        onClick={compare}>保存せずに比較</AppButton></Box>
+      {error && <Alert severity="warning">{error}</Alert>}
+      {result?.state === 'held' && <Alert severity="info">{result.reason === 'unsupported'
+        ? '複数の適用期間、異なる給与区分、未確定根拠等があるため、この限定比較では計算できません。'
+        : heldMessage(result.reason)} 未計算です。</Alert>}
+      {result?.state === 'ready' && <Stack spacing={0.5} role="status">
+        <Typography>基本時給：{result.currentRate}円 → {result.candidateRate}円</Typography>
+        <Typography>現行の控除前総額：{yen(result.currentGrossYen)}</Typography>
+        <Typography>候補の控除前総額：{yen(result.candidateGrossYen)}</Typography>
+        <Typography>差額：{difference(result.differenceYen)}</Typography>
+        <Typography variant="body2" color="text.secondary">試算結果（未保存）。正式な給与確定・支給額ではありません。</Typography>
+      </Stack>}
+    </Stack>
+  </Box>;
 }

@@ -35,6 +35,7 @@ import { ShiftMonthActions } from '@/components/shifts/manage/ShiftMonthActions'
 import { ShiftMonthClearDialog, ShiftMonthPreviewDialog } from '@/components/shifts/manage/ShiftMonthDialogs';
 import { ShiftManageFilters } from '@/components/shifts/manage/ShiftManageFilters';
 import { ShiftDetail } from '@/components/shifts/manage/ShiftDetail';
+import type { PatternReviewDays } from '@/features/shifts/mcpPatternDraftReview';
 import { ShiftSyncProgress } from '@/components/shifts/manage/ShiftSyncProgress';
 
 const ShiftCalendarViewer = dynamic(
@@ -57,8 +58,11 @@ const ShiftPatternModal = dynamic(
 
 export default function ShiftManagePage() {
     const workspace = useWorkspace();
+    const params = useSearchParams();
     const { currentOrg, userId, workspaceSelectionPending, loading } = workspace;
     if (loading || workspaceSelectionPending || !currentOrg || !userId) return <CalendarPageSkeleton />;
+    const mcpOrg = params.getAll('mcpOrg');
+    if (mcpOrg.length && (mcpOrg.length !== 1 || !z.uuid().safeParse(mcpOrg[0]).success || mcpOrg[0].toLowerCase() !== currentOrg.id.toLowerCase())) return <PageLayout><PageBody><Alert severity="warning">会話で選択した事業所に切り替えてください。現在の事業所のシフトは取得しません。</Alert></PageBody></PageLayout>;
     return <ShiftWorkspace workspace={workspace}
         key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions])} />;
 }
@@ -111,7 +115,20 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
         return ids.length === 1 ? z.uuid().safeParse(ids[0]).data ?? '' : '';
     });
     const [selectedStaffId, setSelectedStaffId] = useState(linkedStaff ?? 'all');
-    const [selectedClientId, setSelectedClientId] = useState('all');
+    const [linkedClient] = useState(() => {
+        if (activeTab !== 'byClient' || !searchParams.has('client')) return null;
+        const ids = searchParams.getAll('client');
+        return ids.length === 1 ? z.uuid().safeParse(ids[0]).data ?? '' : '';
+    });
+    const [selectedClientId, setSelectedClientId] = useState(linkedClient ?? 'all');
+    const candidate = (() => {
+        const values = ['candidateStaff','candidateClient','candidateStart','candidateEnd'].map(key => searchParams.getAll(key));
+        if (values.some(v => v.length !== 1) || !shiftIdParam || !searchParams.has('mcpOrg')) return null;
+        const [staff,client,start,end] = values.map(v=>v[0]);
+        if (!z.uuid().safeParse(staff).success || !z.uuid().safeParse(client).success || !z.iso.datetime({offset:true}).safeParse(start).success || !z.iso.datetime({offset:true}).safeParse(end).success || Date.parse(end)<=Date.parse(start)) return null;
+        return {staff,client,start,end};
+    })();
+    const linkedCandidateClient=candidate?.client;
     const [search, setSearch] = useState('');
     const [detailId, setDetailId] = useState('');
     const origin = useRef<HTMLElement | null>(null);
@@ -128,6 +145,10 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     const [patternModalOpen, setPatternModalOpen] = useState(false);
 
     const [selectedShift, setSelectedShift] = useState<ShiftData | null>(null);
+    const [patternReviewDays,setPatternReviewDays]=useState<PatternReviewDays[]>([]);
+    const reviewDays=patternReviewDays.filter(r=>r.month===targetMonth);
+    const reviewDates=[...new Set(reviewDays.flatMap(r=>[...r.exceptions.map(e=>e.date),...r.unverifiedDays]))].sort();
+    const [focusDay,setFocusDay]=useState('');
     const [selectedPattern, setSelectedPattern] = useState<ShiftPatternData | null>(null);
 
     const {
@@ -141,7 +162,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     const mastersReady = masterDataStatus === 'success';
     const matchedStaff = mastersReady && activeTab === 'byStaff' ? staffs.find(s => s.id === selectedStaffId) : undefined;
     // An explicit ID must resolve in the authorized, active roster. Never widen a stale link to all staff.
-    const awaitingStaff = activeTab === 'byStaff' && selectedStaffId !== 'all' && !matchedStaff;
+    const awaitingStaff = (activeTab === 'byStaff' && selectedStaffId !== 'all' && !matchedStaff) || (activeTab === 'byClient' && selectedClientId !== 'all' && (!mastersReady || !clients.some(c=>c.id===selectedClientId)));
     const terms = byPerson ? search.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
     const visibleEvents = shiftListFailure || isFetching ? [] : !terms.length ? events : events.filter(event => {
         const { clientName, staffNames } = event.extendedProps ?? {};
@@ -164,13 +185,13 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     useEffect(() => {
         if (!shiftIdParam || handledShiftParamRef.current === shiftIdParam) return;
         const targetShift = rawShifts.find((shift) => shift.id === shiftIdParam);
-        if (!targetShift) return;
+        if (!targetShift || (linkedCandidateClient && targetShift.client_id.toLowerCase() !== linkedCandidateClient.toLowerCase())) return;
         queueMicrotask(() => {
             setSelectedShift(targetShift);
             setShiftModalOpen(true);
             handledShiftParamRef.current = shiftIdParam;
         });
-    }, [rawShifts, shiftIdParam]);
+    }, [rawShifts, shiftIdParam, linkedCandidateClient]);
 
     const {
         syncProgress, setSyncProgress,
@@ -218,7 +239,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
         }
         const range: ShiftDateRange = { start: info.start, end: info.end };
         fetchData(true, range);
-    }, [activeTab, currentOrg, fetchData, calendarMonth, awaitingStaff]);
+    }, [activeTab, currentOrg, fetchData, calendarMonth, awaitingStaff, setDetailId]);
 
     const { handleSaveShift, handleToggleCancel, handleDeleteShift, handleEventChange, handleSavePattern, handleDeletePattern } = useShiftEditing({
         mastersReady, showToast, confirm, setSyncProgress, onRefresh: () => fetchData(true),
@@ -250,12 +271,19 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
         }));
     };
 
+    const openReviewDate=(date:string)=>{
+        setFocusDay(date);setCalendarMonth(date.slice(0,7));calendarInitializedRef.current=false;setActiveTab('fullCalendar');
+    };
+    useEffect(()=>{
+        if(activeTab==='fullCalendar'&&focusDay)calendarRef.current?.getApi().gotoDate(new Date(focusDay+'T00:00:00'));
+    },[activeTab,focusDay]);
+
     const handleTabChange = useCallback((_: React.SyntheticEvent, value: TabId) => {
         if (value !== 'patterns' && activeTab === 'patterns') {
             calendarInitializedRef.current = false;
         }
         startTransition(() => { setActiveTab(value); setDetailId(''); });
-    }, [activeTab, startTransition]);
+    }, [activeTab, startTransition, setDetailId]);
 
     if (!currentOrg) return <CalendarPageSkeleton />;
 
@@ -274,6 +302,11 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
         ? staffReturnHref(searchParams, fixedStaff.id)
         : `/app/staff?staff=${fixedStaff.id}&pane=work${restoredCalendarMonth ? '&month=' + restoredCalendarMonth : ''}`) : null;
 
+    const candidateNotice= candidate ? (() => {
+        const person=staffs.find(s=>s.id.toLowerCase()===candidate.staff.toLowerCase()), client=clients.find(c=>c.id.toLowerCase()===candidate.client.toLowerCase());
+        const fmt=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+        return person&&client?'会話で選択した変更候補：'+client.name+'／'+person.name+'／'+fmt.format(new Date(candidate.start))+'〜'+fmt.format(new Date(candidate.end))+'。全区間・担当役割を確認して必要な変更を行ってください。自動反映はしません。':'会話の候補の対象を現在の選択肢で確認できません。別の対象に置き換えないでください。';
+    })():undefined;
     return (
         <PageLayout>
             <PageBody maxWidth={false} sx={{ position: 'relative' }}>
@@ -296,11 +329,24 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                     <Tab label="利用者別" value="byClient" id="shift-tab-byClient" aria-controls="shift-panel-byClient" />
                     <Tab label="基本パターン(ひな形)" value="patterns" id="shift-tab-patterns" aria-controls="shift-panel-patterns" />
                 </Tabs>}
+                {candidateNotice && !shiftModalOpen && <Alert severity="info" sx={{ mb: 2 }}>{candidateNotice}</Alert>}
                 {(isPending || (isFetching && !initialLoading)) && <LinearProgress aria-label="シフトを更新中" sx={{ mb: 1 }} />}
 
                 {canUseOrgWideTabs && (['fullCalendar', 'byStaff', 'byClient', 'patterns'] as const)
                     .filter(tab => tab !== activeTab).map(tab => <Box key={tab} role="tabpanel" id={'shift-panel-' + tab} aria-labelledby={'shift-tab-' + tab} hidden />)}
                 <Box sx={{ minWidth: 0 }} {...(canUseOrgWideTabs ? { role: 'tabpanel', id: 'shift-panel-' + activeTab, 'aria-labelledby': 'shift-tab-' + activeTab } : {})}>
+                {reviewDates.length>0&&<Alert severity="warning" sx={{mb:2}}>
+                    <Typography variant="body2">{targetMonth} の資料には例外・未確認日があります。月展開後に個別予定を確認・調整してください。この確認情報は画面を離れると残りません。再開する場合は元の候補を確認してください。</Typography>
+                    {reviewDays.map((r,i)=><Box key={i} sx={{mt:1}}><Typography variant="body2">{clients.find(c=>c.id===r.clientId)?.name??'利用者未確認'}</Typography>{r.exceptions.map(e=><Typography key={e.line} variant="body2">{e.date}：例外 {e.start}〜{e.end}（資料 {e.line}行）／{e.segments.join('；')}</Typography>)}
+                    {r.unverifiedDays.length>0&&<Typography variant="body2">未確認日：{r.unverifiedDays.join('、')}</Typography>}</Box>)}
+                    <Stack direction="row" useFlexGap flexWrap="wrap">{reviewDates.map(d=><AppButton key={d} variant="text" onClick={()=>openReviewDate(d)}>{d.slice(5)} の予定を確認</AppButton>)}</Stack>
+                </Alert>}
+                {canUseOrgWideTabs && canCreateShift && month.generationReceipt && <Alert
+                    severity={month.generationReceipt.failed||month.generationReceipt.sync==='unconfirmed'?'warning':'info'}
+                    onClose={month.dismissGenerationReceipt}>
+                    {month.generationReceipt.month} の展開結果：新規 {month.generationReceipt.count}件／更新 {month.generationReceipt.updated}件／手編集保持 {month.generationReceipt.skipped}件／失敗 {month.generationReceipt.failed}件。
+                    Google同期：{month.generationReceipt.sync==='pending'?'処理中':month.generationReceipt.sync==='completed'?'事業所の同期処理完了（個別状態はシフトを確認）':'未確認・保留（連携状況を確認してください）'}。
+                </Alert>}
                 {canUseOrgWideTabs && canCreateShift && month.generationFailures && (
                     <Alert severity="warning" sx={{ mb: 2 }} closeText="閉じる" onClose={month.dismissGenerationFailures}>
                         <Typography variant="subtitle2">
@@ -411,7 +457,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                                     events={visibleEvents}
                                     showEventAction={canUseOrgWideTabs}
                                     selectedEventId={byPerson ? detail?.id ?? '' : undefined}
-                                    initialDate={calendarMonth ? `${calendarMonth}-01` : undefined}
+                                    initialDate={focusDay&&focusDay.slice(0,7)===calendarMonth?focusDay:calendarMonth ? `${calendarMonth}-01` : undefined}
                                     initialView={byPerson ? 'listMonth' : 'dayGridMonth'}
                                     headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' }}
                                     buttonText={{ listMonth: 'リスト', dayGridMonth: '月間', timeGridWeek: '週間' }}
@@ -465,6 +511,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                 staffs={staffs}
                 organizationId={currentOrg.id}
                 initialData={selectedShift}
+                candidateNotice={selectedShift?.id===shiftIdParam?candidateNotice:undefined}
                 canSave={mastersReady && (selectedShift?.id ? canEditShift : canCreateShift)}
             />
 
@@ -477,11 +524,13 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                 staffs={staffs}
                 organizationId={currentOrg.id}
                 initialData={selectedPattern}
+                targetMonth={targetMonth}
+                onReviewDays={days=>setPatternReviewDays(old=>[...old,days])}
             />
 
             <ShiftMonthClearDialog open={month.clearDialogOpen} targetMonth={targetMonth} clearMode={month.clearMode}
                 onModeChange={month.setClearMode} onClose={month.closeClear} onConfirm={month.executeClearMonthShifts} />
-            <ShiftMonthPreviewDialog open={month.previewDialogOpen} targetMonth={targetMonth} previewDetails={month.previewDetails} mastersReady={mastersReady}
+            <ShiftMonthPreviewDialog key={targetMonth+String(month.previewDialogOpen)} reviewDates={reviewDates} open={month.previewDialogOpen} targetMonth={targetMonth} previewDetails={month.previewDetails} mastersReady={mastersReady}
                 onClose={month.closePreview} onConfirm={month.executeGenerate} />
         </PageLayout>
     );

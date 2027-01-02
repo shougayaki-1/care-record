@@ -6,7 +6,7 @@ import { historyDayDrill, readOnlyDrills } from './readOnlyDrills.ts';
 import { normalizeManualQuery } from './searchText.ts';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore Deno requires explicit TypeScript extensions
-import { ordinaryHelpGuides } from './ordinaryHelp.ts';
+import { ordinaryHelpGuides, mcpWorkflowGuides } from './ordinaryHelp.ts';
 
 /** Public, static guide data only. No user state or business record belongs here. */
 export type Guide = {
@@ -142,6 +142,7 @@ export const guides: readonly Guide[] = [
   },
   ...readOnlyDrills,
   ...ordinaryHelpGuides,
+  ...mcpWorkflowGuides,
 ];
 export const deferredGuideIds = [
   'break', 'correct', 'first', 'withdraw', 'review',

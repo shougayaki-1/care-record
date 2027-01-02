@@ -5,7 +5,7 @@ import { recordEntryId, returnToRecordEntry } from './recordForm/recordSwitchHis
 import { readActionResult } from '@/utils/actionResult';
 
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useTransition } from 'react';
+import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useTransition } from 'react';
 import type { ChangeEvent } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 
@@ -14,6 +14,7 @@ import {
 } from '@/app/actions/reports';
 import { getLinkedShifts, getShiftSuggestions } from '@/app/actions/reportShifts';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { RecordMcpReceipt } from '@/components/record/RecordMcpReceipt';
 import { useToast } from '@/components/ui/ToastProvider';
 import { linkPersonalShiftDraft, personalShiftPosition } from '@/features/shifts/personalShiftReturn';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -26,6 +27,7 @@ import type {
   ShiftSegmentData, ShiftSuggestion, TravelExpense,
   RecordFormState as FormState, RecordUiState as UiState, RecordShiftState as ShiftState,
 } from './recordForm/types';
+import { readRecordPrefill } from '../../supabase/functions/_shared/record-prefill-candidate';
 import { useRecordAutosave, type RecordAutosaveValues } from './recordForm/useRecordAutosave';
 import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
@@ -35,7 +37,7 @@ import { useRecordReadbackReturn } from './recordForm/useRecordReadbackReturn';
 import { needsTransitionReadback, transitionAccessBlocked, type ReportTransitionError } from '@/utils/reportTransitionRecovery';
 import { useRecordActions } from './recordForm/useRecordActions';
 import { useRecordSegmentSwitch } from './recordForm/useRecordSegmentSwitch';
-import { isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
+import { getRecordDateErrors, isServiceTimeEntered, isValidTravelExpenseAmount, parseTravelExpenseAmount } from './recordForm/recordFieldValidation';
 import { getActualStaffNames, getLinkedStaffNames, getStaffNamesById, getUnresolvedHelperNames, mergeUnresolvedHelperNames, selectRecordStaff } from './recordForm/recordStaffIdentity';
 
 export type {
@@ -476,7 +478,7 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
   // Keep the serialized field list stable across renders so it cannot restart the debounce.
   const draftAiFields = useMemo(() => aiFilledFields.size ? [...aiFilledFields] : undefined, [aiFilledFields]);
   const isOperationRunning = useCallback(() => isRunning() || externalPending.current, [isRunning]);
-  const { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft } = useRecordAutosave({
+  const { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft, canAcceptExternalPrefill } = useRecordAutosave({
     isOperationRunning,
     scopeKey: JSON.stringify([recordScopeKey, readyLoad?.generation]),
     organizationId: requiresSegmentSelection ? undefined : currentOrg?.id,
@@ -589,13 +591,23 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
   const personalReturn = personal && personal.draftKeys.has(draftKey) && personal.clientId === clientId
     && personal.shiftId === (readyLoad?.shiftId ?? shiftId) ? '/app/shifts/my' : undefined;
 
+  const prefillReceiptTarget=useRef<{org:string;user:string;client:string;record:string|null}|null>(null);
+  const onPrefillSavedReceipt=useCallback((receipt:{reportId:string;revisionId:string;version:number;replayed:boolean;status:'draft'|'pending'|'approved'|'remanded'})=>{
+    const target=prefillReceiptTarget.current;
+    if(!target||target.org!==currentOrg?.id||target.user!==userId||target.client!==clientId||target.record!==(currentReportId??null))return;
+    target.record=receipt.reportId;
+    // This is an informational result after existing formal save succeeds,
+    // not an extra approval. Both closing options leave the save intact.
+    return confirm({title:'記録の保存結果',message:createElement(RecordMcpReceipt,{receipt:{record_id:receipt.reportId,revision_id:receipt.revisionId,current_version:receipt.version,requested_status:receipt.status,replayed:receipt.replayed}}),
+      confirmText:'閉じる',cancelText:'後で確認'}).then(()=>undefined);
+  },[confirm,currentOrg?.id,userId,clientId,currentReportId]);
   const {
     invalidSubmission, handleDeleteReport, handleDraftSave, handleSubmit, handlePendingSave,
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
   } = useRecordActions({
     recordScopeKey, autosaveAcknowledged: autosaveState === 'saved', formVisible: !loading && loadError == null && !transitionBlocked,
     shiftReturnPath: returnQuery ? `/app/shifts/manage?${returnQuery}` : personalReturn,
-    onNewDraftSaved, reviewClose: review?.close, reviewTransitionSuccess: review?.onTransitionSuccess,
+    onNewDraftSaved, onPrefillSavedReceipt, reviewClose: review?.close, reviewTransitionSuccess: review?.onTransitionSuccess,
     currentOrg, userId, clientId: clientId as string, shiftId: monthShiftId ?? shiftId, segmentId, draftKey, selectedSegmentId,
     shiftSegmentCount: shiftSegments.length, form: formState, selectedHelpers, ui: uiState, actions,
     externalPending, contentVersionRef, applyForm, applyUi, discardCommittedAutosave, hasHeldDraft, transitionBlocked, onTransitionBegin, onTransitionSettled,
@@ -869,6 +881,58 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
     uiDispatch({ type: 'CLEAR_ERROR', id: 'helpers' });
   }, [actualStaffs.length, isReadOnly, submitting, unresolvedHelperNames.length]);
 
+  // Pasted JSON is ordinary user-reviewed input, not an authenticated
+  // instruction from an AI. Revalidate against this live form before adoption.
+  const mcpPrefillRequested = searchParams.get('mcpPrefill') === '1';
+  const reviewMcpPrefill = (raw: unknown) => {
+    if (!mcpPrefillRequested || review || !currentOrg || !clientId || loading || loadError || submitting || isDirty || transitionBlocked || requiresSegmentSelection
+      || isOperationRunning() || isReadOnly || !canAcceptExternalPrefill()
+      || !checkRecordPermission(currentOrg.effectivePermissions, currentReportId ? 'edit' : 'create', true)) {
+      throw new Error('対象を開き直し、本人の下書きや編集中の入力がないことを確認してください。');
+    }
+    const candidate=readRecordPrefill(raw, {
+      organization_id: currentOrg.id, client_id: String(clientId), record_id: currentReportId ?? null,
+      expected_version: contentVersionRef.current, status: currentReportId ? currentStatus??'' : 'new',
+      ...(!currentReportId && shiftId ? {target_shift_id:shiftId,target_segment_id:selectedSegmentId||segmentId||null} : {}),
+    }, template);
+    const meta=candidate.meta;
+    if(meta){
+      if(meta.start_at && meta.end_at){
+        const start=formatDatetimeLocal(new Date(meta.start_at)), end=formatDatetimeLocal(new Date(meta.end_at));
+        if(Object.keys(getRecordDateErrors(start,end)).length||Date.parse(start)!==Date.parse(meta.start_at)||Date.parse(end)!==Date.parse(meta.end_at))
+          throw new Error('日時を現在の記録入力形式に変換できません。');
+      }
+      if(meta.actual_service_type_id && !serviceTypes.some(s=>s.id===meta.actual_service_type_id) && actualServiceTypeId!==meta.actual_service_type_id)
+        throw new Error('提供サービスを現在の選択肢から確認してください。');
+      const targetStaffs=meta.actual_staffs??actualStaffs;
+      if(meta.actual_staffs?.some(staff=>{
+        const old=actualStaffs.find(s=>s.staff_id===staff.staff_id);
+        return (!selectableStaffs.some(s=>s.id===staff.staff_id)&&!old) ||
+          (!!staff.staff_role_id&&!staffRoles.some(s=>s.id===staff.staff_role_id)&&old?.staff_role_id!==staff.staff_role_id);
+      }))throw new Error('担当スタッフ・役割を現在の名簿から確認してください。');
+      if(meta.travel_expenses?.some(row=>!targetStaffs.some(s=>s.staff_id===row.staff_id) || (row.amount_yen!==null&&!isValidTravelExpenseAmount(row.amount_yen))))
+        throw new Error('選択した担当スタッフの交通費を確認してください。');
+    }
+    return candidate;
+  };
+  const applyMcpPrefill = (raw: unknown) => {
+    const candidate = reviewMcpPrefill(raw);
+    // Keep every omitted answer, metadata field and linked identity untouched.
+    setAnswers(previous => ({ ...previous, ...candidate.answers }));
+    const meta=candidate.meta;
+    if(meta){
+      if(meta.start_at&&meta.end_at){setStartDateTime(formatDatetimeLocal(new Date(meta.start_at)));setEndDateTime(formatDatetimeLocal(new Date(meta.end_at)));}
+      if(meta.service_time_hours!==undefined)setServiceTime(String(meta.service_time_hours));
+      if(meta.travel_time_hours!==undefined)setTravelTime(String(meta.travel_time_hours));
+      if(meta.actual_service_type_id!==undefined)setActualServiceTypeId(meta.actual_service_type_id??'');
+      if(meta.actual_staffs)setActualStaffs(meta.actual_staffs);
+      if(meta.travel_expenses)setTravelExpenses(previous=>({...previous,...Object.fromEntries(meta.travel_expenses!.map(row=>[row.staff_id,{method:row.method,amountYen:row.amount_yen===null?'':String(row.amount_yen)}]))}));
+    }
+    if(currentOrg&&clientId&&userId)prefillReceiptTarget.current={org:currentOrg.id,user:userId,client:String(clientId),record:currentReportId??null};
+    setIsDirty(true);
+    showToast('入力候補を反映しました。まだ記録は保存されていません。', 'info');
+  };
+
   const dismissShiftSuggestion = useCallback((id: string) => {
     shiftDispatch({ type: 'DISMISS_SUGGESTION', id });
   }, []);
@@ -896,5 +960,6 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
+    mcpPrefillRequested, reviewMcpPrefill, applyMcpPrefill,
   };
 }

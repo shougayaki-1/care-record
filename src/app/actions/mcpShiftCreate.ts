@@ -9,6 +9,12 @@ const proposalSchema = z.object({
   proposal_id: z.string().uuid(), organization_name: z.string(), client_name: z.string(), staff_name: z.string(),
   start_at: z.string(), end_at: z.string(), expires_at: z.string(),
   status: z.enum(['confirmation_required', 'created', 'expired']), shift_id: z.string().uuid().nullable(),
+  segment_references: z.array(z.object({
+    start_at:z.string(),end_at:z.string(),service_type_id:z.string().uuid().nullable(),
+    service_name:z.string().nullable(),service_active:z.boolean().nullable(),
+    staffs:z.array(z.object({staff_id:z.string().uuid(),staff_name:z.string(),staff_role_id:z.string().uuid().nullable(),
+      role_name:z.string().nullable(),role_active:z.boolean().nullable()})).min(1).max(20),
+  })).min(1).max(32).optional(),
 });
 const resultSchema = z.object({ status: z.literal('created'), shift_id: z.string().uuid(), organization_id: z.string().uuid(), google_sync_status: z.string().nullable(), newly_created: z.boolean() });
 
@@ -40,6 +46,6 @@ export async function confirmMcpShiftCreate(id: string) {
       try { await trySyncSilently(result.organization_id, result.shift_id, 'sync'); } catch { /* pending state remains available for repair */ }
     }
     const { data: shift, error: readError } = await session.from('shifts').select('google_sync_status').eq('id', result.shift_id).maybeSingle();
-    return { shiftId: result.shift_id, googleSyncStatus: readError ? null : shift?.google_sync_status ?? result.google_sync_status };
+    return { proposalId:id, shiftId: result.shift_id, googleSyncStatus: readError ? null : shift?.google_sync_status ?? result.google_sync_status };
   });
 }

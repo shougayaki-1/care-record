@@ -9,7 +9,7 @@ import { PayrollTarget } from './PayrollTarget';
 
 const mock = vi.hoisted(() => ({
   role: 'owner', paths: new Set<string>(), target: vi.fn(), apply: vi.fn(),
-  materials: vi.fn(), download: vi.fn(), work: vi.fn(), confirm: vi.fn(),
+  materials: vi.fn(), download: vi.fn(), preview: vi.fn(), work: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: 'fixture-office', role: mock.role } }),
@@ -19,7 +19,7 @@ vi.mock('@/features/attendance/AttendanceNavigation', () => ({
 }));
 vi.mock('@/app/actions/normalPayroll', () => ({
   getPayrollTarget: mock.target, applyPayrollOperation: mock.apply,
-  savePayrollMaterials: mock.materials, downloadPayrollStatement: mock.download,
+  savePayrollMaterials: mock.materials, downloadPayrollStatement: mock.download, previewPayrollHourlyRate: mock.preview,
 }));
 vi.mock('@/app/actions/attendanceWork', () => ({ readWork: mock.work }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => mock.confirm }));
@@ -65,6 +65,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the next action in an authorized payroll detail', () => {
+  it('opens the exact payroll status consent and copies nonmonetary coordinates', async () => {
+    const writeText=vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+    renderTarget(base);
+    const consent=href(await screen.findByRole('link',{name:'AIで給与状況を照会'}));
+    expect(consent.pathname).toBe('/app/attendance-v2/me/connector');
+    expect(Object.fromEntries(consent.searchParams)).toEqual({payrollStaff:staffId,payrollContract:contractId,payrollStart:period.periodStart,payrollEnd:period.periodEnd});
+    fireEvent.click(screen.getByRole('button',{name:'AI照会用の対象をコピー'}));
+    await waitFor(()=>expect(writeText).toHaveBeenCalledExactlyOnceWith(JSON.stringify({
+      organization_id:'fixture-office',staff_id:staffId,contract_id:contractId,period_start:period.periodStart,period_end:period.periodEnd,
+    })));
+  });
   it('keeps the current amount, necessary totals and review as one task, before auxiliary navigation', async () => {
     renderTarget(base);
     const action = await screen.findByRole('button', { name: '計算結果を確認' });
@@ -82,6 +94,12 @@ describe('the next action in an authorized payroll detail', () => {
     await waitFor(() => expect(mock.apply).toHaveBeenCalledExactlyOnceWith('fixture-office', {
       ...period, stage: 'review', statementId: null, pin, request: expect.any(String),
     }));
+    // Receipt coordinate originates from the actual Web action, not an
+    // assistant-supplied success assertion.
+    await screen.findByText('AIで操作結果を照会する場合');
+    fireEvent.click(screen.getByText('AIで操作結果を照会する場合'));
+    const request = mock.apply.mock.calls[0][1].request;
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
   });
 
   it('moves the verified actual work period to closing without losing the exact payroll list', async () => {
@@ -282,4 +300,17 @@ describe('the next action in an authorized payroll detail', () => {
     await screen.findByText('計算の根拠と処理状況を確認してください。');
     expect(screen.getAllByRole('link').every(a => !contained(a))).toBe(true);
   });
+});
+
+it('compares a hypothetical rate through the explicit Web-only read, without invoking any save', async () => {
+  renderTarget(base);
+  fireEvent.click(await screen.findByText('未保存の時給比較'));
+  expect(mock.preview).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('仮の基本時給（円）'),{target:{value:'1700'}});
+  mock.preview.mockResolvedValue(ok({state:'ready',pin,currentRate:'1600',candidateRate:'1700',
+    currentGrossYen:16000,candidateGrossYen:17000,differenceYen:1000}));
+  fireEvent.click(screen.getByRole('button',{name:'保存せずに比較'}));
+  await waitFor(()=>expect(mock.preview).toHaveBeenCalledExactlyOnceWith('fixture-office',{...period,pin,candidateRate:'1700'}));
+  expect(await screen.findByText(/候補の控除前総額：17,000円/)).toBeTruthy();
+  expect(mock.apply).not.toHaveBeenCalled();expect(mock.materials).not.toHaveBeenCalled();expect(mock.download).not.toHaveBeenCalled();
 });

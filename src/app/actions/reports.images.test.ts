@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpectedActionError } from '@/utils/errors';
-import { getReportImages } from './reports';
+import { getReportImages, verifyRecordPrefillTarget } from './reports';
 
 const mocks = vi.hoisted(() => ({
   assertRecordPermission: vi.fn(),
@@ -118,5 +118,35 @@ describe('getReportImages caller-session contract', () => {
     });
     expect(JSON.stringify(result)).not.toContain(internalDetail);
     expect(mocks.recordAuditEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('MCP ordinary-form target guard',()=>{
+  const org='00000000-0000-4000-8000-000000000001',client='00000000-0000-4000-8000-000000000002',report='00000000-0000-4000-8000-000000000003';
+  function recordRead(version:number,status='remanded'){
+    const query={select:vi.fn(),eq:vi.fn(),is:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data:{id:report,client_id:client,current_version:version,status},error:null})};
+    query.select.mockReturnValue(query);query.eq.mockReturnValue(query);query.is.mockReturnValue(query);
+    mocks.createSessionClient.mockReset().mockResolvedValue({from:vi.fn().mockReturnValue(query)});
+    return query;
+  }
+  it('reuses ordinary view and create checks without reading a nonexistent record',async()=>{
+    expect(await verifyRecordPrefillTarget(org,client,null,0,'new')).toEqual({ok:true,data:{authorized:true}});
+    expect(mocks.assertRecordPermission.mock.calls).toEqual([[org,'view',{clientId:client,reportId:null}],[org,'create',{clientId:client,reportId:null}]]);
+    expect(mocks.createSessionClient).not.toHaveBeenCalled();
+  });
+  it('reuses view and edit checks and rechecks the exact current record state and version',async()=>{
+    const query=recordRead(2);
+    expect(await verifyRecordPrefillTarget(org,client,report,2,'remanded')).toEqual({ok:true,data:{authorized:true}});
+    expect(mocks.assertRecordPermission.mock.calls).toEqual([[org,'view',{clientId:client,reportId:report}],[org,'edit',{clientId:client,reportId:report}]]);
+    expect(query.eq.mock.calls).toEqual([['id',report],['client_id',client]]);
+    expect(await verifyRecordPrefillTarget(org,client,report,1,'remanded')).toMatchObject({ok:false,error:{code:'VERSION_CONFLICT'}});
+    recordRead(2,'approved');
+    expect(await verifyRecordPrefillTarget(org,client,report,2,'remanded')).toMatchObject({ok:false,error:{code:'VERSION_CONFLICT'}});
+  });
+  it('denies adoption when current assignment edit permission is missing',async()=>{
+    mocks.assertRecordPermission.mockResolvedValueOnce({userId}).mockRejectedValueOnce(new ExpectedActionError('FORBIDDEN','対象外です'));
+    expect(await verifyRecordPrefillTarget(org,client,report,2,'remanded')).toMatchObject({ok:false,error:{code:'FORBIDDEN'}});
+    expect(mocks.assertRecordPermission).toHaveBeenCalledTimes(2);
+    expect(mocks.createSessionClient).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(19);
+select plan(26);
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values ('18500000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','mcp-cancel-confirm@example.invalid','x',now(),now());
 insert into public.organizations(id,name) values ('18500000-0000-0000-0000-000000000002','Synthetic');
 insert into public.organization_members(organization_id,user_id,role) values ('18500000-0000-0000-0000-000000000002','18500000-0000-0000-0000-000000000001','owner');
@@ -47,5 +47,18 @@ select ok((select deleted_at is not null and retention_until>clock_timestamp() a
 select is(public.confirm_mcp_shift_cancel(current_setting('test.delete')::uuid)->>'newly_updated','false','soft deletion replay is idempotent');
 select is((select count(*) from public.audit_events where action_type='shift.bulk_soft_delete' and resource_id='18500000-0000-0000-0000-000000000009'),1::bigint,'one deletion audit');
 select is((select count(*) from public.shifts where id='18500000-0000-0000-0000-000000000009'),1::bigint,'no physical deletion');
+select set_config('request.jwt.claims','{"sub":"18500000-0000-0000-0000-000000000001","role":"mcp_import","exp":4102444800,"client_id":"18500000-0000-0000-0000-000000000003","session_id":"18500000-0000-0000-0000-000000000005"}',true);
+select set_config('test.restore',public.prepare_mcp_shift_cancel('18500000-0000-0000-0000-000000000002','18500000-0000-0000-0000-000000000008','restore','synthetic')->>'proposal_id',true);
+select is((select status from public.shifts where id='18500000-0000-0000-0000-000000000008'),'cancelled','restore proposal does not reopen');
+select throws_ok($$select public.confirm_mcp_shift_cancel(current_setting('test.restore')::uuid)$$,'42501','proposal_unavailable','OAuth cannot restore');
+select set_config('request.jwt.claims','{"sub":"18500000-0000-0000-0000-000000000001","role":"authenticated","session_id":"cancel185-browser"}',true);
+insert into public.shifts(id,organization_id,client_id,start_at,end_at,status) values
+ ('18500000-0000-0000-0000-000000000010','18500000-0000-0000-0000-000000000002','18500000-0000-0000-0000-000000000006','2026-11-01 00:15+00','2026-11-01 00:45+00','published');
+select throws_ok($$select public.confirm_mcp_shift_cancel(current_setting('test.restore')::uuid)$$,'23505','shift_conflict','conflicting restore is rejected');
+update public.shifts set status='cancelled' where id='18500000-0000-0000-0000-000000000010';
+select is(public.confirm_mcp_shift_cancel(current_setting('test.restore')::uuid)->>'operation','restore','browser restores exact cancelled shift');
+select ok((select status='published' and cancel_reason is null and google_sync_status='pending_upsert' from public.shifts where id='18500000-0000-0000-0000-000000000008'),'reopened shift and pending sync match normal operation');
+select is(public.confirm_mcp_shift_cancel(current_setting('test.restore')::uuid)->>'newly_updated','false','restore replay idempotent');
+select is((select count(*) from public.audit_events where action_type='shift.reopen' and resource_id='18500000-0000-0000-0000-000000000008'),1::bigint,'one restore audit');
 select * from finish();
 rollback;

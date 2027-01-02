@@ -63,6 +63,11 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
       ['先月の記録が出ない', 'past', '/app/reports'],
       ['MCPで承認案が出ない', 'mcp-approval-help', '/app/settings?tab=ai&feature=report-transition'],
       ['規程条件の設定先', 'work-payroll-setting-help', '/app/attendance-v2/settings'],
+      ['担当スタッフの交通費を変更したい', 'client-assignment-help', '/app/clients'],
+      ['AIの担当候補を確認', 'client-assignment-help', '/app/clients'],
+      ['職員のロールを変更したい', 'account-role-help', '/app/accounts'],
+      ['未承認記録を毎週通知したい', 'business-alert-help', '/app/profile'],
+      ['給与明細を公開したい', 'payroll-release-help', '/app/attendance-v2/payroll'],
     ]) {
       const { result } = await (await invoke([], 'search_manual', { query })).json();
       const output = result.structuredContent;
@@ -97,6 +102,17 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     assert.equal(rpcCalls.length, before);
   });
 
+  await t.test('person search failure explains feature condition without exposing provider errors or requiring reconnection', async () => {
+    for (const response of [{error:{message:'private_marker'}},{reject:'private_marker'}]) {
+      await assert.rejects(invoke([response],'search_people',{organization_id:organization,kind:'staff',name:'合成職員'}), error => {
+        assert.match(error.message,/利用者・スタッフ検索/);
+        assert.match(error.message,/接続が失敗している場合だけ/);
+        assert.doesNotMatch(error.message,/private_marker/);
+        return true;
+      });
+      assert.equal(outcomeQueue.length,0);
+    }
+  });
   await t.test('a valid membership still permits exactly the own-staff hint lookup and publishes the same form', async () => {
     for (const names of [['合成職員'], null]) {
       const before = rpcCalls.length;
@@ -165,6 +181,21 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     for (const reply of [{ data: null }, { data: [workspace, workspace] }, { data: [workspace, null] },
       { reject: 'private_marker' }, { error: { code: '42501', message: 'private_marker' } }]) {
       await capability('workspace', [reply], 'unverified', [workspaceCall], true);
+    }
+    for (const [purpose, tool, path] of [
+      ['attendance','read_my_work_overview','/app/attendance-v2/me/connector'],
+      ['payroll','read_my_work_overview','/app/attendance-v2/me/connector'],
+      ['own_work','read_my_work_overview','/app/attendance-v2/me/connector'],
+      ['admin_attendance','read_admin_attendance','/app/attendance-v2/me/connector'],
+      ['payroll_target','read_payroll_target_status','/app/attendance-v2/payroll'],
+      ['attendance_material','get_attendance_review','/app/attendance-v2/me/connector'],
+      ['client_assignments','prepare_client_assignments','/app/clients'],
+      ['account_roles','prepare_role_update','/app/accounts'],
+    ]) {
+      const guidance=await capability(purpose,[{data:[workspace]}],'unverified',[workspaceCall]);
+      assert.equal(guidance.suggested_tool,tool);
+      assert.equal(guidance.web_url,'https://fixture.invalid'+path);
+      if(purpose==='payroll_target')assert.match(guidance.message,/consent_url/);
     }
     const alertsCall = ['get_mcp_business_alert_status', { p_organization_id: organization }];
     for (const enabled of [true, false]) {

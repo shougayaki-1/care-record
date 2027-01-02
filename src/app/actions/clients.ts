@@ -1,4 +1,6 @@
 'use server';
+import { isDeepStrictEqual } from 'node:util';
+import { DEFAULT_TEMPLATE } from '@/constants/formTemplates';
 import type { ActionResult } from '@/types/actionResult';
 
 import { ExpectedActionError, sanitizeDbError, withActionResult } from '@/utils/errors';
@@ -132,6 +134,36 @@ export async function saveClientForm(organizationId: string, clientId: string, s
       details: { itemCount: schema.length },
     });
     return { success: true };
+  });
+}
+
+// Only the ordinary authenticated Web settings screen can append selected
+// candidates. The database compares the latest schema under the existing lock.
+export async function appendClientFormCandidate(organizationId: string, clientId: string, expected: unknown[] | null, additions: unknown[]) {
+  return withActionResult('appendClientFormCandidate', async () => {
+    await assertOrgPermission(organizationId, 'clients');
+    const supabase = await createSessionClient();
+    await assertClientOrg(supabase, clientId, organizationId);
+    if ((expected!==null&&(!Array.isArray(expected)||expected.length>200))||!Array.isArray(additions) || additions.length < 1 || additions.length > 100 || JSON.stringify(additions).length > 1_000_000) {
+      throw new ExpectedActionError('VALIDATION_ERROR', '設問候補が不正です');
+    }
+    const { data, error } = await supabase.rpc('append_client_form_candidate_authorized', {
+      p_org: organizationId, p_client: clientId, p_expected: asJson(expected), p_append: asJson(additions),
+    });
+    if (error?.code === 'CR409') throw new ExpectedActionError('VERSION_CONFLICT', 'フォームが変更されました。再読込して差分を確認してください。');
+    if (error?.code === '22023' && error.message === 'form_tag_conflict') throw new ExpectedActionError('VALIDATION_ERROR', '既存の帳票タグと重複します。設問候補を確認してください。');
+    if (error || !Array.isArray(data)) throw sanitizeDbError(error ?? new Error('保存結果を確認できませんでした'), 'action.clients.form_candidate');
+    // The narrow RPC commits the existing audit event atomically with the
+    // form; a second Server Action event would duplicate it.
+    // Read back the same specific client, never assume the last edited form.
+    // A later edit or lost read is not evidence that our save did not occur.
+    const { data: persisted, error: readError } = await supabase.from('form_templates').select('client_id, schema, updated_at').eq('client_id', clientId).maybeSingle();
+    const intended:unknown=JSON.parse(JSON.stringify([...(expected??DEFAULT_TEMPLATE),...additions]));
+    if(readError || persisted?.client_id!==clientId || !isDeepStrictEqual(data,intended) || !isDeepStrictEqual(persisted.schema,data)
+      || typeof persisted.updated_at!=='string' || !Number.isFinite(Date.parse(persisted.updated_at))) {
+      throw new ExpectedActionError('VERSION_CONFLICT', '保存後の状態を確認できません。再送せず、この利用者の最新フォームを確認してください。');
+    }
+    return {clientId, schema:data, addedCount:additions.length, updatedAt:persisted.updated_at};
   });
 }
 

@@ -22,7 +22,7 @@ vi.mock('@/utils/overtimeReferenceDisplay', async importOriginal => {
     };
 });
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock('@/context/WorkspaceContext', () => ({
     useWorkspace: () => ({ currentOrg: { id: mocks.org }, loading: false }),
 }));
