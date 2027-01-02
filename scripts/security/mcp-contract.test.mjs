@@ -15,7 +15,7 @@ function contract() {
       properties: { organization_id: organization, resource_id: organization,
         purpose: { enum: ['own-payroll', 'rate-proposal', 'aggregate', 'leave-plan', 'shift-alternative'] } },
     } : name === 'search_manual' ? {
-      type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 200 }, screen_id: { type: 'string', maxLength: 80 } },
+      type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string', maxLength: 200, pattern: '\\S' } },
     } : name === 'get_workspace_capabilities' ? {
       type: 'object', additionalProperties: false, required: ['organization_id', 'purpose'],
       properties: { organization_id: organization, purpose: { enum: ['workspace', 'record_import', 'record_review', 'shifts', 'attendance', 'payroll', 'statistics', 'business_alerts'] } },

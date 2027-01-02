@@ -1,7 +1,7 @@
 import { guides, manualHref, searchManual } from './manual/catalog.ts';
 import { articleHash, searchManualArticles } from './manual/articles.ts';
 
-export function isPublicManualScreen(screenId?: string): boolean {
+function isPublicManualScreen(screenId: string): boolean {
   return Boolean(screenId && guides.some(guide => guide.screenIds.includes(screenId)));
 }
 
@@ -11,7 +11,7 @@ const businessEntrances: Record<string, readonly { label: string; path: string }
     { label: '本人の接続済みAIアプリ', path: '/app/ai-connections' },
     { label: '事業所のAI記録参照設定', path: '/app/settings?tab=ai&feature=record-read' },
     { label: '事業所のAI記録承認・差戻し設定', path: '/app/settings?tab=ai&feature=report-transition' },
-    { label: '未承認の提供記録を確認', path: '/app/reports' },
+    { label: '未承認・差戻しの提供記録を確認', path: '/app/reports?status=unapproved' },
   ],
   'work-payroll-setting-help': [
     { label: '事業所の勤怠・給与運用', path: '/app/attendance-v2/settings' },
@@ -23,7 +23,12 @@ const businessEntrances: Record<string, readonly { label: string; path: string }
 };
 
 /** Public editorial information only. No organization or user data is fetched. */
-export function searchManualGuidance(query: string, appOrigin?: string, screenId?: string) {
+export function searchManualGuidance(input: string, appOrigin?: string) {
+  const term = input.trim();
+  // One required public search value: exact published screen IDs select screen
+  // suggestions; all other terms use the existing explicit article search.
+  const screenId = isPublicManualScreen(term) ? term : undefined;
+  const query = screenId ? '' : term;
   const uri = (path: string) => {
     try {
       const origin = new URL(appOrigin ?? '');
