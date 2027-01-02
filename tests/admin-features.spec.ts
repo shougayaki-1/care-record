@@ -11,7 +11,9 @@ test.describe('管理者機能', () => {
 
     // 1. 利用者を登録（成功すると詳細設定ページ ?setup=1 へ自動遷移する）
     await registerClient(page, clientName);
-    await expect(page.getByText('利用者を追加しました。記録フォーム、担当スタッフ、帳票・連携の順に設定してください。')).toBeVisible();
+    await expect(page.getByText('利用者を追加しました。利用する機能に合わせて必要な設定を行ってください。')).toBeVisible();
+    await expect(page.getByRole('heading', { name: clientName + ' 様', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '記録フォーム', exact: true })).toHaveAttribute('aria-selected', 'true');
 
     // 2. 記録フォームタブで新しい項目を追加
     await page.getByRole('button', { name: '下に設問を追加' }).last().click();
