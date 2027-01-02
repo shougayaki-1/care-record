@@ -419,12 +419,13 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const dependency = !employee && selected && params.getAll('closeStart').length===1 &&
     params.getAll('closeEnd').length===1 && closeStart && closeEnd && closeStart<closeEnd &&
     Date.parse(closeEnd)-Date.parse(closeStart)<=62*86_400_000 ? {start:closeStart,end:closeEnd} : null;
-  // The payroll row key describes the nominal contract period, not always
-  // the actual work period (entry/exit can clip it). The current start/end
-  // handed over by payroll are the authoritative display coordinates.
+  // Only a visit to an out-of-range closing dependency creates a return
+  // coordinate. Ordinary period selection remains available when entering
+  // from payroll. The payroll row identifies the return target independently
+  // and its nominal period is not necessarily the displayed work range.
   const returnPeriod = dependency;
   const outsideClosingPeriod = Boolean(returnPeriod && (returnPeriod.start!==start || returnPeriod.end!==end));
-  const payrollPeriod = fromPayroll && payroll.row && !outsideClosingPeriod;
+  const payrollOrigin = fromPayroll && payroll.row && !outsideClosingPeriod;
   const invalidTarget = !employee && (
     (params.has('staff') && (!selected || params.getAll('staff').length!==1))
     || (params.has('payrollRow') && (!selected || payroll.row?.split('/')[0]!==selected))
@@ -566,13 +567,16 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
     (target ?? picker.current)?.focus();
   }
   function backToRoster() {
-    navigate({staff:'',day:visible(date)?date:'',view:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',
-      payrollStatus:'',payrollRow:'',payrollStatement:'',payrollDay:'',closeStart:'',closeEnd:''});
+    const day = visible(date)?date:'';
+    // Preserve the current purpose even when the payroll return coordinates
+    // (which made closing the default) are removed, and avoid adding a mode
+    // to legacy links when the same choice can already be inferred.
+    const workMode = params.has('workMode') || mode!==(day?'actuals':'daily') ? mode : '';
+    navigate({staff:'',day,view:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',
+      payrollStatus:'',payrollRow:'',payrollStatement:'',payrollDay:'',closeStart:'',closeEnd:'',workMode});
   }
   function movePeriod(range:{start:string;end:string}) {
-    const changed = range.start!==start || range.end!==end;
-    navigate({...range,day:'',page:'',...(!employee ? {workMode:mode}: {}),
-      ...(changed && fromPayroll && payroll.row && selected && !dependency ? {closeStart:start,closeEnd:end} : {})});
+    navigate({...range,day:'',page:'',...(!employee ? {workMode:mode}: {})});
   }
   function returnToClosingPeriod() {
     if (returnPeriod) {
@@ -639,7 +643,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
               <summary>識別情報</summary>
               <Typography variant="caption">識別番号 {staff.id.slice(-8)}</Typography>
             </Box>}
-            {payrollPeriod && <Typography variant="body2">給与対象期間　{start}〜{dateShift(end,-1)}</Typography>}
+            {payrollOrigin && <Typography variant="body2">給与管理から開いた職員・表示期間　{start}〜{dateShift(end,-1)}</Typography>}
             {outsideClosingPeriod && <Typography variant="body2">
               現在は元の締め期間外の勤務を確認しています。締める場合は元の期間（{returnPeriod!.start}〜{dateShift(returnPeriod!.end,-1)}）に戻ってください。
             </Typography>}

@@ -236,7 +236,8 @@ it('給与の選択条件を権限がある時だけ戻り先に保持し、勤�
   const settings = new URL((screen.getByRole('link',{name:'所属・在籍期間を確認'}) as HTMLAnchorElement).href);
   expect(settings.searchParams.get('staff')).toBe(staff.id);
   fireEvent.click(button('職員一覧へ戻る'));
-  expect(window.location.search).toBe(period+'&day='+date);
+  expect(new URLSearchParams(window.location.search)).toEqual(new URLSearchParams(period+'&day='+date+'&workMode=closing'));
+  expect(screen.getByRole('tab',{name:'期間締め'}).getAttribute('aria-selected')).toBe('true');
 });
 
 it('内勤原本を一度だけ承認し、読戻した実働で締めを可能にする',async()=>{
@@ -448,7 +449,7 @@ it('給与から受け取った在籍期間で締め、範囲外の依存日確�
   render(view());
   const jump = await screen.findByRole('button',{name:'2026-11-30 の勤務を確認'});
   expect(screen.getByRole('tab',{name:'期間締め'}).getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByText(/給与対象期間\s+2026-12-14〜2026-12-15/)).toBeTruthy();
+  expect(screen.getByText(/給与管理から開いた職員・表示期間\s+2026-12-14〜2026-12-15/)).toBeTruthy();
   expect(screen.getByRole('heading',{name:'勤務の締め'}).compareDocumentPosition(
     screen.getByRole('heading',{name:'2026-12-14〜2026-12-15の勤務'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(jump);
@@ -459,11 +460,62 @@ it('給与から受け取った在籍期間で締め、範囲外の依存日確�
   fireEvent.click(button('元の締め期間に戻る'));
   const close = await screen.findByRole('button',{name:'勤務を締める'});
   expect(mock.read.mock.lastCall?.[1]).toMatchObject({...actual,selected:staff.id});
-  expect(screen.getByText(/給与対象期間\s+2026-12-14〜2026-12-15/)).toBeTruthy();
+  expect(screen.getByText(/給与管理から開いた職員・表示期間\s+2026-12-14〜2026-12-15/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'元の締め期間に戻る'})).toBeNull();
   fireEvent.click(close);
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'締めを確定'}));
   await waitFor(()=>expect(mock.save).toHaveBeenCalledExactlyOnceWith('org',[expect.objectContaining({
     operation:'close',staff:staff.id,...actual,pin,prior:'',
   })]));
+});
+
+it('給与起点でも自分で選んだ別期間を締められ、日を選ばず一覧へ戻っても期間締めタブを保つ',async()=>{
+  vi.setSystemTime(new Date('2027-02-03T03:00:00Z'));
+  const payrollRow = [staff.id,id(8),range.start,range.end].join('/');
+  const december = {start:'2026-12-01',end:'2027-01-01'};
+  const nextPin = 'd'.repeat(64);
+  show(period+'&staff='+staff.id+'&payrollMonth=2027-01&payrollRow='+payrollRow);
+  mock.payroll = true;
+  const totals = {officeOnly:false,overtimeSeconds:0,over60Seconds:0,nightSeconds:0,holidaySeconds:0,paidLeaveSeconds:0};
+  const ready:WorkPeriod = {...totals,status:'ready',reason:null,checkDate:null,pin,
+    workedSeconds:7200,dailySeconds:0,additionalWeeklySeconds:0,history:[]};
+  const januaryStaff = {...staff,period:ready};
+  const decemberStaff = {...staff,period:{...ready,pin:nextPin},days:days.map(d=>({...d,workDate:'2026-12-'+d.workDate.slice(-2)}))};
+  mock.read.mockImplementation(async (_org:string,q:WorkQuery)=>result(q.selected ?
+    [q.start===range.start ? januaryStaff : decemberStaff] : [decemberStaff],[]));
+  mock.save.mockResolvedValue({ok:true,data:[{status:'applied'}]});
+  render(view());
+  await screen.findByRole('button',{name:'勤務を締める'});
+  expect(screen.getByRole('tab',{name:'期間締め'}).getAttribute('aria-selected')).toBe('true');
+  expect(new URLSearchParams(window.location.search).has('day')).toBe(false);
+  fireEvent.click(button('前月'));
+  await screen.findByText(/給与管理から開いた職員・表示期間\s+2026-12-01〜2026-12-31/);
+  await waitFor(()=>expect(mock.read.mock.lastCall?.[1]).toMatchObject({...december,selected:staff.id}));
+  expect(new URLSearchParams(window.location.search).has('closeStart')).toBe(false);
+  expect(screen.queryByRole('button',{name:'元の締め期間に戻る'})).toBeNull();
+  const back = new URL((screen.getByRole('link',{name:'給与管理へ戻る'}) as HTMLAnchorElement).href);
+  expect(back.searchParams.get('payrollRow')).toBe(payrollRow);
+  fireEvent.click(await screen.findByRole('button',{name:'勤務を締める'}));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'締めを確定'}));
+  await waitFor(()=>expect(mock.save).toHaveBeenCalledExactlyOnceWith('org',[expect.objectContaining({
+    operation:'close',staff:staff.id,...december,pin:nextPin,prior:'',
+  })]));
+  fireEvent.click(button('職員一覧へ戻る'));
+  await screen.findByRole('button',{name:staff.name+' 締め状態を確認'});
+  expect(screen.getByRole('tab',{name:'期間締め'}).getAttribute('aria-selected')).toBe('true');
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({...december,workMode:'closing'});
+});
+
+it('給与から開いた締め詳細から日を選ばず職員一覧へ戻る場合も、期間締めの目的を保持する',async()=>{
+  const payrollRow = [staff.id,id(8),range.start,range.end].join('/');
+  show(period+'&staff='+staff.id+'&payrollMonth=2027-01&payrollRow='+payrollRow);
+  mock.payroll = true;
+  render(view());
+  await screen.findByRole('heading',{level:1,name:/職員 甲/});
+  expect(new URLSearchParams(window.location.search).has('workMode')).toBe(false);
+  expect(new URLSearchParams(window.location.search).has('day')).toBe(false);
+  fireEvent.click(button('職員一覧へ戻る'));
+  await screen.findByRole('button',{name:staff.name+' 締め状態を確認'});
+  expect(screen.getByRole('tab',{name:'期間締め'}).getAttribute('aria-selected')).toBe('true');
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({...range,workMode:'closing'});
 });

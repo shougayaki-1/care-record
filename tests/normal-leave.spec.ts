@@ -58,6 +58,13 @@ async function grant(admin: Page, employee: User) {
 }
 
 const record = (page: Page, state: string) => page.getByRole('group', { name: '休暇 ' + state, exact: true });
+async function openReadbackHistory(page: Page, state: '確認済み' | '取消済み') {
+  // Readback changes the day pin and remounts the history disclosure. Wait for
+  // the new revision before opening it, rather than expanding the old DOM.
+  await expect(page.getByRole('group', { name: '休暇 ' + state, exact: true, includeHidden: true })).toHaveCount(1);
+  await openWorkDisclosure(page, '申請・打刻・訂正履歴');
+  await expect(record(page, state)).toBeVisible();
+}
 const balance = (page: Page, days: number) =>
   page.getByText('年次有給休暇（有給） 残り' + days * 8 + '時間 2026-12-31まで', { exact: true });
 const empty = (page: Page) => page.getByText('この日に使える休暇がありません。付与期間・残数を担当者に確認してください。');
@@ -110,8 +117,7 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
       await openWorkDisclosure(admin, '休暇を申請・確認');
       await expect(balance(admin, 5)).toBeVisible();
       await record(admin, '承認待ち').getByRole('button', { name: '申請を承認' }).click();
-      await openWorkDisclosure(admin, '申請・打刻・訂正履歴');
-      await expect(record(admin, '確認済み')).toBeVisible();
+      await openReadbackHistory(admin, '確認済み');
       for (const viewer of [admin, page]) {
         await viewer.reload();
         await openWorkDisclosure(viewer, '休暇を申請・確認');
@@ -138,8 +144,8 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
       await confirmed.getByRole('button', { name: '休暇を取り消す' }).click();
       await confirmed.getByLabel(/^取消理由/).fill(reason);
       await confirmed.getByRole('button', { name: '取消を確定' }).click();
-      await openWorkDisclosure(admin, '申請・打刻・訂正履歴');
-      await expect(record(admin, '取消済み')).toBeVisible();
+      await openReadbackHistory(admin, '取消済み');
+      await expect(record(admin, '取消済み')).toContainText(reason);
       for (const viewer of [admin, page]) {
         await viewer.reload();
         await openWorkDisclosure(viewer, '休暇を申請・確認');
