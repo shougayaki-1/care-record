@@ -1,0 +1,239 @@
+path	marker_count	status	auditor	evidence
+src/app/app/accounts/AccountList.tsx	21	カバー	A	60–63→2.05;85→2.12;89→2.13;95→2.11;96→2.20;108→2.16;110→2.14;112→2.19;118→2.17（実ページはowner時65の埋込を渡すため予備分岐）;159/161→2.02/03;172→2.04;187/203→2.06;197/198→2.04/05/21;205/212/219/228→2.11/14/19/20の既存同一操作
+src/app/app/accounts/AccountOperations.tsx	10	追補	A	50再試行→2.01;53–54招待確認→2.07/11（A追補1）;57→2.04/06;61→2.21;62/68→2.07–10;71→2.14–15;72→2.20。39–43最終ownerの自己除名不可（A追補2）
+src/app/app/accounts/AccountRemovalDialog.tsx	3	カバー	A	26のAppDialog＋キャンセル＋確認ボタン3件→2.20。同一removeAccountのactive/invited別文言、保存中、成功refetch・失敗toastを維持
+src/app/app/accounts/InvitationDialog.tsx	10	カバー	A	50閉じる/ダイアログ→2.07/10;58・62–64→2.08;66→2.09;71のreadonly URL・コピー、72共有→2.10。共有非対応コピー・キャンセル保持も同一
+src/app/app/accounts/MemberRoleDialog.tsx	4	カバー	A	31ダイアログ＋キャンセル＋保存→2.14/15;44 RoleChoices→2.14。本人の割当変更時reloadを維持
+src/app/app/accounts/RoleChoices.tsx	1	カバー	A	21動的役割ボタン1マーカー→2.08/14で割当・解除。dangerous非ownerロック、busy制限;別の業務操作として数えない
+src/app/app/accounts/attendance/page.tsx	0	カバー	A	AST0だが初期member単一値のwrapper→1.01–07。MemberEditor/AttendanceDirectory共通。D担当のAttendanceSettingsPanel再照合対象
+src/app/app/accounts/loading.tsx	1	対象外	A	4 TablePageSkeletonのみ、操作なし。2.01の読込表示へ対応
+src/app/app/accounts/page.tsx	4	カバー	A	76のAlert・RecoveryLogoutButton・77再試行→2.01（異常時ログアウト/再ログイン経路）;79 AccountOperations委譲→2.02–21。43–51の表示順維持
+src/app/app/accounts/useOwnerAddFlow.tsx	3	カバー	A	87–90確認ダイアログ＋取消/追加→2.19。29–48のSSO復帰、50–84対象再検証・証明失敗処理も同一フローで、別の新規決裁不要
+src/app/app/ai-candidates/page.tsx	5	カバー	B	B03-01,02,03–08:256/270–274認証・再読込、290共用照合。onSaveSelectedはreview_submissionsで非表示、却下成功で行除去→戻すは未到達。
+src/app/app/ai-connections/page.tsx	4	カバー	D	D4-01〜05：一覧、解除/確認、解除不明再取得、手順、本人設定へ
+src/app/app/ai-import/layout.tsx	0	対象外	B	1–7 AI flag notFound規定。操作なし。B05初期の有効条件。
+src/app/app/ai-import/loading.tsx	0	対象外	B	1–5 FormPageSkeletonのみ。B05初期読込状態。
+src/app/app/ai-import/page.tsx	8	カバー	B	B05-18(74閉じる),07(75クリア),08(80読取),02(87候補再取得),03(91 Picker),09(97 error clear),10–17(105照合表)、49–70離脱確認。
+src/app/app/attendance-v2/group-total/GroupLookup.tsx	5	カバー	C	G01–G05; 51–65入力、照会／cache／CSV、heldと戻り。生成linkはG04内部
+src/app/app/attendance-v2/group-total/page.tsx	0	追補	C	G01–G05認可ラッパー、C-GAP01 PageBody680中央固定
+src/app/app/attendance-v2/layout.tsx	0	カバー	C	AttendanceLayout委譲、共通G01/G18/G22
+src/app/app/attendance-v2/me/MyAttendance.tsx	3	カバー	C	P01–P04,S01–S05、仕事月と明細月分離、共用WorkExplorer/OwnClosureHistory
+src/app/app/attendance-v2/me/connector/page.tsx	6	追補	C	K01–K05、hidden permit内部、retry=1、stopOnly、C-GAP01
+src/app/app/attendance-v2/me/page.tsx	0	カバー	C	ID8共用MyAttendance W/P群
+src/app/app/attendance-v2/me/statements/MyStatements.tsx	5	カバー	C	S02–S04、月・refresh・LoadState再読
+src/app/app/attendance-v2/me/statements/page.tsx	0	カバー	C	ID9共用MyAttendance明細分岐、S01–S05
+src/app/app/attendance-v2/me/work/page.tsx	0	カバー	C	ID10 MyAttendance/Suspense、W/P群
+src/app/app/attendance-v2/page.tsx	0	カバー	C	H01–H02 AttendanceEntry委譲、通常リダイレクト操作0
+src/app/app/attendance-v2/payroll/PayrollRegisterPage.tsx	26	カバー	C	Y01–Y13、Y14戻り、Y11/Y12既存confirm(259–295)、DataTable/切替内部
+src/app/app/attendance-v2/payroll/PayrollSources.tsx	2	追補	C	Y26開閉/原本リンク、C-GAP02 LoadState再読・元明細保持
+src/app/app/attendance-v2/payroll/PayrollTarget.tsx	30	カバー	C	Y14–Y26（原本再読は子）、Y19/Y20/Y21別stage、旧版・確定版・CSV分離
+src/app/app/attendance-v2/payroll/page.tsx	0	カバー	C	Y01–Y26ルートラッパー
+src/app/app/attendance-v2/recalculation/Recalculation.tsx	13	追補	C	R01–R08、C-GAP01/04 幅/本人復旧(149–153)
+src/app/app/attendance-v2/recalculation/page.tsx	0	カバー	C	R07元workReturn/payrollList復元、R01–R08委譲
+src/app/app/attendance-v2/settings/AttendanceSettingsWorkspace.tsx	13	カバー	D	D14-01〜09、D16-04：許可メニュー/既訪問状態、明示不足読取・12件ページ、確認/導線、戻る
+src/app/app/attendance-v2/settings/page.tsx	0	カバー	D	D14初期：AttendanceSettingsWorkspace入口wrapper、独立マーカーなし
+src/app/app/attendance-v2/settings/payroll/FormerWindow.tsx	5	カバー	D	D15-12：退職者窓口・受付期間2入力、保存/受付終了は既存条件
+src/app/app/attendance-v2/settings/payroll/PayrollSettingsPage.tsx	12	カバー	D	D15-01〜03、11〜13：職員検索/変更/取消、契約、雇用主、明細、履歴、給与一覧、読取失敗
+src/app/app/attendance-v2/settings/payroll/TermsForm.tsx	20	カバー	D	D15-04〜10：契約期間・単価・方法・締日/短月・割増/休暇/手当/端数・理由・保存、折畳みvalidation
+src/app/app/attendance-v2/settings/payroll/page.tsx	0	カバー	D	D15初期：正規給与対象URL、重複指定無効、workspace wrapper
+src/app/app/attendance-v2/settings/work/LimitSettings.tsx	14	追補	D	D16-09/10＋D-G03：上限期間/項目、保留スイッチの表示とinvalid/平均未確認、保存/履歴呼出し
+src/app/app/attendance-v2/settings/work/WorkSettingsEditor.tsx	31	追補	D	D16-01〜08,11＋D-G01：勤務規則・休日指定/対、休暇・再試行、送信版と後発編集の区別
+src/app/app/attendance-v2/settings/work/page.tsx	0	カバー	D	D16初期：rulesのWorkspace wrapper、独立操作なし
+src/app/app/attendance-v2/work/ClaimReview.tsx	6	カバー	C	W11請求照合開閉・項目・保存、enabled/pin、外部送信なし
+src/app/app/attendance-v2/work/DayDetails.tsx	34	追補	C	W04,W07–W21、SecondsFields/Sources/TaskDetails内部、C-GAP03
+src/app/app/attendance-v2/work/ExternalWork.tsx	10	追補	C	W20/W17,C-GAP03本人申告再申告、区間・順序・所定関係・理由・32上限
+src/app/app/attendance-v2/work/PeriodOverview.tsx	18	カバー	C	A11–A15、対象選択/理由/一括および締めのconfirm、他社勤務一括除外、休憩要確認
+src/app/app/attendance-v2/work/WorkExplorer.tsx	59	カバー	C	W01–W06,W08–W10,W21–W25,A01–A15、一覧/詳細/対応・期間/給与復帰、view/focus/filter、委譲内部
+src/app/app/attendance-v2/work/WorkLimits.tsx	0	カバー	C	W06内読み取りのみ、警告/上限未確認、展開は親
+src/app/app/attendance-v2/work/page.tsx	0	カバー	C	ID17 WorkExplorer管理者入口
+src/app/app/backup/loading.tsx	1	カバー	E	18-01 読込TablePageSkeletonのみ
+src/app/app/backup/page.tsx	25	カバー	E	18-01〜11 実行、日時/回選択、検索/絞込、行/詳細AppDialog、閉じ/3再試行、scope
+src/app/app/clients/[id]/loading.tsx	0	対象外	A	FormPageSkeletonのみ、AST0、19.01読込
+src/app/app/clients/[id]/page.tsx	20	追補	A	57/58→19.01/20;336→19.20;344/346–348/353/356→19.02;364→19.03–13;384→19.14–16;396→19.17–19;413→19.13/16/18;419(2)/420/426/427→19.10;441→19.11;470→19.12。275–277/328–329コピー成功判定（A追補4）、直リンクのarchive契約記述（A追補5）、他利用者取得失敗区別（A追補6）
+src/app/app/clients/loading.tsx	1	対象外	A	4 TablePageSkeletonのみ、20.01読込、操作なし
+src/app/app/clients/page.tsx	22	追補	A	43→20.01読込;191→20.05;199/200/202/203→20.11/12/08/10;209/210→20.06;213/215→20.02/03;225→20.01;233/235→20.04;239 DataTable→20.05と08–12の同じmobile/desktop実装;263(3)/264→20.06–07;267(3)/268→20.08–09。189–203 archive一覧と直リンクの区別（A追補5）
+src/app/app/history/HistoryCalendar.tsx	2	カバー	B	B21-04(64日選択・同日focus)、05–06,08(86行選択・45–56復帰focus)。
+src/app/app/history/loading.tsx	0	対象外	B	1–5 CalendarPageSkeletonのみ。B21初期。
+src/app/app/history/page.tsx	12	カバー	B	B21-01(74–81タブ),07(88再試行/認証),02(93絞込),05–06(98カード),03(111/115月),04/05/06/08(118)。上限100件と63–65正規復帰。
+src/app/app/internal-work/ProxyReturns.tsx	4	追補	B	B22-13–16:30月、34–35認証・再試行、39–47既存再申請。G2:月独立と誤読させない（親と同じtargetMonth、履歴月入力がない場合のみ表示）。
+src/app/app/internal-work/loading.tsx	0	対象外	B	1–5 FormPageSkeletonだけ。B22初期。
+src/app/app/internal-work/page.tsx	12	追補	B	B22-08–12,16(77 details/70–78 editor),17–18(137/191/194戻り),01(185–186/256 Dialog),07(210担当),06(215月),15(223 error),13–14(199–201 ProxyReturns→G2)。
+src/app/app/layout.tsx	0	カバー	G	G01/02/03、AppLayoutを既存flag付きで委譲
+src/app/app/logs/loading.tsx	1	カバー	E	23-01 読込TablePageSkeletonのみ
+src/app/app/logs/page.tsx	52	カバー	E	23-01〜08 タブ、期間/重大度適用、CSV、ソート、監査details、scope
+src/app/app/mcp-master-edit/[id]/page.tsx	2	カバー	F	F24:変更案の参照・正式確認・ホーム/対象リンク、状態別表示
+src/app/app/mcp-record-corrections/page.tsx	8	カバー	B	B25-04(44再試行),01(47 details/summary),02(48訂正案リンク),03(53/54ページ),05(65ホーム)。正式訂正は別route。
+src/app/app/mcp-record-edit/[id]/page.tsx	5	追補	F	F26/F-G01:記録ID詳細・訂正案一覧/戻りは全状態
+src/app/app/mcp-record-transition-batch/[id]/page.tsx	6	カバー	F	F27:全対象一括原子的確認、同一未処理案確認時のみ再試行
+src/app/app/mcp-record-transition/[id]/page.tsx	6	追補	F	F28/F-G02:処理済み原本リンクは保持済み認可対象のみ、事業所差異は明示処理
+src/app/app/mcp-shift-cancel/[id]/page.tsx	2	カバー	F	F29:取消確認、明示確認/キャンセル、完了/不明
+src/app/app/mcp-shift-confirmation/[id]/page.tsx	2	カバー	F	F30:シフト確定の候補・正式確認/結果・戻り
+src/app/app/mcp-shift-update-batch/[id]/page.tsx	4	カバー	F	F31:選択/全選択/解除/更新確認、結果不明再照会
+src/app/app/mcp-shift-update/[id]/page.tsx	2	カバー	F	F32:シフト単体更新・正式確認/結果・戻り
+src/app/app/page.tsx	2	カバー	F	F33:通常の自動遷移、回復時の既存2操作
+src/app/app/profile/loading.tsx	0	対象外	D	0マーカー、FormPageSkeletonのみ、D0/D34読込状態に包含
+src/app/app/profile/page.tsx	15	追補	D	D34-01〜09,11＋D-G06：画像/名前/メール/password/provider/接続/勤怠/退会、部分結果
+src/app/app/record/(entry)/loading.tsx	1	対象外	B	1–5 TablePageSkeleton。B35初期。
+src/app/app/record/(entry)/page.tsx	11	カバー	B	B35-05–07(42/43LoadError委譲、149/152–155/201–207個別・認証回復),01(172シフト),02(198検索),03(222新規),04(236下書き),08正規戻り。52/140 skeleton、55 RecordSelectionの委譲。
+src/app/app/record/[clientId]/page.tsx	0	対象外	B	1–6 RecordEditor wrapper、操作はB36-01–29の実体へ追跡。
+src/app/app/reports/ReportsClientPage.tsx	41	カバー	B	B38-03(164–166/715/742–743),25(663原本),17(676/724–725),19–20(690–695),26(700),18(710–711),02(732–741),21–24(753–759/766),14–16(761–763),27(786–799/802),04/06/07/09(808–821),05(826–828),10–13/17(835/840)。127/169 skeletonと687headerは非独立。773–784別頁選択=B38-08。
+src/app/app/reports/deletion-requests/DeletionRequestsClientPage.tsx	18	カバー	B	B37-07(215/217),01(222–226),02(228/236–238),03(240/243),06(248),04/05(250/251/254/256/257/264)。権限・hold制限、本人単一requestId。
+src/app/app/reports/deletion-requests/page.tsx	1	対象外	B	1–6 Suspense skeleton wrapper、B37実体へ追跡。
+src/app/app/reports/loading.tsx	1	対象外	B	1–5 TablePageSkeletonのみ。B38初期。
+src/app/app/reports/page.tsx	1	対象外	B	1–10 Suspense skeleton wrapper、B38実体へ追跡。
+src/app/app/settings/SettingsSearch.tsx	6	カバー	D	D39-02：検索、クリア、カテゴリ/AI/職員候補、勤務規則と職員別設定の明示読取
+src/app/app/settings/loading.tsx	0	対象外	D	0マーカー、FormPageSkeletonのみ、D0/D39読込状態に包含
+src/app/app/settings/page.tsx	21	追補	D	D39-01〜04,15〜29、D14〜16共通、D-G02/G04：カテゴリ/AI機能選択・既存戻り・取得再試行、Google OAuth、削除/脱退確認
+src/app/app/settings/roles/loading.tsx	0	対象外	A	FormPageSkeletonのみ、AST0、40.01読込
+src/app/app/settings/roles/page.tsx	0	カバー	A	AST0だがroles権限とscope keyのwrapper。40.01–15 RoleManagementPanel委譲、PeopleViewNavigation→40.15
+src/app/app/shifts/manage/loading.tsx	0	カバー	E	41-01/17 CalendarPageSkeletonのみ
+src/app/app/shifts/manage/page.tsx	28	カバー	E	41-01〜30 タブ、追加/編集、フィルター、FullCalendar、PDF、同期、ひな形、復帰
+src/app/app/shifts/my/ShiftListItem.tsx	2	カバー	E	42-04/05/06 個人予定記録リンク修飾クリック、共有条件、記録確認
+src/app/app/shifts/my/loading.tsx	0	カバー	E	42-01 CalendarPageSkeletonのみ
+src/app/app/shifts/my/page.tsx	11	カバー	E	42-01〜07 一覧/暦、対象月、記録リンク/閲覧、focus、再認証
+src/app/app/staff/StaffDetails.tsx	15	追補	A	89→44.16;97/98/99→44.17/18/19;122–124→44.07/04（通常職員にも主案内あり、A追補3）;127/129→44.04;140→44.08;162→44.12/14;171→44.15;192→44.31;193→44.32;195→44.33。175–181埋込エディタ→44.20–30（D担当と共有）
+src/app/app/staff/attendance/page.tsx	0	カバー	A	AST0、initialStaff単一値、勤務実績/給与への表示座標の照合付きwrapper。43.01–10、44.20/21/34。保存版や確定操作の状態をURLに入れない
+src/app/app/staff/loading.tsx	1	対象外	A	4 TablePageSkeletonのみ、44.01読込、操作なし
+src/app/app/staff/page.tsx	30	カバー	A	234→44.13;305→44.05;309/311→44.02;315/342/345→44.10;316→44.11;317→44.34;328→44.03;360(2)/361→44.01;368→44.34;372(2)→44.03;377→44.04–33;388(3)/390–393/402→44.05/06/08/09/31および2.13;409(2)/412/413/419→44.11。ConfirmProvider呼出も44.12/13/15（218–244）
+src/app/app/statistics/loading.tsx	1	カバー	E	45-01 TablePageSkeletonのみ
+src/app/app/statistics/page.tsx	16	カバー	E	45-01〜13 タブ、月、試算、CSV、再試行/復帰、正式処理分離
+src/app/attendance-v2/former/FormerRequest.tsx	4	カバー	C	F02–F04、hidden目的内部、訂正/開示/案内受付と結果
+src/app/attendance-v2/former/page.tsx	1	カバー	C	F01–F05、PublishedStatements実到達、窓口旧明細/期限/失敗/停止
+src/app/auth/forgot-password/page.tsx	0	カバー	F	F47:PasswordRecoveryFormへのルートラッパー
+src/app/auth/reset-password/page.tsx	0	カバー	F	F48:PasswordRecoveryFormへのルートラッパー
+src/app/error.tsx	0	カバー	G	G18/21/22、segment RecoveryError
+src/app/global-error.tsx	0	追補	G	G18/21/22、global boundaryはRootLayoutと独立した1面、G24で明文化
+src/app/join/page.tsx	4	カバー	F	F49:招待確認、既存所属・参加、アカウント切替・復帰
+src/app/layout.tsx	1	カバー	G	G17/19/20/23、利用規約/Workspace/Confirm/Toast組込み
+src/app/loading.tsx	1	カバー	G	G18、TablePageSkeleton
+src/app/manual/layout.tsx	2	追補	E	50-23 独立ヘッダーwindow.close()。50-13ヘルプ閉じと異なる（E-gaps）
+src/app/manual/page.tsx	8	カバー	E	50-01/04/05/08/13/22 hash/目次・記事・戻り・合成資料のみ
+src/app/oauth/consent/page.tsx	4	カバー	F	F51:接続先/scopeを表示、許可/許可しない、OAuthフォーム
+src/app/oauth/consent/reauth.tsx	1	カバー	F	F51/G17:明示再認証の入口/同意復帰
+src/app/page.tsx	2	カバー	F	F52:AuthForm、初期ログイン/ヘルプ導線
+src/app/setup/page.tsx	16	追補	F	F53/F-G03:氏名必要時のみ入力、既存profile/招待名、全状態アカウント切替
+src/app/super-admin/layout.tsx	1	カバー	E	54-01/04 権限判定/ログアウト
+src/app/super-admin/page.tsx	25	カバー	E	54-01〜03 事業所名検索、更新、回復ログアウト、表示のみ
+src/components/ServiceWorkerCleanup.tsx	0	対象外	G	自動cleanup、UI操作なし。PWA新規実装なし
+src/components/ai-import/AiImportFiles.tsx	6	カバー	B	B05-04(49/79ファイルチェック),06(63/67/92解除・除去),05(108まとめ)。124–130進捗B05-08。
+src/components/auth/AccountSwitchRecovery.tsx	1	カバー	F	G22/F49/F53/F52:認証アカウントの切替時の正規復帰
+src/components/auth/AuthForm.tsx	10	カバー	F	F52:認証方式・メール/パスワード・登録・復旧・表示toggle
+src/components/auth/IdleTimeout.tsx	2	追補	F	G16/F-G04:警告中アクティビティ非延長、明示継続、Esc不可
+src/components/auth/PasswordRecoveryForm.tsx	7	カバー	F	F47/F48:復旧メール・新パスワード・可視化・送信・戻り
+src/components/auth/ReauthDialog.tsx	7	追補	F	G17/F51/F-G05:再認証中取消可・遅延応答から復帰しない
+src/components/auth/RecoveryError.tsx	4	追補	F	G21/G22/F-G06:provider不要native fallback・再試行/再読み込み/復旧
+src/components/auth/RecoveryLogoutButton.tsx	2	カバー	F	G22/F-G06:既存ボタン/ネイティブPOSTのlogout fallback維持
+src/components/auth/TermsAgreementModal.tsx	7	追補	F	G19/G20/G22/F-G07:規約/プライバシー別タブ、同意必須・Escape不可、認証回復除外
+src/components/clients/FormBuilderTab.tsx	28	カバー	A	79→19.10;88→19.03;101/102→19.07;107→19.08;111–119の回答種別＋121/122/125→19.05;136–143→19.06;147–149→19.07;152/155→19.09;165/170→19.04。個別MenuItemは同じ入力の選択肢。DynamicFormField試入力は正式原本なし
+src/components/clients/IntegrationsTab.tsx	14	追補	A	71→19.17;76→19.18;85/92/93/96/104/105/118/120/131/132/135/137→19.19。Accordion構造自身は開閉の同一操作、タグコピー実結果は親19.19（A追補4）
+src/components/clients/StaffAssignmentTab.tsx	3	カバー	A	43/44 2グループの担当選択→19.14;52 交通費入力→19.15。既存割当保護19.16に反映。空欄≠0、選択解除した職員の値を転用しない
+src/components/internal-work/InternalWorkDialog.tsx	13	カバー	B	B22-01/05(129/135開閉・変更破棄),04(136保存/139認証),02(149/168/173/174候補・名前・件名・種別),03(182–189日時・時間・メモ)。既存attemptKeyを保持。
+src/components/layout/AppLayout.tsx	31	カバー	G	G01–G16/G18：組織、通知、アカウント、検索、ナビ、権限拒否
+src/components/layout/NotificationsController.tsx	1	カバー	G	G09–G12：通知取得、再読/再試行/別事業所安全遷移
+src/components/layout/PeopleViewNavigation.tsx	1	カバー	A	31実リンク1マーカー（職員・アカウント・ロール3視点）→2.21/40.15/44.34。権限ごとに可視、視点間のリンクでありtabpanelに置換しない
+src/components/layout/RecordMenuLink.tsx	1	追補	G	G01/G07：修飾クリック/新規タブは現在入力を閉じない、G25追補
+src/components/manual/FormSettingsManual.tsx	5	カバー	E	50-16/17 合成フォーム、エラー状態/復元、担当選択
+src/components/manual/IntegrationGuideManual.tsx	13	追補	E	50-22 no-opボタン、50-24 帳票説明『基本情報タグ』Accordionの実開閉（E-gaps）
+src/components/manual/ManualDemos.tsx	48	カバー	E	50-22 固定合成デモ。ボタン/固定値/固定タブ/スイッチに実行処理無し
+src/components/manual/ManualGuideFilters.tsx	3	カバー	E	50-03 2条件・絞込解除
+src/components/manual/ManualGuidePortal.tsx	22	カバー	E	50-01〜12 目次、検索/関連、手順、FAQ、練習、日付誤り、復帰
+src/components/manual/ManualHelpPanel.tsx	18	カバー	E	50-13〜15 文脈ヘルプ、検索、関連/用語集別タブ、展開/閉じ/Esc、手順（50-14補足）
+src/components/manual/ManualHelpPanelExample.tsx	2	カバー	E	50-12/13/14 例示する画面を選択、案内未登録、一覧復帰
+src/components/manual/ManualPrimitives.tsx	0	対象外	E	本文/見出し/ステップ/表示強調だけの共通プリミティブ、操作なし
+src/components/manual/ReadOnlyPractice.tsx	3	カバー	E	50-11 合成回答/フィードバック、次へ/最初から
+src/components/manual/RecordAndAiManual.tsx	13	カバー	E	50-19/20 合成の月跨ぎタブ、AIレビューのローカル状態のみ、保存no-op
+src/components/manual/RolesAndPermissionsManual.tsx	5	カバー	E	50-21 合成役割/Calendar比較の狭幅タブ
+src/components/manual/ShiftGuideManual.tsx	10	カバー	E	50-18 合成全体/本人の比較、自動展開の表示変更、PDF・同期no-op
+src/components/manual/StatisticsManual.tsx	30	カバー	E	50-21 合成差異行展開、実績/承認/PDFボタンno-op
+src/components/pdf/ServiceRecordDocument.tsx	0	対象外	B	React PDF帳票出力の非対話的レンダリング。業務操作B38-23は呼出側。ペイン変更対象外。
+src/components/pdf/ShiftCalendarDocument.tsx	0	カバー	E	41-20 カレンダー形式PDF描画のみ、出力の別操作なし
+src/components/pdf/ShiftMatrixDocument.tsx	0	カバー	E	41-20 マトリックスPDF描画のみ、出力の別操作なし
+src/components/pdf/ShiftScheduleDocument.tsx	0	カバー	E	41-20 リスト形式PDF描画のみ、出力の別操作なし
+src/components/profile/BusinessAlertSettings.tsx	9	追補	D	D34-10＋D-G05：通知ON/OFF、頻度、内容、保存/読取再試行・再ログイン警告
+src/components/record/McpRemandReason.tsx	0	カバー	B	B36-29:8–22 状態に依存する理由読取、権限/取得失敗warning。操作マーカー0、画面状態としてカバー。
+src/components/record/MonthSplitTabs.tsx	3	カバー	B	B36-01(25/32/33月跨ぎ前半後半、区間切替ロック)。
+src/components/record/RecordDynamicSections.tsx	2	カバー	B	B36-09/15、B05-11、B03-05:40 DynamicFormField/83 FormFieldItem委譲、AI値/警告/入力不備。
+src/components/record/RecordEditor.tsx	44	追補	B	B36-05/26(80–101),17–19/28/16/13–14(120–157),27(166–173),01(191),02(214),03–05(230–231),10–12(246),06–08(259),09(287),20–23(299–339),24–25(346–368)。G3:画像回復flag・待機/期限・保存結果と別画像選択の段階を明確化。
+src/components/record/RecordFeedCard.tsx	1	カバー	B	B21-05/06:28 item.hrefありのみCardActionArea。AI提出待ちは非対話（同マーカーに含む）。
+src/components/record/RecordImagePicker.tsx	3	カバー	B	B36-20:15 file/16 IconButton、24 PhotoCameraはアイコン自体に操作なし。未保存・disable契約。
+src/components/record/RecordListFilterBar.tsx	1	カバー	B	B03-01/B38-01:14権限リンク、既存aria-disabled/activeのクリック抑止。
+src/components/record/RecordListTable.tsx	22	カバー	B	B38-09(63 preview),06(76 checkbox),07(80 all),04(84 sort)。118–135表構造内部は追加操作でない。AiImportReviewTableにはonToggle/onPreviewなし、AIでは03-03/05-10のrow.actionsのみ。
+src/components/record/RecordMetaForm.tsx	10	カバー	B	B36-06(94/111/126/137サービス・担当確定・役割),07(150/152/160/161日時時間),08(174/176移動手段・精算額)。
+src/components/record/RecordProvenanceNotice.tsx	0	カバー	B	B36-29:provenance確認/取得不能告知。操作マーカー0、画面状態としてカバー。
+src/components/record/ShiftSuggestions.tsx	6	カバー	B	B36-05(77認証回復),03(79/85/86関連シフト紐付け/無視),04(103 Chip削除、主リンク禁止)。
+src/components/roles/ColorPresetPicker.tsx	2	カバー	A	29 RadioGroup/32 Radio→40.08の役割色12択。チェック印・コントラストを保持。12回独立操作として数えない
+src/components/roles/RoleManagementPanel.tsx	23	カバー	A	60(2)→40.04;67→40.05;90/93→40.03/04;102→40.07;112→40.14;204→40.06;209→40.02;214→40.03;228/229→40.01;234/235→40.03–05/15;240/249/250→40.06/07/13;265/275→40.08;277→40.09–12;281/287/288→40.14。標準ロール削除禁止保持
+src/components/roles/RolePermissionsMatrix.tsx	29	カバー	A	37/47＋170/184/199/225/244/262→40.09–11（表と縦表示で同じ値、権限scopeの選択制限維持）;280管理11項目、288説明tooltip→40.12。157–210のTable/Cell等20件は表/見出し/空セル構造で操作でない。157 tabIndexは横スクロール領域focusで共通幅/a11y契約
+src/components/settings/GoogleIntegrationSettings.tsx	10	追補	D	D39-15〜22＋D-G04：Drive作成/修復/参照/解除、Calendar作成/再認証/同期/修復/解除、7状態
+src/components/settings/LaborPremiumSettings.tsx	50	追補	D	D39-11〜14＋D-G07：参考表/有効化・停止、追加編集/期限・変形/閾値、遅い応答の帰属、再読
+src/components/settings/McpControlReadStatus.tsx	1	カバー	D	D39-27：読み込み中と取得失敗、機能別設定取得を再試行
+src/components/settings/McpImportSettings.tsx	5	追補	D	D39-23〜27＋D-G02：記録送信、独立根拠の保存なし、候補保持/6欄/停止・有効/再取得
+src/components/settings/McpKpiSettings.tsx	3	追補	D	D39-23〜27＋D-G02：集計参照、記録/シフト参照依存、6欄、ON/OFF/再取得
+src/components/settings/McpMasterEditSettings.tsx	3	追補	D	D39-23〜27＋D-G02：マスタ変更、利用者・スタッフ検索依存、6欄、ON/OFF/再取得
+src/components/settings/McpPersonSearchSettings.tsx	3	追補	D	D39-23〜27＋D-G02：人物検索、6欄/根拠保存の意味/ON/OFF/再取得
+src/components/settings/McpRecordEditSettings.tsx	3	追補	D	D39-23〜27＋D-G02：記録変更、記録参照依存、6欄/ON/OFF/再取得
+src/components/settings/McpRecordReadSettings.tsx	5	追補	D	D39-23〜27＋D-G02：記録参照、画像除外/6欄/根拠保存の意味/ON/OFF/再取得
+src/components/settings/McpReportTransitionSettings.tsx	3	追補	D	D39-23〜27＋D-G02：承認差戻しの別許可、記録参照依存/6欄/ON/OFF/再取得
+src/components/settings/McpShiftCancelSettings.tsx	3	追補	D	D39-23〜27＋D-G02：シフト取消論理削除、参照/人物検索依存/6欄/ON/OFF/再取得
+src/components/settings/McpShiftCreateSettings.tsx	3	追補	D	D39-23〜27＋D-G02：シフト作成、登録済み保持/6欄/根拠保存の意味/ON/OFF/再取得
+src/components/settings/McpShiftReadSettings.tsx	5	追補	D	D39-23〜27＋D-G02：シフト参照、6欄/根拠保存の意味/ON/OFF/再取得
+src/components/settings/McpShiftUpdateSettings.tsx	3	追補	D	D39-23〜27＋D-G02：シフト変更、参照/人物検索依存/6欄/ON/OFF/再取得
+src/components/settings/OrganizationBasics.tsx	2	カバー	D	D39-04：事業所名、変更保存・権限条件（Googleフォルダ追随含む）
+src/components/settings/OrganizationDangerSettings.tsx	2	カバー	D	D39-28/29：脱退/削除の既存条件・Dialogへ
+src/components/settings/ServiceTypeSettings.tsx	33	カバー	D	D39-05〜07,14：一覧・状態・編集/新規/削除/取消/再試行/認証回復
+src/components/settings/StaffRoleSettings.tsx	37	カバー	D	D39-08〜10,14：役割/無給/状態、編集追加削除、取消再試行/認証回復
+src/components/shifts/ShiftCalendarViewer.tsx	2	カバー	E	41-03/04/06/09/16、42-02〜05 FullCalendar生成の前後/今日/型/選択・Drag/Resize/原本リンク
+src/components/shifts/ShiftFetchStatus.tsx	7	カバー	E	41-17 シフト/マスタ/未同期件数再試行、条件付きRecoveryLogout
+src/components/shifts/ShiftFormModal.tsx	16	カバー	E	41-08〜15 単発追加/編集/区間取得/新規担当/記録/削除/休み復元/再認証
+src/components/shifts/ShiftPatternModal.tsx	36	カバー	E	41-22〜25 ひな形、基本担当、区間、週月繰返し、保存中断失敗（41-25再認証補足）
+src/components/shifts/ShiftSegmentEditor.tsx	19	カバー	E	41-11/12 区間/種別/日時/担当/役割＋マスタ再試行・RecoveryLogout
+src/components/shifts/manage/ShiftDetail.tsx	3	カバー	E	41-06/07 予定の詳細、一覧へ/Esc、シフトを開く
+src/components/shifts/manage/ShiftManageFilters.tsx	3	カバー	E	41-03/05 表示月、スタッフ/利用者選択、検索、固定職員
+src/components/shifts/manage/ShiftMonthActions.tsx	3	カバー	E	41-27/28 対象月、展開/消去の入口
+src/components/shifts/manage/ShiftMonthDialogs.tsx	9	カバー	E	41-27/28 日付/件数、処理モード、確認/閉じ/取消
+src/components/shifts/manage/ShiftPatternTable.tsx	23	カバー	E	41-21/22/26 グループ表示、既存ひな形編集/削除の条件付き入口
+src/components/shifts/manage/ShiftSyncProgress.tsx	0	カバー	E	41-29 同期進捗の表示のみ、停止操作なし
+src/components/statistics/OvertimeReferenceValues.tsx	0	カバー	E	45-08 参考日週値/注意、表示のみ
+src/components/statistics/PremiumHours.tsx	0	カバー	E	45-08 割増表示のみ、値・旧集計の意味維持
+src/components/statistics/ShiftVarianceTable.tsx	0	対象外	E	React.memo + Fragment childrenのpass-through、独自操作なし（50-21に使う）
+src/components/statistics/ShiftVarianceView.tsx	3	カバー	E	45-10 差異行選択、実績作成/実績確認/シフト確認リンク
+src/components/statistics/StaffReportTable.tsx	0	対象外	E	React.memo + Fragment childrenのpass-through、独自操作なし
+src/components/statistics/StaffReportView.tsx	31	カバー	E	45-05〜09 検索、行比較、詳細トグル、元行focus、原本/シフト（45-06補足）
+src/components/ui/AiFilePicker.tsx	3	カバー	B	B05-03/B36-11:18 drag、24 file入力、27 FilePickerボタン同一操作（multiple差）。
+src/components/ui/AiImportButton.tsx	9	カバー	B	B36-10(165読取開く),11(169/175/176/193/195選択、読取、abort取消、エラー閉じ),12(197/198/199上書きD)。
+src/components/ui/AiImportReviewTable.tsx	17	追補	B	B03-03/07・B05-10/14(154/157/161), B05-15(187),B03-08/B05-17(194/195),B03-06/B05-13(196),B03-04/B05-11(234–245), B03-05/B05-11(250)、192表委譲。G1:破棄ラベルbranch現行一括取込で未到達・交通費review_submissions限定。
+src/components/ui/AiInfoPanel.tsx	3	カバー	B	B05-01/B36-11:45–50 Accordion開閉（summary/detailsは同一操作）、利用注意。
+src/components/ui/AppButton.tsx	1	カバー	G	G17、ロード中disabled/aria busy、UI共通のみ
+src/components/ui/AppDialog.tsx	4	追補	G	G17：スマホ既定全画面、titleAction/閉鎖とloading時閉鎖阻止、G26追補
+src/components/ui/ConfirmProvider.tsx	5	追補	G	G17：要求文字一致まで確定不可、既存確認入力の明文化G27
+src/components/ui/DataTable.tsx	13	追補	G	G01/選択契約：行クリックshortcut、内包actionは独立。mobileCard/表の容器幅と横スクロール、G28
+src/components/ui/DynamicFormField.tsx	6	カバー	B	B36-09/B03-05/B05-11:40補足、52Switch、69複数、89単一、109数値、117時刻/テキスト。同部品は利用者設定プレビューB担当外。
+src/components/ui/Fields.tsx	6	追補	G	各対象フィールド群：NumberFieldホイール誤変更防止、日時native選択とdisabled、G29
+src/components/ui/Layout.tsx	0	カバー	G	共通幅、Header/Body/Toolbar、静的表示共通
+src/components/ui/MonthField.tsx	3	追補	G	月移動：ネイティブmonth pickerのアイコン、fallback focus、G29
+src/components/ui/NotificationsPopover.tsx	6	カバー	G	G09/10/11/12、閉鎖/既読状態/一覧再取得/リンク再試行/行選択
+src/components/ui/PageSkeletons.tsx	1	追補	G	G18：TablePageSkeletonの既定lgが読み込み時レイアウトを狭める。G30追補
+src/components/ui/RecordFormLayout.tsx	6	カバー	B	B36-24/25(17/20/21/110/117閉じ・操作slot、B22-05/B05-17/18/B36-11/B03-08も同契約)、B36-15(82入力不備へfocus)。93–121読み幅共通契約。
+src/components/ui/SelectionFields.tsx	9	追補	G	フォーム各選択群：複数選択・チップ削除・freeSolo Enter/選択上限・ラジオ/checkbox/switch、G31
+src/components/ui/ToastProvider.tsx	2	カバー	G	G23、Toast閉鎖
+src/components/ui/UnitAdornment.tsx	1	対象外	G	単位表示だけ、操作なし
+src/context/FeatureFlagsContext.tsx	0	対象外	G	表示機能フラグ伝播、操作UIなし
+src/context/WorkspaceContext.tsx	2	カバー	G	G07/G11/G18/G22、初期読取/所属拒否再試行/復旧ログアウト
+src/context/__mocks__/WorkspaceContext.tsx	0	対象外	G	Storybook専用mock、製品操作なし
+src/features/attendance-v2/payroll-evidence/SyntheticPayrollEvidencePanel.tsx	4	対象外	C	製品参照なし、storiesとscripts/testing/payroll-evidence-dom.test.mjsのみ。架空表示4マーカー
+src/features/attendance/AttendanceNavigation.tsx	6	追補	C	H01/H02、共通G01/G18/G22、認可/tabs/再取得/停止、C-GAP01資格なしsm
+src/features/attendance/AttendanceSettingsPanel.tsx	32	追補	D	D14-04〜09、A-people 43.01〜09/44.20〜21/1等＋D-G08：運用/担当範囲/所属・在籍・本人紐付/期間/保存/復帰、成功通知閉じる
+src/features/attendance/OwnClosureHistory.tsx	6	カバー	C	P04以前/最新/refresh/error/recovery、停止時も本人履歴
+src/features/attendance/payroll/PublishedStatements.tsx	2	カバー	C	S04,F01本人公開版の内訳開閉・差額/期間/公開時刻
+src/features/attendance/payroll/StatementBreakdown.tsx	4	カバー	C	S04,Y24/Y25,F01明細項目展開、compact時詳細内訳、実額不変
+src/features/attendance/payroll/workspace.tsx	2	カバー	C	S03/Y02/Y14/Y26共通LoadState再読、認可workspace
+src/features/attendance/work/InternalReviewForm.tsx	15	追補	C	W22–W25,C-GAP03承認/差戻し/再申請条件、内勤履歴。他領域InternalHistoryReview共用
+src/features/attendance/work/WorkCalendar.tsx	6	カバー	C	W03/W04表示切替・日選択、focus矢印/Home/EndはA11y
+src/features/attendance/work/WorkOperations.tsx	1	カバー	C	W25結果再照会、拒否/未送信/保留/部分/不明、readback/再送抑止
+src/features/mcp/ProposalNotice.tsx	1	カバー	F	F24–32:案の状態 notice/エラー表示
+src/features/mcp/ShiftProposalDetails.tsx	0	カバー	F	F29–32:変更前後の既存表示専用、UI操作なし
+src/features/mcp/useProposalReview.tsx	2	カバー	F	F24–32:案照会/確認/結果不明、事業所と対象の照合、共通処理
+src/features/people/PeopleDirectory.tsx	3	カバー	A	75スクロール起点保存・90 Esc・96一覧へ戻る→2.04/21,40.15,44.03/34。18–43 browser popstate・実IDリンクは共通復帰規則、検索をURLに載せない
+src/hooks/useReauth.tsx	1	カバー	F	G17/F51/F-G05:共有再認証の取消・タイムアウト・正常続行
+src/hooks/useReportExport.tsx	0	追補	B	AST0だがB38-21–24/27のconfirm・出力/中断・失敗を実装。G4:0円行の有効性、G5:シフト指定1件PDF/複数ZIP、G6:Google skip処理・部分成功を区別。
+src/utils/reportZipExport.tsx	0	追補	B	AST0、B38-23/27の生成部。G5:entries.length1→PDF、複数→ZIP。実行時の件数で形式決定。

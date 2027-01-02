@@ -14,6 +14,8 @@
 
 ## 最初に読む正本
 
+- UI/UX改善の業務・残差の正本: [業務体験優先の全体UX改善](docs/ui-operation-layout/README.md)。形式の統一ではなく業務完遂を優先する。
+
 - 全体ルールとコマンド: `CLAUDE.md`
 - 承認済みの意思決定（他文書と矛盾する場合の優先文書）: `docs/system-decisions.md`
 - 構成と実装状況: `docs/architecture.md`、`docs/feature-overview.md`、`docs/implementation-gap-plan.md`
