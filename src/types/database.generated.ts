@@ -3417,12 +3417,12 @@ export type Database = {
         Args: { p_batch_id: string }
         Returns: Json
       }
-      get_mcp_shift_update_control: {
-        Args: { p_organization_id: string }
-        Returns: Json
-      }
       get_mcp_shift_update_batch_result: {
         Args: { p_batch_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      get_mcp_shift_update_control: {
+        Args: { p_organization_id: string }
         Returns: Json
       }
       get_mcp_shift_update_proposal: {
