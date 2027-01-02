@@ -1,5 +1,6 @@
 import { z } from 'npm:zod@^4.3.6';
 import { reviewPolicyDiff } from './review-policy-diff.ts';
+import {parseHourlyRatePrefill} from './payroll-term-prefill.ts';
 
 const reference = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/);
 const scope=z.strictObject({workspaceId:z.uuid(),level:z.enum(['organization','office','group','worker']),scopeId:reference});
@@ -27,7 +28,9 @@ const proposal=z.strictObject({
     z.strictObject({key:reference,clause,kind:z.literal('unresolved')}),
   ])).max(300),
 });
-const pair=z.strictObject({current:snapshot,proposal});
+const pair=z.strictObject({current:snapshot,proposal,
+  payroll_term:z.strictObject({contract_id:z.uuid(),unit:z.literal('hour')}).optional(),
+});
 export const policyReviewSelector=z.strictObject({
   // Limit cross-target processing to an explicit selection. This never
   // reads CareRecord, authenticates snapshot evidence, or applies settings.
@@ -48,6 +51,11 @@ export function reviewSuppliedPolicy(input:Input,appOrigin?:string) {
       x.proposal.scope.workspaceId.toLowerCase()!==data.organization_id.toLowerCase())) return invalid;
     const keys=data.targets.map(x=>JSON.stringify([x.current.scope.level,x.current.scope.scopeId,x.current.effectiveOn]));
     if(new Set(keys).size!==keys.length)return invalid;
+    let origin: URL | null = null;
+    try {
+      const configured = new URL(appOrigin ?? '');
+      if(configured.protocol==='https:'&&!configured.username&&!configured.password&&configured.pathname==='/'&&!configured.search&&!configured.hash) origin=configured;
+    } catch { /* Invalid deployment origin. */ }
     const results=data.targets.map(t=>{
       const difference=reviewPolicyDiff(t.current,t.proposal);
       // Six classifications remain distinct; only direct candidates are
@@ -62,19 +70,32 @@ export function reviewSuppliedPolicy(input:Input,appOrigin?:string) {
           key:issue.key,kind:'human_review_required',
         })),
       ];
-      return {result:difference,classification};
-    });
-    let web_url:string|null=null;
-    try{
-      const origin=new URL(appOrigin??'');
-      if(origin.protocol==='https:'&&!origin.username&&!origin.password&&origin.pathname==='/'&&!origin.search&&!origin.hash){
-        const path='/app/attendance-v2/settings/'+data.area;
-        web_url=new URL(path,origin).href;
+      // A narrow import artifact is permitted only when the sole actual
+      // proposal is a reviewed hourly base-rate difference. No partial
+      // import that would silently omit other proposals.
+      let hourly_prefill:null|ReturnType<typeof parseHourlyRatePrefill>=null;
+      if(data.area==='payroll'&&t.payroll_term&&difference.kind==='preview'&&difference.scope.level==='worker'
+        &&t.proposal.entries.length>0&&t.proposal.entries.every(e=>e.key==='baseYen'&&e.kind==='reviewed')){
+        const row=difference.rows.find(r=>r.key==='baseYen');
+        if(row?.difference.kind==='changed'&&row.current.kind==='set'&&row.valueKind==='number'
+          &&row.canonicalUnit==='JPY'&&Number.isSafeInteger(row.current.value)&&Number.isSafeInteger(row.difference.candidate)){
+          hourly_prefill=parseHourlyRatePrefill({
+            kind:'hourly_rate_candidate_v1',organization_id:data.organization_id,staff_id:difference.scope.scopeId,
+            contract_id:t.payroll_term.contract_id,expected_term_id:difference.settingsVersion,
+            effective_on:difference.effectiveOn,current_base_yen:String(row.current.value),candidate_base_yen:String(row.difference.candidate),
+            document_id:difference.documentId,document_version:difference.documentVersion,clauses:row.clauses,
+          });
+        }
       }
-    }catch{/* Invalid deployment origin. */}
+      const prefill_url = origin && hourly_prefill ? new URL('/app/attendance-v2/settings/payroll?'+new URLSearchParams({
+        staff:hourly_prefill.staff_id,contract:hourly_prefill.contract_id,
+      }).toString(),origin).href : null;
+      return {result:difference,classification,...(hourly_prefill&&{hourly_prefill,prefill_json:JSON.stringify(hourly_prefill),prefill_url})};
+    });
+    const web_url=origin?new URL('/app/attendance-v2/settings/'+data.area,origin).href:null;
     return {
       state:'comparison_only',formal_write_supported:false,source:'explicit_input_only',web_url,results,
-      message:'入力された資料参照と設定スナップショットの構造差分です。現行設定・法的妥当性・権限・正式給与は確認していません。設定変更前に同じ事業所のWebで対象・適用日・現行版を確認してください。未提案項目、矛盾・不足、表現不能は自動反映しません。金額試算は未実施です。',
+      message:'入力された資料参照と設定スナップショットの構造差分です。現行設定・法的妥当性・権限・正式給与は確認していません。設定変更前に同じ事業所のWebで対象・適用日・現行版を確認してください。未提案項目、矛盾・不足、表現不能は自動反映しません。整数の基本時給の単独候補は、給与条件画面の「比較候補を取り込む」でWebの現行契約版と照合できます。金額試算は未実施です。',
       classifications:{
         existing_setting_candidate:'提供された設定型に合う候補',
         combination:'既存設定の組合せ（未判定）',

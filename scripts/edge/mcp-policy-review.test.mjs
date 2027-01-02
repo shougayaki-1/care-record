@@ -39,3 +39,18 @@ test('stale, incomplete and conflicts held; no scope or input substitution',()=>
  assert.equal(policyReviewSelector.safeParse({...input,apply:true}).success,false);
  assert.equal(reviewSuppliedPolicy(input,'https://fixture.invalid/x').web_url,null);
 });
+test('only a sole reviewed exact integer hourly candidate becomes an import artifact',()=>{
+ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const a=target(uuid(9),1100);
+ a.current.settingsVersion=uuid(8);a.proposal.expectedSettingsVersion=uuid(8);a.payroll_term={contract_id:uuid(7),unit:'hour'};
+ const input={organization_id:org,area:'payroll',targets:[a]};
+ const result=reviewSuppliedPolicy(input).results[0];
+ assert.equal(result.hourly_prefill.expected_term_id,uuid(8));
+ assert.equal(result.hourly_prefill.current_base_yen,'1000');
+ assert.equal(result.hourly_prefill.candidate_base_yen,'1100');
+ assert.deepEqual(JSON.parse(result.prefill_json),result.hourly_prefill);
+ const mixed={...a,proposal:{...a.proposal,entries:[...a.proposal.entries,{key:'flag',kind:'reviewed',candidate:true,clause:'p2'}]}};
+ assert.equal(reviewSuppliedPolicy({...input,targets:[mixed]}).results[0].hourly_prefill,undefined);
+ const fractional=structuredClone(a);fractional.proposal.entries[0].candidate=1100.25;
+ assert.equal(reviewSuppliedPolicy({...input,targets:[fractional]}).results[0].hourly_prefill,undefined);
+});

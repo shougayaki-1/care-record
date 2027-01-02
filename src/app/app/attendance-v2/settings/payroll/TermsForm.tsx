@@ -3,6 +3,7 @@ import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField } from
 import { Alert, Box, Divider, Stack, Typography } from '@/components/ui/mui';
 import type { KnownTerms, PayrollSettings, PayrollTerm, Policy, TermsInput } from '@/features/attendance/payroll/schema';
 import { shiftDay } from '@/features/attendance/payroll/presentation';
+import { matchesHourlyRatePrefill, parseHourlyRatePrefillText, prefillReason, type HourlyRatePrefill } from '../../../../../../supabase/functions/_shared/payroll-term-prefill';
 
 const cuts = [
   { value: '0', label: '月末' },
@@ -21,7 +22,7 @@ const units = [
 ] as const;
 type Item = Policy['items'][number];
 type Props = {
-  person: PayrollSettings['staff'][number]; term?: PayrollTerm; known?: KnownTerms; disabled: boolean; saving: boolean;
+  org: string; person: PayrollSettings['staff'][number]; term?: PayrollTerm; known?: KnownTerms; disabled: boolean; saving: boolean;
   save: (input: TermsInput) => Promise<void>;
   blockingReason?: string | null;
 };
@@ -60,7 +61,7 @@ function ConditionDisclosure({ section, label, summary, required, children }: {
   </Box>;
 }
 
-export function TermsForm({ person, term, known, disabled, saving, save, blockingReason }: Props) {
+export function TermsForm({ org, person, term, known, disabled, saving, save, blockingReason }: Props) {
   const old = term?.policy;
   const cutDay = old?.closingDay ?? known?.closingDay;
   const end = term ? term.until : known?.until;
@@ -73,6 +74,10 @@ export function TermsForm({ person, term, known, disabled, saving, save, blockin
   const [leave, setLeave] = useState<Policy['leave']>(old?.leave ?? 'hold');
   const [items, setItems] = useState<Item[]>(old?.items ?? []);
   const [error, setError] = useState('');
+  const [candidateText, setCandidateText] = useState('');
+  const [prefill, setPrefill] = useState<{value: HourlyRatePrefill; nonce: number}>();
+  const [candidateNotice, setCandidateNotice] = useState('');
+  const [reasonDraft, setReasonDraft] = useState('');
   const [errorSection, setErrorSection] = useState<ConditionSection>();
   const [firstDay, setFirstDay] = useState(term?.from ?? known?.from ?? person.from ?? '');
   const [lastDay, setLastDay] = useState(end ? shiftDay(end, -1) : '');
@@ -90,6 +95,36 @@ export function TermsForm({ person, term, known, disabled, saving, save, blockin
   const splitEnd = interim && !inGap && effectiveUntil ? shiftDay(effectiveUntil, -1) : null;
   const firstTerm = term && !person.terms.some(t => t.active && t.contractId === term.contractId && t.from < term.from);
   const before = firstTerm && firstDay && firstDay < term.from ? shiftDay(term.from, -1) : null;
+  const candidate = parseHourlyRatePrefillText(candidateText);
+  const candidateMatches = (value: HourlyRatePrefill) => !!term && matchesHourlyRatePrefill(value, {
+    organizationId: org, staffId: person.staffId, contractId: term.contractId, termId: term.id, active: term.active,
+    unit: term.policy.unit, currentBase: term.policy.baseYen, from: term.from, effectiveUntil: term.effectiveUntil,
+  });
+  const canImport = !disabled && !saving && unit === 'hour' && old?.unit === 'hour' && !!term?.active;
+  function clearCandidate() {
+    if (prefill) {
+      const source = prefillReason(prefill.value);
+      setReasonDraft(text => text === source ? '' : text.endsWith('／' + source) ? text.slice(0, -source.length - 1) : text);
+    }
+    setPrefill(undefined);
+    setCandidateNotice('');
+  }
+  function importCandidate() {
+    if (!candidate || !canImport || !candidateMatches(candidate)) {
+      setCandidateNotice('対象・適用日・現在の契約版または時給が一致しません。最新の条件と資料を確認してください。');
+      return;
+    }
+    const sourceReason = prefillReason(candidate);
+    const priorSource = prefill ? prefillReason(prefill.value) : '';
+    const reason = reasonDraft.trim() === priorSource ? '' : priorSource && reasonDraft.trim().endsWith('／' + priorSource)
+      ? reasonDraft.trim().slice(0, -priorSource.length - 1) : reasonDraft.trim();
+    const combined = reason ? reason + '／' + sourceReason : sourceReason;
+    if (combined.length > 300) { setCandidateNotice('変更理由と資料参照を300文字以内に整理してください。'); return; }
+    setFirstDay(candidate.effective_on);
+    setPrefill(current => ({ value: candidate, nonce: (current?.nonce ?? 0) + 1 }));
+    setReasonDraft(combined);
+    setCandidateNotice('候補を入力欄へ反映しました。適用日、時給、理由とその他の条件を確認してから保存してください。');
+  }
 
   function updateItem(index: number, update: Partial<Item>) {
     setItems(items.map((item, i) => i === index ? { ...item, ...update } : item));
@@ -97,10 +132,21 @@ export function TermsForm({ person, term, known, disabled, saving, save, blockin
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || !source || !unit || !cut) return;
+    // Do not submit an imported candidate if the authoritative term was
+    // refreshed or superseded after preview. Normal save validates it again.
+    if (prefill && !candidateMatches(prefill.value)) {
+      setError('比較候補の対象または現在の契約版が変わりました。最新の条件を確認してください。');
+      return;
+    }
     setError('');
     setErrorSection(undefined);
     const form = new FormData(event.currentTarget);
     const text = (key: string) => String(form.get(key) ?? '').trim();
+    if (prefill && (text('from') !== prefill.value.effective_on || text('base') !== prefill.value.candidate_base_yen
+      || !text('reason').includes(prefillReason(prefill.value)))) {
+      setError('比較候補と入力内容が異なります。候補の内容を確認するか、候補を解除して通常入力してください。');
+      return;
+    }
     const premiumBps: Policy['premiumBps'] = [null, null, null, null];
     for (const [index, minimum] of floors.entries()) {
       const value = text('premium' + index);
@@ -174,6 +220,22 @@ export function TermsForm({ person, term, known, disabled, saving, save, blockin
               : '条件が未設定の期間です。確認した期間の開始日と最終適用日を入力してください。'}
             {next.from} からの給与条件と確定済みの明細は変わりません。
           </Typography>}
+          {canImport && <Box component="details">
+            <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>比較候補を取り込む</Typography>
+            <Stack spacing={1} sx={{ mt: 1 }}>
+              <AppTextField label="比較候補（JSON）" multiline minRows={3} value={candidateText}
+                onChange={e => { setCandidateText(e.target.value); setCandidateNotice(''); }}
+                slotProps={{ htmlInput: { maxLength: 4096 } }} />
+              {candidate && candidateMatches(candidate) && <Typography variant="body2">
+                {candidate.effective_on} から　基本時給 {candidate.current_base_yen}円 → {candidate.candidate_base_yen}円
+                <br />根拠：{candidate.document_id}／{candidate.document_version}／{candidate.clauses.join('・')}
+              </Typography>}
+              <Box><AppButton type="button" variant="outlined" onClick={importCandidate} disabled={!candidateText.trim()}>
+                候補を入力欄へ反映
+              </AppButton>{prefill && <AppButton type="button" variant="text" onClick={clearCandidate}>候補を解除</AppButton>}</Box>
+              {candidateNotice && <Typography variant="body2" role="status">{candidateNotice}</Typography>}
+            </Stack>
+          </Box>}
           <Typography component="h3" variant="subtitle1">基本条件</Typography>
           <Box sx={pair}>
             <DateTimeField kind="date" label="適用開始日" name="from" value={firstDay} onChange={e => setFirstDay(e.target.value)} required
@@ -198,13 +260,14 @@ export function TermsForm({ person, term, known, disabled, saving, save, blockin
           <Box sx={pair}>
             <SelectField label="給与区分" value={unit} required disabled={disabled} onChange={value => {
               setUnit(value);
+              clearCandidate();
               if (value !== 'month' && leave === 'included-monthly') setLeave('hold');
             }} options={[
               { value: 'hour', label: '時給' }, { value: 'split', label: '区分別時給' },
               { value: 'day', label: '日給' }, { value: 'month', label: '月給' },
             ]} />
-            {unit && !split && <Decimal key={unit} name="base" required
-              label={({ hour: '時給', day: '日給', month: '月給' })[unit] + '（円）'} initial={old?.unit === unit ? old.baseYen : known?.unit === unit ? known.baseYen : null} />}
+            {unit && !split && <Decimal key={unit + ':' + (prefill?.nonce ?? 0)} name="base" required
+              label={({ hour: '時給', day: '日給', month: '月給' })[unit] + '（円）'} initial={prefill && unit === 'hour' ? prefill.value.candidate_base_yen : old?.unit === unit ? old.baseYen : known?.unit === unit ? known.baseYen : null} />}
             {split && <>
               <Decimal name="visit" label="訪問時給（円）" initial={old?.visitYen} />
               <Decimal name="internal" label="内勤時給（円）" initial={old?.internalYen} />
@@ -292,7 +355,7 @@ export function TermsForm({ person, term, known, disabled, saving, save, blockin
             </Box>
           </ConditionDisclosure>
         </Box>
-        {term && <AppTextField label="変更理由" name="reason" required slotProps={{ htmlInput: { maxLength: 300 } }} />}
+        {term && <AppTextField label="変更理由" name="reason" required value={reasonDraft} onChange={e => setReasonDraft(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />}
         {error && <Alert severity="warning">{error}</Alert>}
         <AppButton type="submit" disabled={disabled} loading={saving} sx={{ alignSelf: "flex-start" }}>給与条件を保存</AppButton>
       </Stack>

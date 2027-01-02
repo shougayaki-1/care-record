@@ -251,7 +251,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
               {t.premiumBasisYen && '　割増基礎時給 ' + t.premiumBasisYen + '円'}</Typography>)}
           <AppButton variant="text" href={destination}>給与一覧で明細を確認</AppButton>
         </Stack></SectionCard>}
-        {!unavailable && person && <TermsForm key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
+        {!unavailable && person && <TermsForm org={org} key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
           term={chosen} save={save} disabled={disabled} saving={saving} blockingReason={blockingReason} />}
         {!unavailable && person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">設定の変更履歴</Typography>

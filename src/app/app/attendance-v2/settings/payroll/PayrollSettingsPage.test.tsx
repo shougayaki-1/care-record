@@ -362,3 +362,32 @@ it.each(['unique', 'multiple-rows', 'different-contract', 'different-start', 'ne
     });
     expect(state.save).toHaveBeenCalledTimes(2);
   });
+
+it('imports a reviewed sole hourly candidate only after exact Web revision matching and explicit confirmation', async () => {
+  const org='60000000-0000-4000-8000-000000000010', previous='60000000-0000-4000-8000-000000000011';
+  state.org=org;
+  const selected=rate(previous,contract,'1600');
+  state.read.mockResolvedValue(snapshot([selected]));
+  state.save.mockResolvedValue({ok:true,data:{status:'recorded',id:'revision'}});
+  render(page({staff:person,contract}));
+  await screen.findByDisplayValue('1600');
+  fireEvent.click(screen.getByText('比較候補を取り込む'));
+  const candidate={kind:'hourly_rate_candidate_v1',organization_id:org,staff_id:person,contract_id:contract,expected_term_id:previous,
+    effective_on:'2027-02-01',current_base_yen:'1600',candidate_base_yen:'1700',document_id:'regulation',document_version:'v2',clauses:['p4.art3']};
+  const text=screen.getByLabelText('比較候補（JSON）');
+  fireEvent.change(text,{target:{value:JSON.stringify({...candidate,expected_term_id:statement})}});
+  fireEvent.click(screen.getByRole('button',{name:'候補を入力欄へ反映'}));
+  expect(await screen.findByText(/対象・適用日・現在の契約版または時給が一致しません/)).toBeTruthy();
+  expect(screen.getByDisplayValue('1600')).toBeTruthy();
+  expect(state.save).not.toHaveBeenCalled();
+  fireEvent.change(text,{target:{value:JSON.stringify(candidate)}});
+  expect(await screen.findByText(/基本時給 1600円 → 1700円/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'候補を入力欄へ反映'}));
+  expect(await screen.findByDisplayValue('1700')).toBeTruthy();
+  expect(state.save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'給与条件を保存'}));
+  await waitFor(()=>expect(state.save).toHaveBeenCalledExactlyOnceWith(org,expect.objectContaining({
+    staffId:person,contractId:contract,previous,from:'2027-02-01',
+    reason:expect.stringContaining('regulation／v2／p4.art3'),policy:expect.objectContaining({baseYen:'1700'}),
+  })));
+});
