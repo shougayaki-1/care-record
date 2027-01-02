@@ -10,6 +10,10 @@ const source = {
 };
 describe('record quality', () => {
   it('accepts complete matching data', () => expect(checkRecordQuality(source, template).issues).toEqual([]));
+  it('preserves the exact quality-source version and does not invent it',()=>{
+    expect(checkRecordQuality({...source,current_version:7},template).current_version).toBe(7);
+    expect(checkRecordQuality(source,template).current_version).toBeNull();
+  });
   it('reports a missing required item', () => expect(checkRecordQuality({ ...source, values: { ...source.values, note: '' } }, template).issues).toContain('記録: 必須項目を確認してください'));
   it('reports schedule differences and unavailable schedules as requiring review', () => {
     expect(checkRecordQuality({ ...source, shift: { ...source.shift, end_at: '2026-10-29T03:00:00Z' } }, template).issues).toContain('予定と実績の日時が異なります。理由を確認してください');

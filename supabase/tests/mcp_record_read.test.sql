@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(31);
+select plan(32);
 grant usage on schema extensions to mcp_import;
 grant execute on all functions in schema extensions to mcp_import;
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
@@ -56,6 +56,7 @@ rollback to savepoint missing_date_test;
 set local role mcp_import;
 select is(public.get_mcp_record_quality_source('17200000-0000-0000-0000-000000000002','17400000-0000-0000-0000-000000000001')->'shift'->>'id','17800000-0000-0000-0000-000000000001','authorized linked shift visible');
 select is(public.get_mcp_record_quality_source('17200000-0000-0000-0000-000000000002','17400000-0000-0000-0000-000000000001')->'values'->>'note','synthetic','authorized record values visible');
+select is(public.get_mcp_record_quality_source('17200000-0000-0000-0000-000000000002','17400000-0000-0000-0000-000000000001')->>'current_version',public.get_mcp_record('17200000-0000-0000-0000-000000000002','17400000-0000-0000-0000-000000000001')->>'current_version','quality evidence identifies exact current record version');
 select throws_ok($$select public.get_mcp_record_quality_source('17200000-0000-0000-0000-000000000099','17400000-0000-0000-0000-000000000001')$$,'42501','mcp_record_read_unavailable','other organization denied');
 select is(jsonb_array_length(public.list_mcp_records('17200000-0000-0000-0000-000000000002','2026-10-28','2026-10-28')->'records'),1,'authorized record listed');
 select is(public.get_mcp_record('17200000-0000-0000-0000-000000000002','17400000-0000-0000-0000-000000000001')->'values'->>'note','synthetic','detail returns authorized content');

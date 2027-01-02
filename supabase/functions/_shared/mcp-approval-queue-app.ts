@@ -93,7 +93,7 @@ async function switchMode(next){
 }
 function renderQuality(d,r){
  if(!r.quality){d.append(el('p','品質点検を取得できません。未確認です。','warning'));return}
- d.append(el('p',r.quality.status==='needs_confirmation'?'品質点検：要確認':'品質点検：指摘なし（自動判定）'));
+ d.append(el('p',r.quality.status==='needs_confirmation'?'品質点検：要確認':'品質点検：指摘なし（自動判定）'),el('p','点検対象の版 '+r.quality.current_version,'muted'));
  if(r.quality.issues.length){const ul=el('ul',undefined,'quality-list');for(const issue of r.quality.issues)ul.append(el('li',issue));d.append(ul)}
  d.append(el('p',r.quality.note,'muted'));
 }
@@ -170,7 +170,7 @@ async function checkDetails(){
    let quality=null;
    try{
     const got=await tool('check_record_quality',{organization_id:input.organization_id,record_id:r.id}),q=got.check;
-    if(q?.record_id===r.id&&['needs_confirmation','no_issues_detected'].includes(q.status)&&Array.isArray(q.issues)&&q.issues.every(x=>typeof x==='string')&&typeof q.note==='string'&&(q.status==='needs_confirmation')===(q.issues.length>0))quality=q;
+    if(q?.record_id===r.id&&ints(q.current_version)&&q.current_version===r.current_version&&['needs_confirmation','no_issues_detected'].includes(q.status)&&Array.isArray(q.issues)&&q.issues.every(x=>typeof x==='string')&&typeof q.note==='string'&&(q.status==='needs_confirmation')===(q.issues.length>0))quality=q;
    }catch{/* Do not turn unavailable quality evidence into no findings. */}
    checked.push({id:r.id,service_date:row.service_date,status:r.status,current_version:r.current_version,start_at:r.start_at,end_at:r.end_at,original:r.values&&typeof r.values==='object'?r.values:null,quality});
   }

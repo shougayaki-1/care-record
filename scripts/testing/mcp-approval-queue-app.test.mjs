@@ -44,7 +44,7 @@ async function mount(browser,width,mode='normal') {
         }
         if(m.params.name==='check_record_quality'){
           if(mode==='qualityerror'){send({id:m.id,error:{code:-32000,message:'synthetic'}});return}
-          data={check:{record_id:m.params.arguments.record_id,status:'needs_confirmation',issues:['予定と実績の日時が異なります。理由を確認してください'],note:'確認可能な予定との比較'}};
+          data={check:{record_id:m.params.arguments.record_id,current_version:mode==='qualitychanged'?8:7,status:'needs_confirmation',issues:['予定と実績の日時が異なります。理由を確認してください'],note:'確認可能な予定との比較'}};
         }
         if(m.params.name==='prepare_record_transition'){
           data={status:'confirmation_required',proposal_id:batch,expires_at:'2027-01-02T12:00:00Z',review_url:url.replace('transition-batch','transition')};
@@ -153,7 +153,7 @@ test('actual resource through a synthetic sandbox host: 2 widths, exact fixed pr
 test('R3 selection, quality evidence and remand/approval result identity',async t=>{
   const browser=await chromium.launch({headless:true});
   t.after(()=>browser.close());
-  for(const [width,kind,count,mode] of [[1280,'remand',2,'normal'],[390,'remand',1,'normal'],[390,'approve',1,'normal'],[390,'approve',1,'qualityerror'],[390,'approve',1,'singlewrong'],[390,'approve',1,'singleversionwrong'],[390,'remand',2,'batchversionwrong'],[390,'remand',2,'batchwrong'],[390,'remand',1,'approvederror']]) await t.test([width,kind,count,mode].join(':'),async()=>{
+  for(const [width,kind,count,mode] of [[1280,'remand',2,'normal'],[390,'remand',1,'normal'],[390,'approve',1,'normal'],[390,'approve',1,'qualityerror'],[390,'approve',1,'qualitychanged'],[390,'approve',1,'singlewrong'],[390,'approve',1,'singleversionwrong'],[390,'remand',2,'batchversionwrong'],[390,'remand',2,'batchwrong'],[390,'remand',1,'approvederror']]) await t.test([width,kind,count,mode].join(':'),async()=>{
     const {page,frame,errors}=await mount(browser,width,mode);
     try{
       await frame.getByText('未承認 1件　差戻し 1件').waitFor();
@@ -183,7 +183,7 @@ test('R3 selection, quality evidence and remand/approval result identity',async 
       await frame.getByRole('button',{name:count+'件の内容を確認'}).click();
       await frame.getByRole('heading',{name:count+'件の'+(kind==='remand'?'差戻し':'承認')+'案'}).waitFor();
       assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
-      assert.equal(await frame.getByText(mode==='qualityerror'?'品質点検を取得できません。未確認です。':'予定と実績の日時が異なります。理由を確認してください').count(),count);
+      assert.equal(await frame.getByText(['qualityerror','qualitychanged'].includes(mode)?'品質点検を取得できません。未確認です。':'予定と実績の日時が異なります。理由を確認してください').count(),count);
       await frame.getByText('現在の原本（参照できる本文）').first().click();
       await frame.getByText('合成記録の原本',{exact:false}).first().waitFor();
       const create=frame.getByRole('button',{name:'本人確認用の案を作成'});
