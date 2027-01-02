@@ -4545,6 +4545,10 @@ export type Database = {
           organization_id: string
         }[]
       }
+      append_client_form_candidate_authorized: {
+        Args: { p_org: string; p_client: string; p_expected: Json; p_append: Json }
+        Returns: Json
+      }
       upsert_client_form_authorized: {
         Args: { p_client_id: string; p_organization_id: string; p_schema: Json }
         Returns: undefined

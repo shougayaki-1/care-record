@@ -18,7 +18,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { callGasApi } from '@/app/actions/gas';
-import { STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
+import { DEFAULT_TEMPLATE, STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
 import { convertSchemaToReadable, FormItem as HelperFormItem } from '../../../../utils/templateHelper';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
@@ -27,10 +27,11 @@ import { useFetchData } from '@/hooks/useFetchData';
 import {
     getClientAssignmentPermissionHints,
     saveClientAssignments,
-    saveClientForm,
+    saveClientForm, appendClientFormCandidate,
     updateClientGoogleLink,
     type AssignmentPermissionHint,
 } from '@/app/actions/clients';
+import { FormDocumentCandidate } from '@/components/clients/FormDocumentCandidate';
 import { FormBuilderTab } from '@/components/clients/FormBuilderTab';
 import { IntegrationsTab } from '@/components/clients/IntegrationsTab';
 import { StaffAssignmentTab } from '@/components/clients/StaffAssignmentTab';
@@ -226,6 +227,26 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
         }
     });
 
+    // The unregistered settings preview uses generated comprehensive IDs;
+    // ordinary record entry instead uses DEFAULT_TEMPLATE. Preserve that
+    // actual default when registering the first document-derived additions.
+    const candidateBase = savedForm === null ? DEFAULT_TEMPLATE : formItems;
+    const appendCandidate = async (additions: FormItem[]) => {
+        if (unsaved || busy || locked.current || !active.current) return false;
+        let confirmed = false;
+        const session = captureWorkspaceSession();
+        await run('save', async () => {
+            const expected = savedForm === null ? null : JSON.parse(savedForm) as FormItem[];
+            const next = await readActionResult(appendClientFormCandidate(orgId, clientId, expected, additions));
+            if (!active.current || session.aborted || !isFormSchema(next)) return;
+            setFormItems(next);
+            setSavedForm(JSON.stringify(next));
+            setMessage({ type: 'success', text: '選択した設問を追加しました' });
+            confirmed = true;
+        });
+        return confirmed;
+    };
+
     const handleCopy = (sourceType: 'standard' | 'client', sourceId: string) => run('edit', async () => {
         if (!(await confirm({ message: '現在の設定はすべて上書きされます。よろしいですか？' }))) return;
 
@@ -397,6 +418,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
 
                 <Box role="tabpanel" id="client-settings-panel-0" aria-labelledby="client-settings-tab-0" hidden={tabIndex !== 0}>
                 {tabIndex === 0 && (
+                    <>
+                    <FormDocumentCandidate key={savedForm ?? 'default'} base={candidateBase} unregistered={savedForm===null} disabled={unsaved || Boolean(busy)} onSave={appendCandidate}/>
                     <FormBuilderTab
                         formItems={formItems}
                         onOpenCopy={() => { setOpenCopyDialog(true); setCopyTab(0); }}
@@ -411,6 +434,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         onRemoveOption={removeOption}
                         onMoveOption={moveOption}
                     />
+                    </>
                 )}
                 </Box>
                 <Box role="tabpanel" id="client-settings-panel-1" aria-labelledby="client-settings-tab-1" hidden={tabIndex !== 1}>
