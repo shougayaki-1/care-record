@@ -220,7 +220,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
     server.registerTool('prepare_record_prefill', {
       title: '提供記録の入力候補を作る',
-      description: '指定された利用者・記録版・現在の記録フォームに一致する回答候補を返します。本人が既存画面に貼り付けて確認・反映し、通常の保存または提出を行います。正式な保存・承認は行いません。',
+      description: '指定された利用者・記録版・現在の記録フォームに一致する回答候補を返します。確認済み日時・サービス・職員ID・区間・交通費の候補も指定できます。本人が既存画面に貼り付けて確認・反映し、通常の保存または提出を行います。正式な保存・承認は行いません。',
       inputSchema: recordPrefillInput,
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async args=>observeMcpTool('prepare_record_prefill',async()=>prepareRecordPrefill(args,appOrigin,(name,params)=>supabase.rpc(name,params))));
