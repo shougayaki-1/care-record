@@ -462,10 +462,12 @@ describe('useRecordForm', () => {
       result.current.setTravelExpenses({staff:{method:'none',amountYen:'0'}});
     });
     if(status!=='pending') testState.confirm.mockResolvedValueOnce(true);
+    testState.confirm.mockResolvedValueOnce(true); // informational actual save receipt
     vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:id,revisionId:'revision',version:2,replayed:false}});
     await act(async()=>{if(status==='pending') await result.current.handlePendingSave(); else await result.current.handleSubmit();});
     expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:id,expectedVersion:1,status:'pending',
       values:expect.objectContaining({note:'candidate',count:0,unknown:'keep'})}));
+    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({title:'記録の保存結果',message:expect.stringContaining(id)}));
   });
 
   it('opens a new ordinary candidate and saves a draft through the existing normal action', async () => {
@@ -483,9 +485,133 @@ describe('useRecordForm', () => {
     act(()=>result.current.applyMcpPrefill(candidate));
     expect(saveReport).not.toHaveBeenCalled();
     act(()=>{result.current.setStartDateTime('2026-07-20T10:00');result.current.setEndDateTime('2026-07-20T11:00');});
+    testState.confirm.mockResolvedValueOnce(true);
     vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:id,revisionId:'revision',version:1,replayed:false}});
     await act(async()=>{await result.current.handleDraftSave();});
     expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:null,expectedVersion:0,status:'draft',values:expect.objectContaining({note:'candidate'})}));
+    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({title:'記録の保存結果',message:expect.stringContaining(id)}));
+  });
+
+  it('uses the exact new shift segment and selected IDs in the ordinary submit, and real receipt rather than another record',async()=>{
+    const uid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    const org=uid(1),client=uid(2),shift=uid(3),segment=uid(4),staff=uid(5),role=uid(6),service=uid(7),saved=uid(8),other=uid(9),otherReport=uid(11);
+    const form=[{id:'note',label:'Note',type:'text' as const,required:true}];
+    const times={start_at:'2026-07-20T01:00:00Z',end_at:'2026-07-20T02:00:00Z'};
+    testState.prefillPermission=true;
+    testState.workspace.currentOrg.id=org;
+    testState.workspace.currentOrg.effectivePermissions={shifts:{view:'all'}};
+    testState.clientId=client;
+    testState.reports.set(otherReport,deferred());
+    testState.reports.get(otherReport)!.resolve(report(otherReport,times.start_at));
+    testState.search='shiftId='+shift+'&segmentId='+segment+'&draftKey=test-draft&mcpPrefill=1';
+    testState.tableResults.set('clients',Promise.resolve({data:{id:client,name:'Client'},error:null}));
+    testState.tableResults.set('form_templates',Promise.resolve({data:{schema:form},error:null}));
+    testState.tableResults.set('staffs',Promise.resolve({data:[{id:staff,name:'Staff',user_id:null},{id:other,name:'Staff',user_id:null}],error:null}));
+    testState.tableResults.set('staff_roles',Promise.resolve({data:[{id:role,name:'Role'}],error:null}));
+    testState.tableResults.set('service_types',Promise.resolve({data:[{id:service,name:'Service'}],error:null}));
+    testState.tableResults.set('shifts',Promise.resolve({data:{client_id:client,...times,shift_staffs:[],shift_segments:[{id:segment,...times,service_type_id:service,shift_segment_staffs:[]}]},error:null}));
+    const {result}=renderHook(()=>useRecordForm());
+    const scope={organization_id:org,client_id:client,record_id:null,expected_version:0,status:'new',target_shift_id:shift,target_segment_id:segment};
+    const meta={...times,service_time_hours:1,travel_time_hours:0,actual_service_type_id:service,actual_staffs:[{staff_id:staff,staff_role_id:role}],travel_expenses:[{staff_id:staff,method:'none',amount_yen:0}]};
+    const candidate=makeRecordPrefill(scope,form,{note:'candidate'},Date.now(),meta);
+    await waitFor(()=>expect(()=>result.current.reviewMcpPrefill(candidate)).not.toThrow());
+    expect(()=>result.current.reviewMcpPrefill({...candidate,target_segment_id:other})).toThrow();
+    expect(()=>result.current.reviewMcpPrefill({...candidate,meta:{...meta,actual_staffs:[{staff_id:uid(99),staff_role_id:role}]}})).toThrow();
+    act(()=>result.current.applyMcpPrefill(candidate));
+    expect(saveReport).not.toHaveBeenCalled();
+    expect(result.current.actualStaffs).toEqual([{staff_id:staff,staff_role_id:role}]);
+    testState.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:saved,revisionId:uid(10),version:1,replayed:false}});
+    await act(async()=>result.current.handleSubmit());
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:null,clientId:client,shiftId:shift,segmentId:segment,actualServiceTypeId:service,
+      actualStaffs:[{staff_id:staff,staff_role_id:role}],status:'pending',startAt:'2026-07-20T01:00:00.000Z',endAt:'2026-07-20T02:00:00.000Z',
+      values:expect.objectContaining({service_time:'1',travel_time:'0',travel_expenses:[expect.objectContaining({staff_id:staff,amount_yen:0})]})}));
+    const receipt=testState.confirm.mock.calls.at(-1)?.[0];
+    expect(receipt?.title).toBe('記録の保存結果');
+    expect(JSON.parse(receipt.message)).toMatchObject({record_id:saved,revision_id:uid(10),current_version:1,requested_status:'pending'});
+    expect(receipt.message).not.toContain(otherReport);
+    expect(testState.requestedReports).not.toContain(otherReport);
+  });
+
+  it('keeps the same ordinary record through candidate draft, submit, remand and corrected resubmission',async()=>{
+    const uid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    const org=uid(21),client=uid(22),staff=uid(23),target=uid(24),other=uid(25);
+    const form=[{id:'note',label:'Note',type:'text' as const,required:true}];
+    testState.prefillPermission=true;testState.workspace.currentOrg.id=org;testState.clientId=client;
+    testState.search='draftKey=test-draft&mcpPrefill=1';
+    testState.tableResults.set('clients',Promise.resolve({data:{id:client,name:'Client'},error:null}));
+    testState.tableResults.set('form_templates',Promise.resolve({data:{schema:form},error:null}));
+    testState.tableResults.set('staffs',Promise.resolve({data:[{id:staff,name:'Staff',user_id:null}],error:null}));
+    const times={start_at:'2026-07-20T01:00:00Z',end_at:'2026-07-20T02:00:00Z'};
+    const candidate=makeRecordPrefill({organization_id:org,client_id:client,record_id:null,expected_version:0,status:'new'},form,{note:'initial'},Date.now(),{
+      ...times,service_time_hours:1,travel_time_hours:0,actual_staffs:[{staff_id:staff,staff_role_id:null}],travel_expenses:[{staff_id:staff,method:'none',amount_yen:0}],
+    });
+    const first=renderHook(()=>useRecordForm());
+    await waitFor(()=>expect(()=>first.result.current.reviewMcpPrefill(candidate)).not.toThrow());
+    act(()=>first.result.current.applyMcpPrefill(candidate));
+    testState.confirm.mockResolvedValueOnce(true);
+    vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:target,revisionId:uid(26),version:1,replayed:false}});
+    await act(async()=>{await first.result.current.handleDraftSave();});
+    expect(saveReport).toHaveBeenLastCalledWith(expect.objectContaining({reportId:null,status:'draft',expectedVersion:0}));
+    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({message:expect.stringContaining(target)}));
+    const originalPayload=vi.mocked(saveReport).mock.calls.at(-1)![0].values;
+    first.unmount();
+    const savedRecord=report(target,times.start_at);
+    testState.reports.set(target,deferred());testState.reports.get(target)!.resolve(savedRecord);
+    testState.reports.set(other,deferred());testState.reports.get(other)!.resolve(report(other,times.start_at));
+    testState.tableResults.set('report_values',Promise.resolve({data:{data:originalPayload},error:null}));
+    testState.tableResults.set('report_actual_staffs',Promise.resolve({data:[{staff_id:staff,staff_role_id:null,staff:{name:'Staff'}}],error:null}));
+    testState.search='reportId='+target+'&draftKey=test-draft';
+    const second=renderHook(()=>useRecordForm());
+    await waitFor(()=>expect(second.result.current.loading).toBe(false));
+    testState.confirm.mockResolvedValueOnce(true);
+    vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:target,revisionId:uid(27),version:2,replayed:false}});
+    await act(async()=>{await second.result.current.handleSubmit();});
+    expect(saveReport).toHaveBeenLastCalledWith(expect.objectContaining({reportId:target,status:'pending',expectedVersion:1}));
+    const pendingPayload=vi.mocked(saveReport).mock.calls.at(-1)![0].values;
+    second.unmount();
+    // Remand is the existing approval-side operation; use its actual
+    // resulting state as the next normal Web read, rather than inventing a
+    // separate AI status or another record ID.
+    const remanded=report(target,times.start_at);remanded.data.status='remanded';remanded.data.current_version=2;
+    testState.reports.set(target,deferred());testState.reports.get(target)!.resolve(remanded);
+    testState.tableResults.set('report_values',Promise.resolve({data:{data:pendingPayload},error:null}));
+    testState.search='reportId='+target+'&draftKey=correction-draft&mcpPrefill=1';
+    const third=renderHook(()=>useRecordForm());
+    const correction=makeRecordPrefill({organization_id:org,client_id:client,record_id:target,expected_version:2,status:'remanded'},form,{note:'corrected'});
+    await waitFor(()=>expect(()=>third.result.current.reviewMcpPrefill(correction)).not.toThrow());
+    act(()=>third.result.current.applyMcpPrefill(correction));
+    testState.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:target,revisionId:uid(28),version:3,replayed:false}});
+    await act(async()=>{await third.result.current.handleSubmit();});
+    expect(saveReport).toHaveBeenLastCalledWith(expect.objectContaining({reportId:target,status:'pending',expectedVersion:2,values:expect.objectContaining({...pendingPayload,note:'corrected'})}));
+    expect(saveReport).toHaveBeenCalledTimes(3);
+    expect(testState.requestedReports).not.toContain(other);
+    const receipt=testState.confirm.mock.calls.at(-1)?.[0];
+    expect(receipt?.title).toBe('記録の保存結果');
+    expect(JSON.parse(receipt.message)).toMatchObject({record_id:target,revision_id:uid(28),current_version:3,requested_status:'pending'});
+  });
+
+  it('does not generate an MCP receipt or automatically retry an unknown ordinary save',async()=>{
+    const uid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    const org=uid(31),client=uid(32);
+    const form=[{id:'note',label:'Note',type:'text' as const,required:true}];
+    testState.prefillPermission=true;testState.workspace.currentOrg.id=org;testState.clientId=client;
+    testState.search='draftKey=test-draft&mcpPrefill=1';
+    testState.tableResults.set('clients',Promise.resolve({data:{id:client,name:'Client'},error:null}));
+    testState.tableResults.set('form_templates',Promise.resolve({data:{schema:form},error:null}));
+    const {result}=renderHook(()=>useRecordForm());
+    const raw=makeRecordPrefill({organization_id:org,client_id:client,record_id:null,expected_version:0,status:'new'},form,{note:'candidate'},Date.now(),
+      {start_at:'2026-07-20T01:00:00Z',end_at:'2026-07-20T02:00:00Z'});
+    await waitFor(()=>expect(()=>result.current.reviewMcpPrefill(raw)).not.toThrow());
+    act(()=>result.current.applyMcpPrefill(raw));
+    vi.mocked(saveReport).mockRejectedValueOnce(new Error('synthetic lost acknowledgement'));
+    await act(async()=>{await result.current.handleDraftSave();});
+    expect(saveReport).toHaveBeenCalledTimes(1);
+    expect(testState.confirm.mock.calls.some(call=>call[0]?.title==='記録の保存結果')).toBe(false);
+    expect(result.current.answers.note).toBe('candidate');
+    expect(result.current.isDirty).toBe(true);
+    expect(testState.router.push).not.toHaveBeenCalled();
   });
 
   it('starts report loading while base data is still pending', async () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { needsTransitionReadback, transitionReadAccessError, transitionRecoveryMessage } from '@/utils/reportTransitionRecovery';
-import { getActionErrorMessage, needsActionRecovery } from '@/utils/actionResult';
+import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { McpRemandReason } from '@/components/record/McpRemandReason';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useEffect, useLayoutEffect, useRef } from 'react';
@@ -20,6 +20,7 @@ import { MonthSplitTabs } from '@/components/record/MonthSplitTabs';
 import { RecordDynamicSections } from '@/components/record/RecordDynamicSections';
 import { RecordImagePicker } from '@/components/record/RecordImagePicker';
 import { RecordMetaForm } from '@/components/record/RecordMetaForm';
+import { verifyRecordPrefillTarget } from '@/app/actions/reports';
 import { RecordMcpPrefill } from '@/components/record/RecordMcpPrefill';
 import { RecordProvenanceNotice } from '@/components/record/RecordProvenanceNotice';
 import { ShiftSuggestions } from '@/components/record/ShiftSuggestions';
@@ -184,6 +185,8 @@ export default function RecordEditor({ review, onReviewBusy, onOpenFullRecord, o
             {mcpPrefillRequested && !review && !isReadOnly && <RecordMcpPrefill
               key={JSON.stringify([currentOrg?.id,clientId,currentReportId,shiftId,segmentId])}
               template={template} answers={answers} review={reviewMcpPrefill} apply={applyMcpPrefill}
+              verify={async candidate=>{const result=await readActionResult(verifyRecordPrefillTarget(candidate.organization_id,candidate.client_id,candidate.record_id,candidate.expected_version,candidate.status));if(result.authorized!==true)throw new Error('記録の操作権限を確認できません。');}}
+              currentMeta={{startDateTime,endDateTime,serviceTime,travelTime,actualServiceTypeId,actualStaffs,travelExpenses,staffNamesById,staffRoles,serviceTypes}}
               disabled={isDirty||submitting||transitionBlocked||requiresSegmentSelection} />}
             {currentStatus === 'remanded' && currentOrg?.id && currentReportId &&
               <McpRemandReason key={`${currentOrg.id}:${currentReportId}`} organizationId={currentOrg.id} reportId={currentReportId} />}

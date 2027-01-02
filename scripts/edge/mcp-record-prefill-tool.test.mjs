@@ -28,4 +28,19 @@ test('ordinary prefill reads authorized actual form and exact record, makes no w
   const wrong=recordPrefillInput.parse({organization_id:org,client_id:client,record_id:record,expected_version:1,answers:{note:'synthetic'}});
   await assert.rejects(prepareRecordPrefill(wrong,'https://fixture.invalid',async name=>({data:name==='get_mcp_record_form'?{client_id:client,schema:form}:{id:record,client_id:client,status:'draft',current_version:2},error:null})),/対象・現在の版/);
   await assert.rejects(prepareRecordPrefill(wrong,'https://fixture.invalid',async()=>({data:null,error:{message:'private'}})),/対象・現在の版/);
+  const shift='00000000-0000-4000-8000-000000000004',segment='00000000-0000-4000-8000-000000000005';
+  const shiftBody=recordPrefillInput.parse({organization_id:org,client_id:client,target_shift_id:shift,target_segment_id:segment,answers:{},meta:{travel_time_hours:0}});
+  function shiftRpc(overrides={}) {return async(name,args)=>{
+    if(name==='get_mcp_record_form')return{data:{client_id:client,schema:form},error:null};
+    assert.equal(name,'get_mcp_shift');assert.deepEqual(args,{p_organization_id:org,p_shift_id:shift});
+    return{data:{id:shift,organization_id:org,client_id:client,status:'published',segments:[{id:segment}],...overrides},error:null};
+  };}
+  const shifted=await prepareRecordPrefill(shiftBody,'https://fixture.invalid',shiftRpc());
+  assert.equal(shifted.structuredContent.candidate.meta.travel_time_hours,0);
+  const link=new URL(shifted.structuredContent.web_url);
+  assert.equal(link.searchParams.get('shiftId'),shift);
+  assert.equal(link.searchParams.get('segmentId'),segment);
+  for(const overrides of [{organization_id:record},{client_id:record},{segments:[{id:record}]},{status:'cancelled'}]){
+    await assert.rejects(prepareRecordPrefill(shiftBody,'https://fixture.invalid',shiftRpc(overrides)),/対象・現在の版/);
+  }
 });

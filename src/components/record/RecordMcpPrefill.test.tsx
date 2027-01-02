@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RecordMcpPrefill } from './RecordMcpPrefill';
 import { makeRecordPrefill,readRecordPrefill } from '../../../supabase/functions/_shared/record-prefill-candidate';
@@ -27,4 +27,21 @@ it('adopts only after explicit Web confirmation, never submits',()=>{
   fireEvent.click(screen.getByRole('button',{name:'未保存の入力候補として反映'}));
   expect(apply).toHaveBeenCalledTimes(1);
   expect(screen.getByText(/通常の保存・送信/)).toBeTruthy();
+});
+
+it('shows fixed metadata before adoption and blocks current Web permission refusal',async()=>{
+  const staff='00000000-0000-4000-8000-000000000004';
+  const raw=makeRecordPrefill(scope,form,{},Date.now(),{service_time_hours:1,travel_time_hours:0,actual_staffs:[{staff_id:staff,staff_role_id:null}],travel_expenses:[{staff_id:staff,method:'none',amount_yen:0}]});
+  const apply=vi.fn(),verify=vi.fn(async()=>{throw new Error('対象外です');});
+  render(<RecordMcpPrefill template={form} answers={{}} review={value=>readRecordPrefill(value,scope,form)} verify={verify} apply={apply} disabled={false}
+    currentMeta={{startDateTime:'',endDateTime:'',serviceTime:'',travelTime:'',actualServiceTypeId:'',actualStaffs:[],travelExpenses:{},staffNamesById:new Map([[staff,'Staff']]),serviceTypes:[],staffRoles:[]}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'AIの入力候補を確認'}));
+  fireEvent.change(screen.getByRole('textbox',{name:'入力候補JSON'}),{target:{value:JSON.stringify(raw)}});
+  fireEvent.click(screen.getByRole('button',{name:'候補を確認'}));
+  expect(screen.getByText('候補: 0時間')).toBeTruthy();
+  expect(screen.getByText('候補: なし 0円')).toBeTruthy();
+  expect(screen.getByText(new RegExp('候補: Staff.*'+staff))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'未保存の入力候補として反映'}));
+  await waitFor(()=>expect(screen.getByText('対象外です')).toBeTruthy());
+  expect(apply).not.toHaveBeenCalled();
 });
