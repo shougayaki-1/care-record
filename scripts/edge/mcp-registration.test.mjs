@@ -58,7 +58,16 @@ test('Edge entry registers the existing MCP tool contract (synthetic SDK)', asyn
     method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }),
   }));
   const { resources } = await (await discover('resources/list')).json();
-  assert.equal(resources.length, 3);
+  assert.equal(resources.length, 4);
+  const statisticsUri = 'ui://carerecord/monthly-statistics-v1.html';
+  const statisticsTool=tools.find(t=>t.name==='get_monthly_statistics');
+  assert.equal(statisticsTool._meta.ui.resourceUri,statisticsUri);
+  assert.equal(statisticsTool._meta['ui/resourceUri'],statisticsUri);
+  const statistics=resources.find(r=>r.uri===statisticsUri);
+  assert.equal(statistics.mimeType,'text/html;profile=mcp-app');
+  assert.deepEqual(statistics._meta.ui.csp,{connectDomains:[],resourceDomains:[]});
+  const statisticsRead=await(await discover('resources/read',{uri:statisticsUri})).json();
+  assert.match(statisticsRead.contents[0].text,/月次の運営集計/);
   const overviewUri = 'ui://carerecord/my-overview-v1.html';
   const overviewTool = tools.find(t => t.name === 'get_my_dashboard');
   assert.equal(overviewTool._meta.ui.resourceUri, overviewUri);

@@ -110,7 +110,9 @@ export function validateToolContract(tools) {
   const quality = tools.find(tool => tool.name === 'check_record_quality').inputSchema;
   const billing = tools.find(tool => tool.name === 'review_billing_records').inputSchema;
   const unrecorded = tools.find(tool => tool.name === 'list_billing_unrecorded_shifts').inputSchema;
-  const kpi = tools.find(tool => tool.name === 'get_monthly_statistics').inputSchema;
+  const kpiTool = tools.find(tool => tool.name === 'get_monthly_statistics');
+  if (kpiTool._meta?.ui?.resourceUri !== 'ui://carerecord/monthly-statistics-v1.html') fail('statistics_resource_changed');
+  const kpi = kpiTool.inputSchema;
   if (kpi.properties?.month?.type !== 'string' || typeof kpi.properties.month.pattern !== 'string' || !kpi.required?.includes('month')) fail('kpi_month_input_changed');
   for (const key of ['start_date', 'end_date']) {
     if (billing.properties?.[key]?.format !== 'date' || !billing.required?.includes(key)) fail('billing_date_input_changed');

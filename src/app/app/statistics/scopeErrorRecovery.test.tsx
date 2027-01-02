@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => null }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: fixture.organization }, loading: false }),
 }));

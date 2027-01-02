@@ -9,6 +9,7 @@ import { prepareImportCandidate } from '../_shared/prepare-import-candidate.ts';
 import { prepareImportBatch, mergeImportBatchResults } from '../_shared/prepare-import-batch.ts';
 import { checkRecordQuality } from '../_shared/record-quality.ts';
 import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
+import { statisticsResourceUri, statisticsHtml, statisticsHandoff } from '../_shared/mcp-statistics-app.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
 import { importReviewInputSchema, validateImportReviewResult } from '../_shared/mcp-import-review.ts';
@@ -620,7 +621,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
     }));
 
+    const statisticsMime = 'text/html;profile=mcp-app';
+    const statisticsMeta = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
+    server.registerResource('monthly-statistics-v1', statisticsResourceUri, {
+      title: '月次の運営集計', mimeType: statisticsMime, _meta: statisticsMeta,
+    }, () => ({ contents: [{ uri: statisticsResourceUri, mimeType: statisticsMime, text: statisticsHtml(appOrigin), _meta: statisticsMeta }] }));
     server.registerTool('get_monthly_statistics', {
+      _meta: { ui: { resourceUri: statisticsResourceUri }, 'ui/resourceUri': statisticsResourceUri },
       title: '月次の運営集計を確認',
       description: 'JST の月を指定し、統計画面と同じ担当者別・利用者別の合計を返します。担当者別は複数担当をそれぞれ加算し内勤を含みます。氏名や明細は返しません。帳票管理と事業所全体の記録・シフト閲覧、および各機能の設定が必要です。',
       inputSchema: z.object({ organization_id: uuid, month: z.string().regex(/^(19\d{2}|20\d{2}|2100)-(0[1-9]|1[0-2])$/) }),
@@ -633,7 +640,9 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       let summary;
       try { summary = summarizeKpiSource(month, parsed.data); } catch { throw new Error(connectionError); }
       if ([...Object.values(summary.byStaff), ...Object.values(summary.byClient)].some(value => !Number.isFinite(value))) throw new Error(connectionError);
-      return { structuredContent: summary, content: [{ type: 'text', text: JSON.stringify(summary) }] };
+      const output = { ...summary, organization_id, web_views: statisticsHandoff(appOrigin, organization_id, month),
+        message: '参考統計です。勤怠・給与確定や正式CSVではありません。明細とCSVは同じ事業所・対象月の正規Web画面で最新値を確認してください。' };
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
     server.registerTool('list_billing_unrecorded_shifts', {

@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { getStatisticsData } from '@/app/actions/statistics';
 
-const mocks = vi.hoisted(() => ({ getStatisticsData: vi.fn<typeof getStatisticsData>() }));
+const mocks = vi.hoisted(() => ({ getStatisticsData: vi.fn<typeof getStatisticsData>(), organizationId: 'synthetic-org' }));
 
 vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => null }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock('@/context/WorkspaceContext', () => ({
-    useWorkspace: () => ({ currentOrg: { id: 'synthetic-org' }, loading: false }),
+    useWorkspace: () => ({ currentOrg: { id: mocks.organizationId }, loading: false }),
 }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/app/actions/statistics', () => ({ getStatisticsData: mocks.getStatisticsData }));
@@ -69,4 +69,35 @@ describe('statistics default month in JST', () => {
             'synthetic-org', '2026-02-27T15:00:00.000Z', '2026-04-01T14:59:59.999Z',
         );
     });
+});
+
+it('does not fetch a different organization for an MCP deep link', async () => {
+    window.history.replaceState({}, '', '/app/statistics?mcpOrg=00000000-0000-4000-8000-000000000001&month=2026-12&view=client');
+    try {
+        render(<StatisticsPage />);
+        expect(await screen.findByText(/MCPで選択した事業所へ切り替えてください/)).toBeTruthy();
+        expect(mocks.getStatisticsData).not.toHaveBeenCalled();
+    } finally {
+        cleanup();
+        window.history.replaceState({}, '', '/');
+        mocks.getStatisticsData.mockReset();
+    }
+});
+
+it('uses the explicit MCP month and view on the first fetch, without a current-month read', async () => {
+    mocks.organizationId = '00000000-0000-4000-8000-000000000001';
+    mocks.getStatisticsData.mockImplementation(() => new Promise(() => {}));
+    window.history.replaceState({}, '', '/app/statistics?mcpOrg='+mocks.organizationId+'&month=2026-01&view=client');
+    try {
+        render(<StatisticsPage />);
+        expect(monthInput().value).toBe('2026-01');
+        expect(screen.getByRole('tab',{name:'利用者別'}).getAttribute('aria-selected')).toBe('true');
+        await waitFor(() => expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1));
+        expect(mocks.getStatisticsData).toHaveBeenLastCalledWith(mocks.organizationId,'2025-12-30T15:00:00.000Z','2026-02-01T14:59:59.999Z');
+    } finally {
+        cleanup();
+        mocks.organizationId = 'synthetic-org';
+        window.history.replaceState({}, '', '/');
+        mocks.getStatisticsData.mockReset();
+    }
 });
