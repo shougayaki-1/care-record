@@ -13,6 +13,8 @@ import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
 import { importReceiptResourceUri, importReceiptHtml } from '../_shared/mcp-import-receipt-app.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
+import { myOverviewSelector, myOverviewUri, readMyOverview } from '../_shared/mcp-my-overview.ts';
+import { myOverviewHtml } from '../_shared/mcp-my-overview-app.ts';
 import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
 import { recordEntryGuidance, recordWorkflowGuidance, editProposalReviewUrl, editReceiptGuidance } from '../_shared/mcp-record-workflow.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
@@ -193,6 +195,26 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ query }) => observeMcpTool('search_manual', async () => {
       const output = searchManualGuidance(query, appOrigin);
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+    }));
+
+    const myOverviewMime = 'text/html;profile=mcp-app';
+    const myOverviewMeta = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
+    server.registerResource('my-overview-v1', myOverviewUri, {
+      title: 'マイ業務の確認先',
+      mimeType: myOverviewMime,
+      _meta: myOverviewMeta,
+    }, () => ({
+      contents: [{ uri: myOverviewUri, mimeType: myOverviewMime, text: myOverviewHtml(appOrigin), _meta: myOverviewMeta }],
+    }));
+    server.registerTool('get_my_dashboard', {
+      _meta: { ui: { resourceUri: myOverviewUri }, 'ui/resourceUri': myOverviewUri },
+      title: 'マイ業務の確認先と指定した許可資料',
+      description: '所属事業所で自分のシフト・記録・勤務・休暇・公開給与明細を確認する正規Web画面を案内します。dayは表示日（JST）であり給与の締め月とは別です。各業務のデータは取得しません。利用者が本人公開済み総額の許可資料IDを明示選択した場合だけ、own_payroll_resource_idに指定してその控除前総額を取得できます。IDは推測・列挙せず、照会許可画面で確認してください。所属は各業務の権限を保証しません。',
+      inputSchema: myOverviewSelector,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('get_my_dashboard', async () => {
+      const output = await readMyOverview(args, (name, params) => supabase.rpc(name, params), appOrigin);
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
