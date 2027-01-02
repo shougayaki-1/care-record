@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { draftShiftPatterns, type ShiftPatternSourceRow } from '../../../supabase/functions/_shared/mcp-shift-pattern-candidates';
-import { importPatternDraft, previewPatternDraft } from './mcpPatternDraftReview';
+import { importPatternDraft, previewPatternDraft, importPatternReview } from './mcpPatternDraftReview';
 
 const org='00000000-0000-4000-8000-000000000001',client='00000000-0000-4000-8000-000000000002',staff='00000000-0000-4000-8000-000000000003';
 const schedule={client_id:client,start_time:'22:00',end_time:'06:00',segments:[{start_time:'23:00',end_time:'02:00',service_type_id:null,staffs:[{staff_id:staff,staff_role_id:null}]}]};
@@ -49,4 +49,13 @@ it('accepts explicit month-start biweekly and nth-weekday rules only with suppli
   expect(candidate.exceptions[0]).toMatchObject({line:3,changed_fields:['recurrence']});
   expect(previewPatternDraft(importPatternDraft(JSON.stringify(candidate.draft),catalog),month).map(x=>x.day)).toEqual(expected);
  }
+});
+
+it('retains exception evidence and unverified dates in the selected monthly review envelope',()=>{
+ const c=draftShiftPatterns({organization_id:org,month,rows:[row(1,'2027-01-03'),row(2,'2027-01-10'),row(3,'2027-01-17',{...schedule,start_time:'21:00'})]}).candidates[0];
+ const payload={draft:c.draft,month,exceptions:c.exceptions.map(e=>({line:e.line,date:e.date,reason:e.reason,observed_schedule:e.observed_schedule})),unverified_days:c.unverified_days};
+ const result=importPatternReview(JSON.stringify(payload),catalog,month);
+ expect(result.days).toMatchObject({month,clientId:client,exceptions:[{line:3,date:'2027-01-17',start:'21:00',end:'06:00'}],unverifiedDays:['2027-01-24','2027-01-31']});
+ expect(()=>importPatternReview(JSON.stringify(payload),catalog,'2027-02')).toThrow();
+ expect(()=>importPatternReview(JSON.stringify({...payload,unverified_days:['2027-01-32']}),catalog,month)).toThrow();
 });

@@ -39,10 +39,11 @@ type Props = {
     organizationId: string;
     initialData?: ShiftData | null;
     canSave?: boolean;
+    candidateNotice?: string;
 };
 
 export const ShiftFormModal = ({
-    open, onClose, onSave, onToggleCancel, onDelete, onCreateRecord, clients, staffs, organizationId, initialData, canSave = true
+    open, onClose, onSave, onToggleCancel, onDelete, onCreateRecord, clients, staffs, organizationId, initialData, canSave = true, candidateNotice
 }: Props) => {
     const { showToast } = useToast();
     const confirm = useConfirm();
@@ -267,6 +268,7 @@ export const ShiftFormModal = ({
             actionsSx={{ flexWrap: 'wrap', gap: 1 }}
         >
                 <Stack spacing={3}>
+                    {candidateNotice && <Alert severity="info">{candidateNotice}</Alert>}
                     {Boolean(segmentsLoadError) && <Alert severity="error">
                         {getActionErrorMessage(segmentsLoadError, 'サービス区間の読み込みに失敗しました')}
                         <Stack direction="row" spacing={1} sx={{ mt: 1 }}>

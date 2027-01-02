@@ -11,6 +11,8 @@ import type { useShiftData } from '@/hooks/useShiftData';
 import { convertToCalendarEvents } from '@/utils/shiftHelper';
 
 const state = vi.hoisted(() => ({
+  orgId:'org-1',
+  clients:[] as {id:string;name:string}[],
   masterStatus: 'success' as 'loading' | 'success' | 'error',
   countStatus: 'success' as 'loading' | 'success' | 'error',
   count: 0 as number | null,
@@ -46,7 +48,7 @@ vi.mock('next/navigation', () => {
   return { useRouter: () => router, useSearchParams: () => state.params };
 });
 vi.mock('@/context/WorkspaceContext', () => {
-  const currentOrg = { id: 'org-1', effectivePermissions: { shifts: { get view() { return state.view; }, get edit() { return state.edit; }, get create() { return state.create; }, get delete() { return state.delete; } }, management: { organization: true, get staffs() { return state.manageStaff; } } } };
+  const currentOrg = { get id(){return state.orgId}, effectivePermissions: { shifts: { get view() { return state.view; }, get edit() { return state.edit; }, get create() { return state.create; }, get delete() { return state.delete; } }, management: { organization: true, get staffs() { return state.manageStaff; } } } };
   return { useWorkspace: () => ({ currentOrg, userId: 'user-1', loading: false }) };
 });
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
@@ -61,7 +63,7 @@ vi.mock('@/app/actions/shift', () => ({
 }));
 vi.mock('@/hooks/useShiftData', () => ({
   useShiftData: (options: Parameters<typeof useShiftData>[0]) => { state.dataOptions = options; return ({
-    rawShifts: state.rows, patterns: state.patterns, events: convertToCalendarEvents(state.rows), clients: [], staffs: state.roster, currentStaffId: null,
+    rawShifts: state.rows, patterns: state.patterns, events: convertToCalendarEvents(state.rows), clients: state.clients, staffs: state.roster, currentStaffId: null,
     initialLoading: false, isFetching: state.shiftRead === 'loading',
     shiftListFailure: state.shiftRead === 'failed' ? { cause: new Error('read failed') } : null,
     unsyncedCount: state.count, masterDataStatus: state.masterStatus, unsyncedCountStatus: state.countStatus, fetchUnsyncedCount: state.fetchCount, setUnsyncedCount: vi.fn(),
@@ -83,7 +85,7 @@ import ShiftManagePage from './page';
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  state.params = new URLSearchParams(); state.rows = []; state.patterns = [];
+  state.params = new URLSearchParams(); state.rows = []; state.patterns = [];state.orgId='org-1';state.clients=[];
   state.calendarReady = true;
   state.roster = []; state.manageStaff = true;
   state.shiftRead = 'ready';
@@ -523,4 +525,23 @@ it('rejects ambiguous or unknown origins and strips untrusted return parameters'
   expect(shiftReturnQuery(new URLSearchParams(
     'shiftTab=byClient&month=2026-13&calendarMonth=2026-12&calendarMonth=2027-01&returnTo=https://example.test&clientId=secret',
   ))).toBe('shiftTab=byClient');
+});
+
+it('MCP org handoff refuses another workspace before any shift data query',async()=>{
+ cleanup();state.fetch.mockClear();state.fetchMaster.mockClear();
+ state.params=new URLSearchParams('mcpOrg=00000000-0000-4000-8000-000000000009&calendarMonth=2027-01');
+ await act(async()=>{render(<ShiftManagePage/>)});
+ expect(screen.getByText(/現在の事業所のシフトは取得しません/)).toBeTruthy();
+ expect(state.fetch).not.toHaveBeenCalled();expect(state.fetchMaster).not.toHaveBeenCalled();
+});
+it('retains same-scope candidate in the exact selected Web edit modal without changing data',async()=>{
+ cleanup();state.orgId='00000000-0000-4000-8000-000000000001';
+ const client='00000000-0000-4000-8000-000000000002',staff='00000000-0000-4000-8000-000000000003',id='00000000-0000-4000-8000-000000000004';
+ state.clients=[{id:client,name:'合成利用者'}];state.roster=[{id:staff,name:'合成担当者'}];
+ state.rows=[{...calendarShift,id,client_id:client}] as unknown as ShiftListItem[];
+ state.params=new URLSearchParams({mcpOrg:state.orgId,shiftId:id,start:'2026-01-01',candidateClient:client,candidateStaff:staff,candidateStart:'2026-01-01T14:00:00+09:00',candidateEnd:'2026-01-01T16:00:00+09:00'});
+ await act(async()=>{render(<ShiftManagePage/>)});
+ expect(state.form?.initialData?.id).toBe(id);
+ expect(state.form?.candidateNotice).toContain('合成利用者／合成担当者');
+ expect(state.update).not.toHaveBeenCalled();
 });

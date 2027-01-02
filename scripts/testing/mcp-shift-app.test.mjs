@@ -57,8 +57,8 @@ test('S1 actual static resource: exact reads and candidate comparison at desktop
    assert.equal((await page.evaluate(()=>window.calls))[0].arguments.unassigned,true);
    await frame.getByRole('button',{name:'詳細・候補を確認'}).click();
    await frame.getByRole('heading',{name:'合成利用者'}).waitFor();
-   const detailUrl=frame.getByRole('textbox',{name:'対象シフトの管理のURL'});
-   assert.equal(await detailUrl.inputValue(),'https://example.invalid/app/shifts/manage?shiftId='+id+'&start=2027-01-02');
+   const detailUrl=frame.locator('textarea[aria-label="対象シフトの管理のURL"]');
+   assert.equal(await detailUrl.inputValue(),'https://example.invalid/app/shifts/manage?mcpOrg='+org+'&shiftId='+id+'&start=2027-01-02');
    await frame.getByRole('button',{name:'変更前の全区間・担当役割を確認'}).click();
    await frame.getByText('合成担当／合成役割').waitFor();
    await frame.getByRole('button',{name:'割当候補を確認'}).click();
@@ -66,6 +66,8 @@ test('S1 actual static resource: exact reads and candidate comparison at desktop
    await frame.getByRole('button',{name:'現在のシフトとの比較'}).click();
    await frame.getByRole('heading',{name:'候補の比較'}).waitFor();
    await frame.getByText('要確認：資格・サービス要件').waitFor();
+   const chosen=await frame.locator('textarea[aria-label="この候補でシフトを確認のURL"]').inputValue();
+   assert.equal(new URL(chosen).searchParams.get('candidateStaff'),staff);assert.equal(new URL(chosen).searchParams.get('candidateClient'),org);
    assert.deepEqual((await page.evaluate(()=>window.calls)).map(x=>x.name),['list_shifts','get_shift','get_shift_update_template','list_staff_availability','propose_shift_change']);
    assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
    assert.deepEqual(errors,[]);
@@ -75,12 +77,13 @@ test('S1 actual static resource: exact reads and candidate comparison at desktop
   const {page,frame,errors}=await mount(browser,390,kind,wrong);
   try{
    const url='https://example.invalid/app/'+paths[kind]+'/'+proposal;
-   const field=frame.getByRole('textbox',{name:'CareRecordで本人確認のURL'});await field.waitFor();assert.equal(await field.inputValue(),url);
+   const field=frame.locator('textarea[aria-label="CareRecordで本人確認のURL"]');await field.waitFor({state:'attached'});assert.equal(await field.inputValue(),url);
    await frame.getByRole('button',{name:'CareRecordで本人確認'}).click();
    if(kind==='batch'){
     await frame.getByRole('button',{name:'処理結果を確認'}).click();
     await frame.getByText('直近結果：重複により更新不可').waitFor();
-    assert.deepEqual((await page.evaluate(()=>window.calls)).at(-1),{name:'get_shift_update_batch_result',arguments:{organization_id:org,batch_id:proposal}});
+    assert.deepEqual((await page.evaluate(()=>window.calls)).find(x=>x.name==='get_shift_update_batch_result'),{name:'get_shift_update_batch_result',arguments:{organization_id:org,batch_id:proposal}});
+    await frame.getByText('合成利用者',{exact:true}).waitFor();
     return}
    await frame.getByRole('button',{name:'処理結果を確認'}).click();await frame.getByText('本人確認待ちです。まだ反映されていません。').waitFor();
    await frame.getByRole('button',{name:'処理結果を確認'}).click();

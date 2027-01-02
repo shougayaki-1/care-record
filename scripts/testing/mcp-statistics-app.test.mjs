@@ -36,13 +36,13 @@ test('MCP statistics renders bounded aggregate, toggles comparison axis and open
       }else{
         await frame.getByText('18 時間',{exact:true}).waitFor();
         assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
-        assert.equal(await frame.getByRole('button',{name:'職員別'}).getAttribute('aria-pressed'),'true');
-        await frame.getByRole('button',{name:'利用者別'}).click();
-        await frame.getByText('予実差 0 時間').waitFor();
-        assert.equal(await frame.getByRole('button',{name:'利用者別'}).getAttribute('aria-pressed'),'true');
+        assert.equal(await frame.getByRole('button',{name:'職員単位の合計'}).getAttribute('aria-pressed'),'true');
+        await frame.getByRole('button',{name:'利用者単位の合計'}).click();
+        await frame.getByText('0 時間',{exact:true}).first().waitFor();
+        assert.equal(await frame.getByRole('button',{name:'利用者単位の合計'}).getAttribute('aria-pressed'),'true');
         if(mode==='foreign'){assert.equal(await frame.getByRole('textbox').count(),0)}
         else{
-          const field=frame.getByRole('textbox',{name:'CareRecordで明細・CSVの正規URL'});
+          const field=frame.locator('textarea[aria-label="CareRecordで明細・CSVの正規URL"]');
           assert.equal(await field.inputValue(),result.web_views.client);
           if(mode!=='noopen'){
             await frame.getByRole('button',{name:'CareRecordで明細・CSV'}).click();
@@ -56,7 +56,7 @@ test('MCP statistics renders bounded aggregate, toggles comparison axis and open
         await page.waitForFunction(()=>window.calls.filter(m=>m.method==='tools/call').length===1);
         const call=(await page.evaluate(()=>window.calls)).find(m=>m.method==='tools/call');
         assert.deepEqual(call.params,{name:'get_monthly_statistics',arguments:{organization_id,month:'2026-12'}});
-        if(mode==='prior') {await frame.getByText('前月からの実績差 +3 時間').waitFor();assert.equal(await frame.getByRole('textbox',{name:'CareRecordで前月の明細・CSVの正規URL'}).inputValue(),statisticsHandoff(origin,organization_id,'2026-12').client)}
+        if(mode==='prior') {await frame.getByText('+3 時間',{exact:true}).waitFor();assert.equal(await frame.locator('textarea[aria-label="CareRecordで前月の明細・CSVの正規URL"]').inputValue(),statisticsHandoff(origin,organization_id,'2026-12').client)}
         else {await frame.getByText(/前月の集計を確認できません/).waitFor();assert.equal(await frame.getByText(/前月からの実績差/).count(),0)}
       }else assert.equal((await page.evaluate(()=>window.calls)).filter(m=>m.method==='tools/call').length,0);
     }finally{await page.close()}

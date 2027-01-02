@@ -28,8 +28,8 @@ export function planShiftPatternDrafts(args: z.infer<typeof shiftPatternDraftInp
   try {
     const u=new URL(appOrigin??'');
     if(u.protocol==='https:'&&!u.username&&!u.password&&u.pathname==='/'&&!u.search&&!u.hash){
-      u.pathname='/app/shifts/manage';u.searchParams.set('shiftTab','patterns');u.searchParams.set('month',args.month);url=u.href;
+      u.pathname='/app/shifts/manage';u.searchParams.set('mcpOrg',args.organization_id);u.searchParams.set('shiftTab','patterns');u.searchParams.set('month',args.month);url=u.href;
     }
   }catch{/* No navigation for invalid origin. */}
-  return {...output, pattern_review_url:url};
+  return {...output, candidates:output.candidates.map(c=>({...c,review_payload:{draft:c.draft,month:args.month,exceptions:c.exceptions.map(e=>({line:e.line,date:e.date,reason:e.reason,observed_schedule:e.observed_schedule})),unverified_days:c.unverified_days}})), pattern_review_url:url};
 }
