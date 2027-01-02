@@ -226,7 +226,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async args=>observeMcpTool('prepare_record_prefill',async()=>prepareRecordPrefill(args,appOrigin,(name,params)=>supabase.rpc(name,params))));
     server.registerTool('prepare_work_action_prefill', {
       title:'勤務補完・休暇の申請候補を作成',
-      description:'本人が確認した対象職員・日付・勤務補完または休暇の内容をcandidateに指定します。保存しない入力候補を生成し、既存Webで本人が確認・正式申請します。',
+      description:'本人が確認した対象職員・日付・勤務補完または休暇の内容をcandidateに指定します。本人staff_idは許可済みのread_my_work_overview（attendance）で確定できます。対象IDや差戻しIDが不明なら正規Webを案内し推測しないでください。保存しない入力候補を生成し、既存Webで本人が確認・正式申請します。',
       inputSchema:z.object({candidate:workActionPrefillSelector}),
       annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
     },async ({candidate})=>observeMcpTool('prepare_work_action_prefill',async()=>{
@@ -244,7 +244,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
     server.registerTool('prepare_internal_work_prefill', {
       title: '内勤実績の入力候補を作成',
-      description: '本人が提示・確認した事業所・職員・実勤務日時・内容を既存Webフォームへ引き継ぐ入力候補を作ります。保存・承認はしません。',
+      description: '本人が提示・確認した事業所・職員・実勤務日時・内容を既存Webフォームへ引き継ぐ入力候補を作ります。本人staff_idは許可済みのread_my_work_overview（attendance）で確定できます。対象IDが不明なら正規Webを案内し推測しないでください。保存・承認はしません。',
       inputSchema: internalWorkPrefillSelector,
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async args => observeMcpTool('prepare_internal_work_prefill', async () => {
@@ -308,7 +308,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     },async ({candidate})=>observeMcpTool('prepare_form_document_candidate',async()=>prepareFormDocumentTool(candidate)));
     server.registerTool('read_admin_attendance', {
       title:'許可された職員の勤務状況・期間締め状態を確認',
-      description:'別途本人が明示許可した接続の事業所責任者のみ、指定された職員と期間の既存勤怠投影を取得します。原本本文・給与金額・正式更新は扱いません。',
+      description:'別途本人が明示許可した接続の事業所責任者のみ、指定された職員と期間の既存勤怠投影を取得します。原本本文・給与金額・正式更新は扱いません。pendingCountは勤怠申請だけで原本承認は別、締めstatus=readyは締め可能であって締め済みではなく、history.currentを確認します。再計算queued/retryは再送せず状態確認します。',
       inputSchema:adminAttendanceSelector,
       annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
     },async args=>observeMcpTool('read_admin_attendance',async()=>{
@@ -374,12 +374,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('read_my_work_overview', {
+      _meta: {ui:{resourceUri:myOverviewUri},'ui/resourceUri':myOverviewUri},
       title: '本人の勤務情報・公開明細一覧を確認',
-      description: '本人と紐付いた職員に限定し、JSTの開始日を含み終了日を含まない最大31日間のシフト・提供記録・勤務実績と休暇や修正状態・本人公開済み給与明細メタデータのいずれかを確認します。本人の明示許可と既存機能の権限が必要です。給与金額、明細本文、正式訂正履歴全件は取得しません。利用できない場合はCareRecordの本人用連携設定（/app/attendance-v2/me/connector）で確認してください。',
+      description: '本人と紐付いた職員に限定し、JSTの開始日を含み終了日を含まない最大31日間のシフト・提供記録・勤務実績と休暇や修正状態・本人公開済み給与明細メタデータのいずれかを確認します。本人の明示許可と既存機能の権限が必要です。勤務照会成功時は現在の本人staff_idを本人候補作成に使用できます。pendingCountは勤怠申請のみで原本の承認待ちは含みません。給与金額、明細本文、正式訂正履歴全件は取得しません。利用できない場合はCareRecordの本人用連携設定（/app/attendance-v2/me/connector）で確認してください。',
       inputSchema: myOverviewReadSelector,
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async args => observeMcpTool('read_my_work_overview', async () => {
-      const output = await readMyOverviewSection(args, params => supabase.rpc('read_mcp_my_overview', params));
+      const output = await readMyOverviewSection(args, params => supabase.rpc('read_mcp_my_overview', params),appOrigin);
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 

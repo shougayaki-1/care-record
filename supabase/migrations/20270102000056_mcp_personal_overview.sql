@@ -221,7 +221,11 @@ begin
  elsif p_section='records' then perform private.assert_mcp_record_read(p_org);
  elsif private.mcp_personal_allowed(p_org,staff,p_section) is not true then raise insufficient_privilege;end if;
  return jsonb_build_object('section',p_section,'start',p_start,'end',p_end,'hasMore',jsonb_array_length(rows)>100,
-   'rows',case when jsonb_array_length(rows)>100 then rows-100 else rows end);
+   'rows',case when jsonb_array_length(rows)>100 then rows-100 else rows end)
+   -- One opaque selector for the current authenticated staff, only after
+   -- the existing attendance-purpose permit was checked twice. Not a name
+   -- search, an arbitrary staff selector, or a grant for historical dates.
+   ||(case when p_section='attendance' then jsonb_build_object('staff_id',staff) else '{}'::jsonb end);
 end$$;
 revoke all on function public.read_mcp_my_overview(uuid,date,date,text) from public,anon,authenticated,service_role,mcp_import;
 grant execute on function public.read_mcp_my_overview(uuid,date,date,text) to mcp_import;

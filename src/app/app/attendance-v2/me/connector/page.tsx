@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { payrollConsentHref, payrollTargetReturn } from '@/features/attendance/payroll/mcpContext';
 import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { readConnectorChoices, recordConnectorChoice } from './choices';
 import { readMyOverviewChoices, recordMyOverviewChoice, readAdminOverviewChoices, recordAdminOverviewChoice, readPayrollStatusChoices, readCurrentPayrollStatusChoices, recordPayrollStatusChoice } from './overviewChoices';
 
@@ -70,27 +70,20 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
   return (
     <PageLayout>
       <PageBody>
-        <PageHeader title="勤怠・給与データの照会許可" description="この事業所の資料ごとに、外部サービスからの照会を管理します。" />
+        <PageHeader title="勤怠・給与データの照会許可" description="この事業所のAI照会を、用途と接続先ごとに管理します。" />
         <Stack spacing={2}>
           <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}><AppButton variant="text" href="/app/profile">アカウント設定に戻る</AppButton><AppButton variant="text" href="/app/attendance-v2">勤怠・給与に戻る</AppButton></Stack>
           {retry && <Alert severity="warning">変更結果を確認できませんでした。現在の許可状況を確認してください。</Alert>}
-          {choices.length === 0 ? <Typography>現在、照会できる資料や確認待ちの許可はありません。</Typography> : (
-            <Alert severity="info">
-              {choices.every(row => row.stopOnly)
-                ? '現在、外部から照会できる資料はありません。以前に許可した照会を停止できます。'
-                : '接続先と資料が一致することを確かめてください。許可すると期限内は繰り返し照会できます。'}
-              停止後に再開するには新しい許可が必要です。
-            </Alert>
-          )}
           {overview !== null && <SectionCard component="section">
             <Stack spacing={1}>
               <Typography component="h2" variant="h6">本人の勤怠・公開明細一覧</Typography>
-              <Typography variant="body2">選んだAI接続に限り、本人の情報を最大7日間提供します。勤務時間・休暇・勤怠入力の更新状態と、公開済み給与明細の日付・版は別々に許可できます。給与金額・内訳・支給情報はこの許可には含まれません。</Typography>
+              <Typography variant="body2">接続名・接続日・識別番号を確認して選んでください。同じ名前の接続が複数ある場合は推測して許可しないでください。選んだAI接続に限り、本人の情報を最大7日間提供します。勤務時間・休暇・勤怠入力の更新状態と、公開済み給与明細の日付・版は別々に許可できます。給与金額・内訳・支給情報はこの許可には含まれません。</Typography>
               {overview.length === 0 && <Typography>許可の対象となる接続はありません。</Typography>}
               {overview.map(connection => (
                 <Stack key={connection.session} spacing={1} sx={{ overflowWrap: 'anywhere' }}>
                   <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
-                  <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
+                  <Typography variant="body2">接続識別　…{connection.session.slice(-8)}</Typography>
+                  <Box component="details"><summary>接続の詳細</summary><Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography></Box>
                   {(['attendance', 'statements'] as const).map(purpose => (
                     <Stack key={purpose} component="form" action={decideOverview} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
                       <Typography>{purpose === 'attendance' ? '勤務・休暇・勤怠入力の更新状態' : '公開明細の日付・版'}　{connection[purpose] ? '許可済み' : '未許可'}</Typography>
@@ -112,7 +105,8 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
               {admin.length===0 && <Typography>許可の対象となる接続はありません。</Typography>}
               {admin.map(connection=><Stack key={connection.session} component="form" action={decideAdminOverview} spacing={1} sx={{overflowWrap:'anywhere'}}>
                 <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
-                <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
+                <Typography variant="body2">接続識別　…{connection.session.slice(-8)}</Typography>
+                  <Box component="details"><summary>接続の詳細</summary><Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography></Box>
                 <Typography>{connection.allowed?'許可済み':'未許可'}</Typography>
                 <input type="hidden" name="session" value={connection.session}/>
                 <AppButton sx={{alignSelf:'flex-start'}} type="submit" name="choice" value={connection.allowed?'stop':'allow'} variant={connection.allowed?'outlined':'contained'}>
@@ -130,7 +124,8 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
               {payroll.sessions.length===0&&<Typography>許可の対象となる接続はありません。</Typography>}
               {payroll.sessions.map(connection=><Stack key={connection.session} component="form" action={decidePayrollOverview} spacing={1} sx={{overflowWrap:'anywhere'}}>
                 <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
-                <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
+                <Typography variant="body2">接続識別　…{connection.session.slice(-8)}</Typography>
+                  <Box component="details"><summary>接続の詳細</summary><Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography></Box>
                 <input type="hidden" name="session" value={connection.session}/>
                 <input type="hidden" name="staff" value={payroll.target.staff}/><input type="hidden" name="contract" value={payroll.target.contract}/>
                 {statement.success&&<input type="hidden" name="statement" value={statement.data}/>}
@@ -154,6 +149,14 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
               </Stack>)}
             </Stack>
           </SectionCard>}
+          {choices.length === 0 ? <Typography>個別資料の照会許可や確認待ちはありません。</Typography> : (
+            <Alert severity="info">
+              {choices.every(row => row.stopOnly)
+                ? '現在、外部から照会できる資料はありません。以前に許可した照会を停止できます。'
+                : '接続先と資料が一致することを確かめてください。許可すると期限内は繰り返し照会できます。'}
+              停止後に再開するには新しい許可が必要です。
+            </Alert>
+          )}
           {choices.map(row => (
             <SectionCard key={row.id} component="section">
               <Stack component="form" action={decide} spacing={1} sx={{ overflowWrap: 'anywhere' }}>

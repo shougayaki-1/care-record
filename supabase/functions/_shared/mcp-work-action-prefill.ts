@@ -27,6 +27,6 @@ export async function prepareWorkActionPrefill(input:Input,read:()=>PromiseLike<
        url=o.origin+'/app/attendance-v2/me/work?'+new URLSearchParams({day:candidate.day,mcpPrefill:candidate.action});
    }catch{/* no invalid URL */}
    return {state:'candidate_only',candidate,copy_json:JSON.stringify(candidate),web_url:url,
-     message:'入力候補のみです。選んだ事業所で本人の対象日を開き、入力候補JSONを貼り付けて確認・反映してください。勤務・休暇の対象、時刻、実際の残数・区分、現在の版と権限を正規画面で再確認します。訂正は該当する差戻しの申請を開いてください。自動の打刻・申請・承認・実働確定は行っていません。'};
+     message:'入力候補のみです。選んだ事業所で本人の対象日を開き、入力候補JSONを貼り付けて確認・反映してください。勤務・休暇の対象、時刻、実際の残数・区分、現在の版と権限を正規画面で再確認します。訂正は該当する差戻しの申請を開いてください。対象申請IDが不明なら候補を作らず、正規Webから直接訂正してください。自動の打刻・申請・承認・実働確定は行っていません。'};
  }catch{return unavailable;}
 }

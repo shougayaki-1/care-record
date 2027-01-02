@@ -65,6 +65,14 @@ export default function InternalWorkDialog({
   const isDirty=()=>title!=='会議'||workType!=='meeting'||(staffId!==initialStaffId.current&&Boolean(staffId))||
     staffSearchDirty||note!==''||workHours!=='1'||startAt!==initialDates.current.start||endAt!==initialDates.current.end;
   const canPrefill=!saving&&!attempted;
+  async function pasteCandidate(){
+    if(!canPrefill||candidateText.trim()||isRunning()||isDirty())return;
+    try{
+      const value=await navigator.clipboard.readText();
+      if(value.length>4096)throw Error('size');
+      setCandidateText(current=>current.trim()?current:value);setCandidate(null);setCandidateMessage('入力欄の内容を確認し、候補を確認してください。');
+    }catch{setCandidateMessage('入力欄をタップし、端末の貼り付け操作を使ってください。');}
+  }
   function parseCandidate(){
     setCandidate(null);
     if(!canPrefill||isRunning()||isDirty()){setCandidateMessage('現在の入力を保持します。新規入力として開き直してください。');return;}
@@ -178,6 +186,7 @@ export default function InternalWorkDialog({
           <Typography component="h3" variant="subtitle2">AI入力候補の確認</Typography>
           <AppTextField multiline minRows={2} label="入力候補JSON" value={candidateText}
             disabled={!canPrefill} onChange={e=>{setCandidateText(e.target.value);setCandidate(null);setCandidateMessage('');}}/>
+          {!candidateText.trim()&&<AppButton variant="text" disabled={!canPrefill} onClick={()=>void pasteCandidate()}>コピーした候補を貼り付け</AppButton>}
           <AppButton disabled={!canPrefill||!candidateText.trim()} onClick={parseCandidate} variant="outlined">候補を確認</AppButton>
           {candidate && <Stack spacing={0.5}>
             <Typography>担当：{staffOptions.find(s=>s.id.toLowerCase()===candidate.staff_id)?.name}</Typography>

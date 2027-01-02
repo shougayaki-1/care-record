@@ -92,11 +92,19 @@ test('my overview never expands the existing OAuth read contracts', async t => {
   const own = { start: day, end: '2027-01-03', section: 'schedule' };
   const rows = [{ id: resource, status: 'published', start_at: '2027-01-02T09:00:00+09:00', end_at: '2027-01-02T10:00:00+09:00' }];
   const result = { section: own.section, start: own.start, end: own.end, rows, hasMore: false };
-  assert.deepEqual(await invoke(own, [{data:result}], 'read_my_work_overview'), {state:'available',...result});
+  const overview=await invoke(own,[{data:result}],'read_my_work_overview');
+  assert.equal(overview.state,'available');assert.equal(overview.web_url,'https://fixture.invalid/app/shifts/my?month=2027-01');assert.equal('staff_id' in overview,false);
   assert.deepEqual(calls.at(-1), ['read_mcp_my_overview', {p_org:office,p_start:own.start,p_end:own.end,p_section:own.section}]);
-  assert.deepEqual(await invoke(own, [{error:{message:'denied'}}], 'read_my_work_overview'), {state:'unavailable',section:'schedule'});
+  assert.equal((await invoke(own,[{error:{message:'denied'}}],'read_my_work_overview')).state,'unavailable');
+  const attendance={section:'attendance',start:day,end:'2027-01-03',staff_id:resource,hasMore:false,
+    rows:[{day,status:'held',workedSeconds:null,plannedSeconds:3600,paidLeaveSeconds:null,pendingCount:0,leaveStatuses:[],revisedEventStatuses:[]}]};
+  const self=await invoke({...own,section:'attendance'},[{data:attendance}],'read_my_work_overview');
+  assert.equal(self.state,'available');assert.equal(self.staff_id,resource);
+  assert.match(self.message,/原本の承認待ちを含みません/);
+  const deniedSelf=await invoke({...own,section:'attendance'},[{error:{message:'denied'}}],'read_my_work_overview');
+  assert.equal('staff_id' in deniedSelf,false);assert.equal(deniedSelf.permit_url,'https://fixture.invalid/app/attendance-v2/me/connector');
   const readBefore = calls.length;
   await assert.rejects(invoke({...own,staff_id:resource}, [], 'read_my_work_overview'));
-  assert.deepEqual(await invoke({...own,end:'2027-03-01'}, [], 'read_my_work_overview'), {state:'unavailable',section:'schedule'});
+  assert.equal((await invoke({...own,end:'2027-03-01'}, [], 'read_my_work_overview')).state,'unavailable');
   assert.equal(calls.length,readBefore);
 });

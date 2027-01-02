@@ -103,6 +103,10 @@ reset role;
 set local role mcp_import;
 select pg_temp.oauth();
 select is(jsonb_array_length(public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','attendance')->'rows'),1,'authorized exact personal date');
+select is(public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','attendance')->>'staff_id',
+ '85600000-0000-4000-8000-000000000006','attendance grant returns just its own verified staff selector');
+select ok(not (public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','schedule') ? 'staff_id'),
+ 'other-purpose read does not disclose the applicant staff selector');
 select throws_ok($$select public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','statements')$$,'42501',null,'attendance permission not statements permission');
 -- Actual canonical Web writes, followed by exact MCP receipt reads. A draft,
 -- mismatched request, or a different purpose is never evidence of completion.

@@ -8,7 +8,7 @@ Deno.test('exact selected staff and period, no broad selection or hidden values'
  const output={staff:staff_id,start:base.start,end:base.end,section:input.section,data:[actual]};
  let calls=0;
  const r=await readAdminAttendance(input,async(args)=>{calls++;eq(args,{p_org:organization_id,p_staff:staff_id,p_start:base.start,p_end:base.end,p_section:'actuals'});return {data:output,error:null};},'https://fixture.invalid');
- eq(r.state,'available');ok(r.web_url?.includes('workMode=actuals'));eq(calls,1);
+ eq(r.state,'available');ok(r.web_url?.includes('workMode=actuals'));ok(r.message.includes('原本承認待ちは含みません'));eq(calls,1);
  for(const data of [{...output,staff:organization_id},{...output,data:[]},{...output,data:[{...actual,status:'held'}]},
    {...output,data:[{...actual,providerName:'synthetic'}]}]){
   eq((await readAdminAttendance(input,async()=>({data,error:null}))).state,'unavailable');
@@ -20,8 +20,12 @@ Deno.test('period close and recalc are reads, no financial fields or new confirm
  const close={...base,section:'closing' as const}, result={status:'held',reason:'pending',checkDate:base.start,workedSeconds:null,officeOnly:true,history:[],hasMoreHistory:false};
  const r=await readAdminAttendance(close,async()=>({error:null,data:{staff:staff_id,start:base.start,end:base.end,section:'closing',data:result}}),'https://fixture.invalid');
  eq(r.state,'available');ok(r.web_url?.includes('workMode=closing'));
+ const ready=await readAdminAttendance(close,async()=>({error:null,data:{staff:staff_id,start:base.start,end:base.end,section:'closing',data:{...result,status:'ready',workedSeconds:3600,reason:null,checkDate:null}}}));
+ ok(ready.message.includes('まだ現在有効な締め履歴はありません'));
+ const sealed=await readAdminAttendance(close,async()=>({error:null,data:{staff:staff_id,start:base.start,end:base.end,section:'closing',data:{...result,status:'ready',workedSeconds:3600,reason:null,checkDate:null,history:[{id:organization_id,version:1,at:'2027-01-03T00:00:00Z',current:true,workedSeconds:3600}]}}}));
+ ok(sealed.message.includes('追加の締めは不要'));
  const recalc={...base,section:'recalculation' as const};
  const progress={state:'queued',checkedAt:null,reason:null,workedSeconds:null};
  eq((await readAdminAttendance(recalc,async()=>({error:null,data:{staff:staff_id,start:base.start,end:base.end,section:'recalculation',data:{...progress,grossYen:12}}}))).state,'unavailable');
- eq((await readAdminAttendance(recalc,async()=>({error:null,data:{staff:staff_id,start:base.start,end:base.end,section:'recalculation',data:progress}}))).state,'available');
+ const queued=await readAdminAttendance(recalc,async()=>({error:null,data:{staff:staff_id,start:base.start,end:base.end,section:'recalculation',data:progress}}));eq(queued.state,'available');ok(queued.message.includes('再送せず'));
 });

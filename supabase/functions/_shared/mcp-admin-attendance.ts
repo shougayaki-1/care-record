@@ -45,12 +45,15 @@ export async function readAdminAttendance(input:Input,rpc:(args:{p_org:string;p_
      if(data.status!=='ready'&&data.workedSeconds!==null||data.history.filter(h=>h.current).length>1
        ||new Set(data.history.map(h=>h.id)).size!==data.history.length)return unavailable;
    }else if('state' in data&&data.state!=='current'&&data.workedSeconds!==null)return unavailable;
+   const guidance=v.section==='actuals'?'pendingCountは勤務補完・休暇など勤怠申請だけの承認待ち件数です。提供・内勤の原本承認待ちは含みません。保留日は0時間ではありません。必要な日を正規Webで確認してください。':
+      v.section==='closing'&&'history' in data?data.status==='ready'&&data.history.some(h=>h.current)?'現在有効な締め履歴があります。追加の締めは不要です。':data.status==='ready'?'締め可能ですが、まだ現在有効な締め履歴はありません。正規Webで対象期間・現在の状態を確認して締めてください。':'保留中です。対象日・理由を正規Webで確認して解消してください。':
+      v.section==='recalculation'&&'state' in data&&(data.state==='queued'||data.state==='retry')?'再計算は待機・処理中です。再送せず同じ対象日の状態を確認してください。':'現在の再計算状態を正規Webで確認してください。';
    const query=v.section==='recalculation'
      ? new URLSearchParams({staff:v.staff_id,day:v.start,kind:'time'})
      : new URLSearchParams({staff:v.staff_id,start:v.start,end:v.end,workMode:v.section,...(v.section==='actuals'?{day:v.start}:{})});
    const path=v.section==='recalculation'?'/app/attendance-v2/recalculation?':'/app/attendance-v2/work?';
    return {state:'available',...parsed.data,web_url:origin?origin+path+query:null,
-     message:'指定職員・期間の勤務状態を取得しました。原本の詳細・訂正・再計算指示・正式承認・期間締めは正規Web画面で現在の版と権限を確認して実行してください。給与の計算結果や影響金額は未取得です。結果不明時は盲目的に再送しないでください。',
+     message:guidance+' 原本の詳細・訂正・承認・期間締めの正式操作はWebで行います。給与金額は未取得です。結果不明時は盲目的に再送しないでください。',
    };
  }catch{return unavailable;}
 }

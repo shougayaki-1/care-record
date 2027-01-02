@@ -15,6 +15,14 @@ export function WorkActionPaste({context,locked,canApply,apply}:{context:Prefill
    return c.organization_id===context.organizationId.toLowerCase()&&c.staff_id===context.staffId.toLowerCase()&&
     c.day===context.day&&c.action===context.action&&c.previous_id===(context.previousId?.toLowerCase()??null);
  }
+ async function paste(){
+   if(locked||text.trim())return;
+   try{
+     const value=await navigator.clipboard.readText();
+     if(value.length>4096)throw Error('size');
+     setText(current=>current.trim()?current:value);setCandidate(null);setMessage('入力欄の内容を確認し、候補を確認してください。');
+   }catch{setMessage('入力欄をタップし、端末の貼り付け操作を使ってください。');}
+ }
  function inspect(){
    setCandidate(null);
    try{
@@ -32,6 +40,7 @@ export function WorkActionPaste({context,locked,canApply,apply}:{context:Prefill
    <Typography component="h3" variant="subtitle2">AI入力候補の確認</Typography>
    <AppTextField multiline minRows={2} label="勤務・休暇の入力候補JSON" value={text} disabled={locked}
       onChange={e=>{setText(e.target.value);setCandidate(null);setMessage('');}}/>
+   {!text.trim()&&<AppButton variant="text" disabled={locked} onClick={()=>void paste()}>コピーした候補を貼り付け</AppButton>}
    <AppButton variant="outlined" disabled={locked||!text.trim()} onClick={inspect}>候補を確認</AppButton>
    {candidate&&<Stack spacing={0.5}>
      <Typography>{candidate.day}　{candidate.action==='manual'?
