@@ -385,6 +385,7 @@ export async function updateMemberRoles(orgId: string, targetUserId: string, rol
         });
       if (error?.code === '22023' && candidateBase) throw new ExpectedActionError('VALIDATION_ERROR', '現在の対象・ロールが候補と一致しません。対象の画面を開き直してください。');
       if (error) throw sanitizeDbError(error, 'action.accounts');
-      await recordAuditEvent({ organizationId: orgId, actorId: userId, action: 'account.roles_update', resourceType: 'account', resourceId: targetUserId, details: { roleIds } });
+      // Candidate RPC commits the same event atomically with role replacement.
+      if (!candidateBase) await recordAuditEvent({ organizationId: orgId, actorId: userId, action: 'account.roles_update', resourceType: 'account', resourceId: targetUserId, details: { roleIds } });
   });
 }

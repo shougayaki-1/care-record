@@ -47,6 +47,11 @@ BEGIN
   END IF;
   -- Original routine rechecks the actor, target, role validity and last manager.
   PERFORM public.account_replace_member_roles(p_organization_id,p_target_user_id,p_role_ids);
+  -- The existing roles_update event must commit with the candidate save.
+  -- The ordinary Web setter retains its existing audit path.
+  INSERT INTO public.audit_events(organization_id,actor_id,session_id,action_type,resource_type,resource_id,outcome,details)
+    VALUES(p_organization_id,v_actor,auth.jwt()->>'session_id','account.roles_update','account',p_target_user_id::text,'success',
+      jsonb_build_object('roleIds',p_role_ids));
 END $$;
 REVOKE ALL ON FUNCTION public.apply_account_role_candidate(uuid,uuid,uuid,uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role,mcp_import;
 GRANT EXECUTE ON FUNCTION public.apply_account_role_candidate(uuid,uuid,uuid,uuid[],uuid[]) TO authenticated;
