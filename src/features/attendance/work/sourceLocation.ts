@@ -62,6 +62,14 @@ function returnQuery(day: string, returnHref: string) {
   return query;
 }
 
+// Recalculation reads and writes the same day, but its return must also retain
+// the closing range, mode and any originating payroll row. Reuse the existing
+// display-only coordinates; never accept a free-form return URL.
+export function workRecalculationHref(day: string, returnHref: string) {
+  const query = returnQuery(day, returnHref);
+  return query.get('fromWork') === 'work' ? destinations.recalculation + '?' + query : null;
+}
+
 export function staffAttendanceHref(day: string, returnHref: string) {
   const query = returnQuery(day, returnHref);
   return query.get('fromWork') === 'work' ? '/app/staff/attendance?' + query : null;

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AttendanceSettingsPanels, AttendanceSettingsWorkspace } from './AttendanceSettingsWorkspace';
 
-const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), params: new URLSearchParams() }));
+const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers: vi.fn(), params: new URLSearchParams() }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'office' } }) }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'office' }, userId:'synthetic-user', status:'ready' }) }));
+vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: mocks.blockers }));
 vi.mock('@/features/attendance/AttendanceNavigation', async () => {
   const { createContext } = await import('react');
   return { OfficeChanged: createContext(null), useAttendancePermission: () => ({
@@ -29,40 +30,54 @@ vi.mock('./payroll/PayrollSettingsPage', () => ({
 }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.params = new URLSearchParams(); });
 
-it('preserves one existing work editor and its input between the allowed tabs', () => {
+it('opens no editor on the landing and preserves existing work input through its item menu', () => {
   render(<AttendanceSettingsPanels org="office" owner canWork canPayroll />);
-  const tabs = screen.getAllByRole('tab').map(tab => tab.textContent);
-  expect(tabs).toEqual(['運用', '勤務規則', '休日・休暇・上限', '給与条件']);
-  expect(screen.getByText('勤務設定: rules')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '事業所全体' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '職員ごと' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'アカウントごと' })).toBeTruthy();
+  expect(mocks.work).not.toHaveBeenCalled();
   expect(mocks.payroll).not.toHaveBeenCalled();
+  expect(screen.queryByText('事業所の運用設定')).toBeNull();
+  expect(screen.getByRole('link', { name: '所属・在籍' }).getAttribute('href')).toBe('/app/staff/attendance');
+  expect(screen.getByRole('link', { name: '勤怠・給与の担当権限' }).getAttribute('href')).toBe('/app/accounts/attendance');
+
+  fireEvent.click(screen.getByRole('button', { name: '勤務規則' }));
+  expect(screen.getByText('勤務設定: rules')).toBeTruthy();
   const input = screen.getByRole('textbox', { name: '勤務設定入力' }) as HTMLInputElement;
   fireEvent.change(input, { target: { value: '合成入力' } });
-  fireEvent.click(screen.getByRole('tab', { name: '休日・休暇・上限' }));
+  fireEvent.click(screen.getByRole('button', { name: '設定へ戻る' }));
+  fireEvent.click(screen.getByRole('button', { name: '休日・休暇・上限' }));
   expect(screen.getByText('勤務設定: individual')).toBeTruthy();
   expect(screen.getByRole('textbox', { name: '勤務設定入力' })).toBe(input);
-  fireEvent.click(screen.getByRole('tab', { name: '給与条件' }));
+  fireEvent.click(screen.getByRole('button', { name: '設定へ戻る' }));
+  fireEvent.click(screen.getByRole('button', { name: '給与条件' }));
   expect(screen.getByText('給与条件の編集')).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '勤務規則' }));
+  fireEvent.click(screen.getByRole('button', { name: '設定へ戻る' }));
+  fireEvent.click(screen.getByRole('button', { name: '勤務規則' }));
   expect(screen.getByRole('textbox', { name: '勤務設定入力' })).toBe(input);
   expect(input.value).toBe('合成入力');
-  const panel = screen.getByRole('tabpanel');
-  expect(screen.getByRole('tab', { name: '勤務規則' }).getAttribute('aria-controls')).toBe(panel.id);
 });
 
 it('opens the exact linked payroll editor without reading unrelated settings for a specialised manager', () => {
   render(<AttendanceSettingsPanels org="office" owner={false} canWork={false} canPayroll initialPane="payroll"
     payrollTarget={{ staff: 'example-staff', month: '2027-01', contract: 'example-contract' }} />);
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['給与条件']);
   expect(mocks.work).not.toHaveBeenCalled();
   expect(mocks.payroll).toHaveBeenCalledWith({
     staff: 'example-staff', month: '2027-01', contract: 'example-contract', inSettings: true,
   });
+  fireEvent.click(screen.getByRole('button', { name: '設定へ戻る' }));
+  expect(screen.getByRole('button', { name: '給与条件' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '勤務規則' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: '事業所全体' })).toBeNull();
 });
 
-it('does not mount an unauthorised payroll pane even when the requested tab is payroll', () => {
+it('does not mount an unauthorised payroll pane even when the requested item is payroll', () => {
   render(<AttendanceSettingsPanels org="office" owner={false} canWork canPayroll={false} initialPane="payroll" />);
-  expect(screen.queryByRole('tab', { name: '給与条件' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '給与条件' })).toBeNull();
   expect(mocks.payroll).not.toHaveBeenCalled();
+  expect(mocks.work).not.toHaveBeenCalled();
+  expect(screen.getByText(/指定された設定は現在の権限では編集できません/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '勤務規則' }));
   expect(screen.getByText('勤務設定: rules')).toBeTruthy();
 });
 
@@ -83,6 +98,33 @@ it('preserves work and payroll coordinates on a rule link and explicit office ta
   expect(url.searchParams.has('returnTo')).toBe(false);
   mocks.params = new URLSearchParams({settingsPane:'office',payrollMonth:'2027-01',payrollStaff:'all',payrollPage:'2'});
   view.rerender(<AttendanceSettingsWorkspace />);
-  expect(screen.getByRole('tab',{name:'運用'}).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByText('事業所の運用設定').closest('[hidden]')).toBeNull();
   expect(screen.getByRole('link',{name:'給与管理に戻る'}).getAttribute('href')).toContain('payrollPage=2');
+});
+
+it('shows only the confirmed register guidance before ordinary setting choices, with no editor preloaded', async () => {
+  mocks.blockers.mockResolvedValue({ ok: true, data: [
+    { name:'合成職員A', period:'期間未設定', reason:'給与条件を設定してください。', href:'/app/attendance-v2/settings/payroll?staff=example' },
+  ] });
+  const view = render(<AttendanceSettingsWorkspace />);
+  expect(await screen.findByText('給与条件を設定してください。')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '確認する' }).getAttribute('href')).toContain('/app/attendance-v2/settings/payroll?');
+  expect(mocks.blockers).toHaveBeenCalledTimes(1);
+  expect(mocks.work).not.toHaveBeenCalled();
+  expect(mocks.payroll).not.toHaveBeenCalled();
+  const guidance = screen.getByText(/給与設定の確認事項/);
+  const menu = screen.getByRole('heading', { name:'事業所全体' });
+  expect(guidance.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  view.unmount();
+  vi.clearAllMocks();
+  render(<AttendanceSettingsPanels org="office" owner={false} canWork canPayroll={false} showBlockers />);
+  expect(mocks.blockers).not.toHaveBeenCalled();
+});
+
+it('keeps ordinary settings usable without asserting absence of problems on a failed read', async () => {
+  mocks.blockers.mockResolvedValue({ ok:false, error:{code:'FORBIDDEN', message:'合成権限なし'} });
+  render(<AttendanceSettingsWorkspace />);
+  await waitFor(() => expect(screen.getByRole('status').textContent).toContain('取得できませんでした'));
+  expect(screen.getByRole('button', {name:'給与条件'})).toBeTruthy();
+  expect(screen.queryByText(/問題はありません/)).toBeNull();
 });

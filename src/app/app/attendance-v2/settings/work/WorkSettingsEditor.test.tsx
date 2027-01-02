@@ -6,6 +6,7 @@ import theme from '@/theme';
 import { AttendanceSettingsWorkspace } from '../AttendanceSettingsWorkspace';
 
 const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),find:vi.fn(),params:new URLSearchParams()}));
+vi.mock('@/app/actions/normalPayroll',()=>({getPayrollSettingsBlockers:vi.fn()}));
 vi.mock('@/app/actions/attendanceWork',()=>({
   readWorkSettings:mocks.read,saveWork:mocks.save,findWorkReceipts:mocks.find,
 }));
@@ -63,5 +64,46 @@ it('presents the applicable latest version before exposing a blank edit form',as
   fireEvent.click(screen.getByRole('button',{name:'勤務規則を改定・訂正'}));
   expect(screen.getByLabelText<HTMLInputElement>(/適用開始日/).value).toBe('');
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'勤務規則を保存'}).disabled).toBe(true);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it('opens the existing holiday editor for the known staff and date, not the whole office', async () => {
+  const staff='60000000-0000-4000-8000-000000000001';
+  const data=snapshot([{...prior,holiday:-1}]);
+  const payload={...data,data:{...data.data,staff:[{id:staff,name:'合成職員'}]}};
+  mocks.read.mockResolvedValue(payload);
+  const view=editor('2027-01-15');
+  mocks.params.set('staff',staff);
+  render(view);
+  expect(await screen.findByText(/法定休日区分は未指定/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'対象日の休日を指定'}));
+  expect(screen.getByRole('combobox',{name:'休日を指定する職員'}).textContent).toContain('合成職員');
+  expect(screen.getByLabelText<HTMLInputElement>(/^休日指定日/).value).toBe('2027-01-15');
+  await select('休日区分','法定休日');
+  fireEvent.change(screen.getByLabelText(/指定理由/),{target:{value:'合成規程の確認'}});
+  fireEvent.click(screen.getByRole('button',{name:'休日指定を保存'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledExactlyOnceWith('office',[
+    expect.objectContaining({operation:'settings',pin:'a'.repeat(64),command:{
+      kind:'holiday',effectiveFrom:'2027-01-15',statutory:true,reason:'合成規程の確認',staffId:staff,
+    }}),
+  ]));
+});
+
+it('does not carry an old holiday draft to a different explicitly linked person and date', async () => {
+  const staff='60000000-0000-4000-8000-000000000001';
+  const other='60000000-0000-4000-8000-000000000002';
+  const data=snapshot([{...prior,holiday:-1}]);
+  mocks.read.mockResolvedValue({...data,data:{...data.data,staff:[{id:staff,name:'合成職員A'},{id:other,name:'合成職員B'}]}});
+  mocks.params=new URLSearchParams({settingsPane:'individual',ruleDate:'2027-01-15',staff});
+  const element=()=> <ThemeProvider theme={theme}><AttendanceSettingsWorkspace/></ThemeProvider>;
+  const view=render(element());
+  const date=await screen.findByLabelText<HTMLInputElement>(/^休日指定日/);
+  expect(date.value).toBe('2027-01-15');
+  fireEvent.change(screen.getByLabelText(/指定理由/),{target:{value:'前の対象への合成入力'}});
+  mocks.params=new URLSearchParams({settingsPane:'individual',ruleDate:'2027-01-16',staff:other});
+  view.rerender(element());
+  expect((await screen.findByLabelText<HTMLInputElement>(/^休日指定日/)).value).toBe('2027-01-16');
+  expect(screen.getByRole('combobox',{name:'休日を指定する職員'}).textContent).toContain('合成職員B');
+  expect(screen.getByLabelText<HTMLInputElement>(/指定理由/).value).toBe('');
   expect(mocks.save).not.toHaveBeenCalled();
 });

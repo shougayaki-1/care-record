@@ -27,7 +27,9 @@ function Heading({children}:{children:ReactNode}) {
   return <Typography variant="h6" component="h2" gutterBottom>{children}</Typography>;
 }
 
-function Rules({settings,save,busy,ruleDate}:{settings:WorkSettings;save:Save;busy:boolean;ruleDate?:string}) {
+function Rules({settings,save,busy,ruleDate,targetStaff,onOpenIndividual}:{
+  settings:WorkSettings;save:Save;busy:boolean;ruleDate?:string;targetStaff?:string;onOpenIndividual?:()=>void;
+}) {
   const [effectiveFrom, setEffective] = useState('');
   const [week, setWeek] = useState('');
   const [hours, setHours] = useState('');
@@ -38,6 +40,20 @@ function Rules({settings,save,busy,ruleDate}:{settings:WorkSettings;save:Save;bu
   const applicable = settings.rules.filter(r => r.effectiveFrom <= targetDate).sort((a,b) =>
     b.effectiveFrom.localeCompare(a.effectiveFrom) || Date.parse(b.at)-Date.parse(a.at))[0];
   const showEditor = !applicable || editing;
+  const scopedStaff = targetStaff && settings.staff.find(row => row.id === targetStaff);
+  const missingHoliday = ruleDate && scopedStaff && applicable?.holiday === -1
+    && !settings.holidays.some(row => row.workDate === targetDate && (!row.staffId || row.staffId === scopedStaff.id));
+  function toggleEditing() {
+    // Explicit editing starts from the applicable saved rule. A new date
+    // still must be confirmed rather than copying or guessing one.
+    if (!editing && applicable && !effectiveFrom && !week && !hours && !premium && !holiday) {
+      setWeek(String(applicable.weekStart));
+      setHours(String(applicable.weeklyHours));
+      setPremium(String(applicable.premiumStart));
+      setHoliday(String(applicable.holiday));
+    }
+    setEditing(value => !value);
+  }
   const submit = async () => {
     if (hours !== '40' && hours !== '44') return;
     await save({kind:'rule',regime:'ordinary',effectiveFrom,weekStart:Number(week),
@@ -53,7 +69,11 @@ function Rules({settings,save,busy,ruleDate}:{settings:WorkSettings;save:Save;bu
         <Typography variant="body2">{weekLabels[applicable.weekStart]}曜起算・週{applicable.weeklyHours}時間　割増月は{applicable.premiumStart}日起算</Typography>
         <Typography variant="body2">法定休日：{applicable.holiday < 0 ? '日付ごとに設定' : weekLabels[applicable.holiday]+'曜日'}</Typography>
         <Typography color="text.secondary" variant="body2">該当日の規則を表示しています。個別の休日指定や実績は勤務詳細で確認してください。</Typography>
-        <AppButton variant="outlined" onClick={()=>setEditing(value=>!value)}>{editing ? '規則の入力欄を閉じる' : '勤務規則を改定・訂正'}</AppButton>
+        {missingHoliday && <Stack spacing={1} alignItems="flex-start">
+          <Typography variant="body2">{targetDate}・{scopedStaff.name}の法定休日区分は未指定です。</Typography>
+          {onOpenIndividual && <AppButton variant="text" onClick={onOpenIndividual}>対象日の休日を指定</AppButton>}
+        </Stack>}
+        <Box><AppButton variant="outlined" onClick={toggleEditing}>{editing ? '規則の入力欄を閉じる' : '勤務規則を改定・訂正'}</AppButton></Box>
       </Stack> : <Alert severity="warning">対象日に適用する勤務規則が未設定です。実際の規則を登録してください。設定前でも提供記録・内勤の承認と勤務実績の確認はできます。</Alert>}
       <Box hidden={!showEditor} sx={{'&[hidden]':{display:'none'}}}>
       <Stack spacing={2}>
@@ -191,10 +211,10 @@ function LeaveSettings({settings,save,busy,staffId}:{settings:WorkSettings;save:
   </SectionCard>;
 }
 
-export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded, ruleDate, targetStaff}:{
+export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded, ruleDate, targetStaff, onOpenIndividual}:{
   org:string; staffId?:string; section?:'all'|'rules'|'individual';
   onStaffLoaded?:(staff:{id:string; name:string}[] | null) => void;
-  ruleDate?:string; targetStaff?:string;
+  ruleDate?:string; targetStaff?:string;onOpenIndividual?:()=>void;
 }) {
   const [seen, setSeen] = useState<typeof section[]>([section]);
   if (!seen.includes(section)) setSeen([...seen, section]);
@@ -227,7 +247,7 @@ export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded
   return <Stack spacing={2}>
     <WorkNotice operations={operations}/>
     {!staffId && (showRules || seen.includes('rules') || seen.includes('all')) &&
-      <Box hidden={!showRules}><Rules {...props} ruleDate={ruleDate}/></Box>}
+      <Box hidden={!showRules}><Rules {...props} ruleDate={ruleDate} targetStaff={targetStaff} onOpenIndividual={onOpenIndividual}/></Box>}
     {(showIndividual || seen.includes('individual') || seen.includes('all')) &&
       <Stack spacing={2} hidden={!showIndividual} sx={{ '&[hidden]': { display: 'none' } }}>
         <Holidays {...props} staffId={staffId} ruleDate={ruleDate} targetStaff={targetStaff}/>

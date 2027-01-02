@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { clickMenu, generateUser, login, logout, setupNewOrg } from './helpers';
 import { approveVisit, day, inviteWorker, submitSources } from './helpers/normal-sources';
-import { openAttendanceSettings, approveInternal, correctAndResealWork, exerciseNonworkCorrection, sealWork, setupWorkRules, verifyWorkSeconds } from './helpers/normal-work';
+import { openAttendanceSettings, approveInternal, correctAndResealWork, exerciseNonworkCorrection, sealWork, setupWorkRules, verifyWorkSeconds, chooseWorkMode } from './helpers/normal-work';
 import { configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
@@ -63,13 +63,17 @@ test('通常ログインから提供・内勤・実給与期の締め、明細�
     await test.step('通常設定と期間を登録し、提供記録と内勤を勤務に一度ずつ反映', async () => {
       await officeSettings(admin, work.name);
       await setupWorkRules(admin, work);
-      await configurePayroll(admin, pay);
+      await configurePayroll(admin, pay, true);
       await submitSources(page);
       await approveVisit(admin, work.name);
       await verifyWorkSeconds(admin, work, 3600, 'pending');
-      await approveInternal(admin, work);
+      await approveInternal(admin, work, true);
       await verifyWorkSeconds(admin, work, 7200);
       await sealWork(admin, work);
+      await chooseWorkMode(admin, '日々の確認');
+      await admin.getByRole('button', { name: '対応事項へ戻る', exact: true }).click();
+      await expect(admin.getByText(/^(日々の確認は完了しました|表示中の対応事項はありません)$/)).toBeVisible();
+      await expect(admin.getByRole('list', { name: '対応事項', exact: true })).toHaveCount(0);
     });
     await test.step('15日締め、確定・CSVと本人公開を分離', async () => {
       await confirmPayroll(admin, pay, 1, 2400);

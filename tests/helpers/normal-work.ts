@@ -9,10 +9,12 @@ export type WorkCase = {name: string; start: string; end: string; day: string};
 // drawer. The secondary attendance menu is no longer present on desktop.
 export async function openAttendanceSettings(page: Page, tab: '運用'|'勤務規則'|'休日・休暇・上限'|'給与条件') {
   await clickMenu(page, '勤怠・給与設定');
-  const choice = page.getByRole('tab', { name: tab, exact: true });
-  await expect(choice).toBeVisible();
-  if (await choice.getAttribute('aria-selected') !== 'true') await choice.click();
-  await expect(choice).toHaveAttribute('aria-selected', 'true');
+  const choice = page.getByRole('button', { name: tab, exact: true });
+  const back = page.getByRole('button', { name: '設定へ戻る', exact: true });
+  await expect(choice.or(back).first()).toBeVisible();
+  if (await back.isVisible()) await back.click();
+  await choice.click();
+  await expect(back).toBeVisible();
 }
 
 export async function openDateRange(page: Page) {
@@ -54,7 +56,16 @@ export async function setupWorkRules(page: Page, c: WorkCase) {
   await expect(saved).toBeVisible();
 }
 
+// Separate the ordinary lookup purpose from a period-closing operation.
+export async function chooseWorkMode(page: Page, mode: '日々の確認'|'期間締め'|'勤務実績') {
+  const tab = page.getByRole('tab', { name: mode, exact: true });
+  await expect(tab).toBeVisible();
+  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
 export async function chooseWorkDay(page: Page, day: string) {
+  if (new URL(page.url()).pathname === '/app/attendance-v2/work') await chooseWorkMode(page, '勤務実績');
   const button = page.getByRole('button',{name:new RegExp('^勤務日 '+day+' ')});
   await button.click();
   await expect(page).toHaveURL(url => url.searchParams.get('day') === day);
@@ -65,6 +76,7 @@ export async function chooseWorkDay(page: Page, day: string) {
 export async function openWork(page: Page, c: WorkCase) {
   await clickMenu(page,'勤怠管理');
   await expect(page).toHaveURL(url=>url.pathname==='/app/attendance-v2/work');
+  await chooseWorkMode(page, '勤務実績');
   // The shared navigation intentionally preserves staff and period. Exercise
   // the list selection each time, including consecutive visits from payroll.
   if (new URL(page.url()).searchParams.has('staff')) {
@@ -84,8 +96,20 @@ export async function openWork(page: Page, c: WorkCase) {
   await chooseWorkDay(page,c.day);
 }
 
-export async function approveInternal(page: Page, c: WorkCase) {
-  await openWork(page,c);
+export async function approveInternal(page: Page, c: WorkCase, fromDaily = false) {
+  if (fromDaily) {
+    // In the representative daily workflow the previous read has already
+    // selected the same employee and range. Review the actual task, rather
+    // than using the employee-search surface to bypass the task list.
+    await chooseWorkMode(page, '日々の確認');
+    await page.getByRole('button', { name: '対応事項へ戻る', exact: true }).click();
+    await page.getByRole('list', { name: '対応事項', exact: true }).getByRole('button', {
+      name: new RegExp('^' + c.name + ' ' + c.day + ' '),
+    }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get('day') === c.day);
+  } else {
+    await openWork(page,c);
+  }
   const record = page.getByTestId('internal-review').filter({hasText:c.name});
   await expect(record).toContainText('承認待ち');
   await record.getByRole('button',{name:'内勤を承認',exact:true}).click();
@@ -110,12 +134,17 @@ async function confirmSeal(page: Page, action: string) {
   await expect(page.getByText(/^締め済み（第/)).toBeVisible();
 }
 
-export async function sealWork(page: Page, c: WorkCase) {
+export async function confirmNonworkDays(page: Page, c: WorkCase) {
   await openWork(page,c);
   await page.getByRole('button',{name:'未確認日を選択',exact:true}).click();
   await page.getByRole('button',{name:'選択した日を非勤務にする',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'非勤務を確定',exact:true}).click();
   await expect(page.getByRole('button',{name:'勤務日 '+dateShift(c.end,-1)+' 非勤務',exact:true})).toBeVisible();
+}
+
+export async function sealWork(page: Page, c: WorkCase) {
+  await confirmNonworkDays(page,c);
+  await chooseWorkMode(page, '期間締め');
   await expect(page.getByTestId('work-total')).toBeVisible();
   await confirmSeal(page,'勤務を締める');
   await page.reload();
@@ -124,14 +153,17 @@ export async function sealWork(page: Page, c: WorkCase) {
 
 export async function correctAndResealWork(page: Page,c: WorkCase) {
   await openWork(page,c);
+  await chooseWorkMode(page, '期間締め');
   const total = page.getByTestId('work-total');
   await expect(total).toBeVisible();
   const first = await total.textContent();
+  await chooseWorkDay(page, c.day);
   await openWorkDisclosure(page, '勤務の補完・訂正');
   await page.getByLabel(/^開始時刻/).fill('18:00:00');
   await page.getByLabel(/^終了時刻/).fill('18:15:00');
   await page.getByLabel(/^補完・訂正の理由/).fill('合成試験　退勤前の申し送り15分を補完');
   await page.getByRole('button',{name:'勤務を追加',exact:true}).click();
+  await chooseWorkMode(page, '期間締め');
   await expect(total).not.toHaveText(first!);
   await expect(page.getByText(/前回との差.*＋15分/)).toBeVisible();
   await page.getByLabel(/^締め直す理由/).fill('合成試験　申し送りを反映');

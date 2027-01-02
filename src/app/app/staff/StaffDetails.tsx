@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AppButton, MonthField, SectionCard } from '@/components/ui';
 import { Box, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from '@/components/ui/mui';
@@ -31,12 +31,13 @@ type Props = {
   staff: StaffData;
   membershipId?: string;
   access: AttendanceAccess | null;
+  newlyRegistered?: boolean;
   onEdit: (section?: 'account') => void;
   onArchive: () => void;
   onDelete: () => void;
 };
 
-export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchive, onDelete }: Props) {
+export function StaffDetails({ org, staff, membershipId, access, newlyRegistered, onEdit, onArchive, onDelete }: Props) {
   const params = useSearchParams();
   const linked = Boolean(staff.user_id);
   const accountName = Array.isArray(staff.profiles) ? staff.profiles[0]?.name : staff.profiles?.name;
@@ -58,6 +59,12 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
   const [pane, setPane] = useState(() => params?.get('staff') === staff.id ? params.get('pane') ?? 'basic' : 'basic');
   const [visited, setVisited] = useState([pane]);
   const active = tabs.some(tab => tab.id === pane) ? pane : 'basic';
+  const requestedFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (requestedFocus.current !== active) return;
+    requestedFocus.current = null;
+    document.getElementById(prefix + active)?.focus();
+  }, [active, prefix]);
   const [month, setMonth] = useState(() => {
     const initial = params?.get('month') ?? undefined;
     return initial && validMonth(initial) ? initial : currentMonth();
@@ -70,13 +77,13 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
     const query = new URLSearchParams({ staff: staff.id, pane: id, month: selectedMonth });
     window.history.replaceState(null, '', '/app/staff?' + query);
   }
-  function changeTab(id: string) {
+  function changeTab(id: string, focus = false) {
+    if (focus) requestedFocus.current = id;
     setPane(id);
     if (!visited.includes(id)) setVisited([...visited, id]);
     syncLocation(id, month);
   }
-  const links = <SectionCard>
-    <Stack spacing={1.5}>
+  const links = <Stack component="section" spacing={1.5} sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
       <Typography component="h3" variant="subtitle1">関連業務</Typography>
       <Box sx={{ width: 'min(100%, 15rem)' }}>
         <MonthField label="対象月" value={month} onChange={e => {
@@ -91,10 +98,32 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
         {shifts && <AppButton href={'/app/shifts/manage?' + shiftQuery} variant="text" intent="secondary">シフトを確認</AppButton>}
         {register && <AppButton href={'/app/attendance-v2/payroll?' + payrollQuery} variant="text" intent="secondary">給与管理で確認</AppButton>}
       </Box>
-    </Stack>
-  </SectionCard>;
+  </Stack>;
+
+  // The roster is the only source we have before opening a settings editor.
+  // Do not infer missing pay terms or an active employment from a roster row.
+  const rosterStatus = [staff.employment_type, staff.positions?.join('・'),
+    staff.archived_at && '記録・シフトの担当候補には非表示', linked ? 'アカウント連携済み' : 'アカウント未連携']
+    .filter(Boolean).join(' ・ ');
+  const available = tabs.some(tab => tab.id === 'account');
+  const action = staff.archived_at ? undefined : pay ? { text: '給与条件を確認', tab: 'payroll' }
+    : rules ? { text: '勤務条件・休暇を確認', tab: 'work' }
+      : !linked && available ? { text: 'アカウントとの連携を確認', tab: 'account' } : undefined;
 
   return <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '58rem' }}>
+    <Typography variant="body2" color="text.secondary">{rosterStatus}</Typography>
+    {active === 'basic' && !staff.archived_at && (action || newlyRegistered) && <Stack component="section" spacing={1}
+      sx={{ pb: 2, borderBottom: 1, borderColor: 'divider' }} aria-label={newlyRegistered ? '登録後の設定' : '次の操作'}>
+      {newlyRegistered && <Box>
+        <Typography component="h3" variant="subtitle1" role="status">職員を登録しました</Typography>
+        <Typography variant="body2" color="text.secondary">必要な設定だけ続けてください。</Typography>
+      </Box>}
+      <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} useFlexGap flexWrap="wrap" gap={1}>
+        {action && <AppButton variant="outlined" onClick={() => changeTab(action.tab, true)}>{action.text}</AppButton>}
+        {newlyRegistered && owner && <AppButton variant="text" intent="secondary" onClick={() => changeTab('employment', true)}>所属・在籍を設定</AppButton>}
+        {newlyRegistered && !linked && available && action?.tab !== 'account' && <AppButton variant="text" intent="secondary" onClick={() => changeTab('account', true)}>アカウントとの連携（任意）</AppButton>}
+      </Stack>
+    </Stack>}
     <Tabs value={active} aria-label="職員詳細" variant="scrollable" allowScrollButtonsMobile
       onChange={(_, id: string) => changeTab(id)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
       {tabs.map(tab => <Tab key={tab.id} id={prefix + tab.id} aria-controls={prefix + 'panel-' + tab.id}
@@ -103,8 +132,8 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
     {tabs.map(tab => <Box key={tab.id} hidden={active !== tab.id} role="tabpanel" id={prefix + 'panel-' + tab.id}
       aria-labelledby={prefix + tab.id} sx={{ minWidth: 0 }}>
       {(active === tab.id || visited.includes(tab.id)) && <>
-        {tab.id === 'basic' && <Stack spacing={2}>
-          <SectionCard>
+        {tab.id === 'basic' && <Stack spacing={2.5}>
+          <Box component="section">
             <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
               <Typography component="h3" variant="subtitle1">基本情報</Typography>
               {!staff.archived_at && <Tooltip title="基本情報を編集">
@@ -120,8 +149,9 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
                 <Typography component="dd" sx={{ m: 0 }}>{value || '未設定'}</Typography>
               </Box>)}
             </Box>
-          </SectionCard>
-          <SectionCard>
+          </Box>
+          {(work || register || shifts) && links}
+          <Box component="section" sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
             <Stack spacing={1.5}>
               <Typography component="h3" variant="subtitle1">記録・シフトへの表示</Typography>
               <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 1, m: 0 }}>
@@ -133,15 +163,14 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
                 {staff.archived_at ? '名簿に復元' : '名簿から隠す'}
               </AppButton>
             </Stack>
-          </SectionCard>
-          {(work || register || shifts) && links}
-          <SectionCard>
+          </Box>
+          <Box component="section" sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
             <Stack spacing={1} alignItems="flex-start">
               <Typography component="h3" variant="subtitle1">名簿の削除</Typography>
               <Typography variant="body2" color="text.secondary">過去の記録は法定保存期間中保持されます。</Typography>
               <AppButton variant="text" intent="danger" aria-label={staff.name + 'を名簿から削除'} onClick={onDelete}>名簿から削除</AppButton>
             </Stack>
-          </SectionCard>
+          </Box>
         </Stack>}
         {tab.id === 'employment' && owner && <Stack spacing={2}>
           <AttendanceSettingsPanel organizationId={org.id} section="staff" initialStaff={staff.id} embedded />

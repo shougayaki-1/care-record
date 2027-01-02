@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
 import { selectPayrollStaff, configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
-import { openAttendanceSettings, openWork, setupWorkRules } from './helpers/normal-work';
+import { openAttendanceSettings, openWork, setupWorkRules, chooseWorkMode, chooseWorkDay } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -31,6 +31,7 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
   }
   async function seal(date: string) {
     await openWork(page, { ...work, start: date, day: date });
+    await chooseWorkMode(page, '期間締め');
     await page.getByRole('button', { name: '勤務を締める', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: '締めを確定', exact: true }).click();
     await expect(page.getByText('締め済み（第1版）')).toBeVisible();
@@ -108,7 +109,9 @@ test('入職日を訂正して元の日に戻した場合も再確認し、直�
     await openAttendanceSettings(page, '運用');
     await setStart(first);
     await openWork(page, work);
+    await chooseWorkMode(page, '期間締め');
     await expect(page.getByText('締め済み（第1版）')).toBeVisible();
+    await chooseWorkDay(page, work.day);
     await expect(page.getByTestId('internal-review').filter({ hasText: '承認済み' })).toHaveCount(2);
     await confirmPayroll(page, pay, 3, 2400);
     const previous = [

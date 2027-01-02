@@ -11,7 +11,7 @@ import { clock, clockSeconds, dateShift, dayLabel, duration, holidayLabels, shor
 import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
 import { ExternalEvidence, ExternalForm } from './ExternalWork';
 import { ClaimReview } from './ClaimReview';
-import { workSourceHref } from '@/features/attendance/work/sourceLocation';
+import { workRecalculationHref, workSourceHref } from '@/features/attendance/work/sourceLocation';
 
 type Submit = (command: EventCommand) => Promise<boolean>;
 const kinds = {external:'他社勤務',work:'勤務補完',break:'休憩',subtract:'勤務の短縮',leave:'休暇',nonwork:'非勤務','clock-in':'出勤打刻','clock-out':'退勤打刻'};
@@ -267,12 +267,13 @@ function TaskDetails({label,children}:{label:string;children:ReactNode}) {
   </Box>;
 }
 
-export function DayDetails({day,staff,employee,approval,enabled,today,operations,canReviewInternal,onClose,returnHref,reviews,onSource}:{
+export function DayDetails({day,staff,employee,approval,enabled,today,operations,canReviewInternal,onClose,returnHref,reviews,onSource,ruleSettingsHref}:{
   returnHref:string;
   onSource:(id:string)=>void;
   reviews:InternalReview[];
   onClose?:()=>void;
   canReviewInternal?:boolean;
+  ruleSettingsHref?:string;
   day:WorkDay;staff:WorkStaff;employee:boolean;approval:boolean;enabled:boolean;today:string;operations:WorkOperations;
 }) {
   const [note,setNote] = useState('');
@@ -327,6 +328,9 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
         </Alert> : <Typography variant="body2" color="text.secondary">
           {pending?'反映済みの実績と確認待ちを分けて確認してください。':'この日の実績は確認済みです。追加の承認は不要です。'}
         </Typography>}
+        {day.reason==='rules' && ruleSettingsHref && <Stack alignItems="flex-start">
+          <AppButton href={ruleSettingsHref}>勤務規則を確認</AppButton>
+        </Stack>}
         {(explicitBreak>0 || interruptions.length>0) &&
           <Typography variant="body2">実働と重ならない休憩　{duration(explicitBreak)}</Typography>}
         {interruptions.length>0 && <>
@@ -376,7 +380,7 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
       </TaskDetails>}
       {employee && day.pin && day.workDate<today && enabled && !day.history.some(h=>h.kind==='external' && h.active) &&
         <TaskDetails label="他社勤務の申告"><ExternalForm disabled={disabled} save={save}/></TaskDetails>}
-      {staff.manage && <AppButton variant="text" href={'/app/attendance-v2/recalculation?staff='+staff.id+'&day='+day.workDate}>
+      {staff.manage && <AppButton variant="text" href={workRecalculationHref(day.workDate,returnHref) ?? '/app/attendance-v2/recalculation?staff='+staff.id+'&day='+day.workDate}>
         この日の再計算状況
       </AppButton>}
     </Stack>

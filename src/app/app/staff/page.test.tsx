@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   owner: false, permitted: true, readAccess: vi.fn(), payroll: vi.fn(), settings: vi.fn(), work: vi.fn(),
   mobile: false,
   toast: vi.fn(), confirm: vi.fn(), read: vi.fn(), presets: vi.fn(),
-  move: vi.fn(), save: vi.fn(), archive: vi.fn(), remove: vi.fn(),
+  move: vi.fn(), save: vi.fn(), saveTerms: vi.fn(), archive: vi.fn(), remove: vi.fn(),
 }));
 vi.mock('@mui/material/useMediaQuery', () => ({ default: () => state.mobile }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
@@ -24,7 +24,7 @@ vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
 vi.mock('@/app/actions/attendanceSettings', () => ({
   getAttendanceAccess: state.readAccess, getAttendanceSettings: state.settings,
 }));
-vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.payroll }));
+vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.payroll, savePayrollTerms: state.saveTerms }));
 vi.mock('@/app/actions/attendanceWork', () => ({ readWorkSettings: state.work }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => state.confirm }));
@@ -89,12 +89,78 @@ it('loads the actual terms editor in two actions, without preloading other staff
   render(view());
   fireEvent.click(await screen.findByRole('button', { name: '甲の職員詳細' }));
   expect(state.payroll).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('tab', { name: '雇用契約・給与条件' }));
+  // A row in the staff directory is not evidence of missing pay terms.
+  expect(screen.queryByText(/給与条件が未登録|給与条件未設定/)).toBeNull();
+  expect(screen.getByRole('tablist', { name: '職員詳細' })).toBeTruthy();
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+    '基本情報', '所属・在籍', '勤務条件・休暇', '雇用契約・給与条件', 'アカウント・権限',
+  ]);
+  const shortcut = screen.getByRole('button', { name: '給与条件を確認' });
+  const tabs = screen.getByRole('tablist', { name: '職員詳細' });
+  expect(shortcut.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(shortcut);
   expect(await screen.findByRole('button', { name: '給与条件を保存' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '雇用契約・給与条件' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByRole('combobox', { name: '職員' })).toBeNull();
   expect(state.payroll).toHaveBeenCalledExactlyOnceWith(state.organization.id);
   expect(state.settings).not.toHaveBeenCalled();
   expect(state.work).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('registers a new staff member, then saves terms for that returned ID without reselecting (mobile=%s)', async mobile => {
+  state.mobile = mobile;
+  state.owner = true;
+  const older = { ...unlinked, id: '80000000-0000-4000-8000-000000000001', name: '合成職員' };
+  const newly = { ...older, id: '80000000-0000-4000-8000-000000000002', employment_type: '常勤', work_style: '兼務' };
+  let rows = [older];
+  let terms: object[] = [];
+  state.read.mockImplementation((table: string) =>
+    Promise.resolve({ data: table === 'staffs' ? rows : [], error: null }));
+  state.save.mockImplementation(async () => {
+    rows = [older, newly];
+    return { ok: true, data: { success: true, staffId: newly.id } };
+  });
+  const knownTerm = { id: 'term-older', contractId: 'contract-older', active: true,
+    from: '2026-01-01', until: null, effectiveUntil: null, at: '2026-01-01T09:00:00Z',
+    policy: { source: 'internal', unit: 'hour', closingDay: 0, shortMonth: 'hold', partial: 'hold', leave: 'hold',
+      rounding: 'none', items: [], premiumBps: [null, null, null, null], baseYen: '9000' } };
+  state.payroll.mockImplementation(async () => ({ ok: true, data: { enabled: true, staff: [
+    { staffId: older.id, name: older.name, employerKnown: true, terms: [knownTerm] },
+    { staffId: newly.id, name: newly.name, employerKnown: true, terms },
+  ] } }));
+  state.saveTerms.mockImplementation(async (_org: string, input) => {
+    terms = [{ ...knownTerm, id: 'term-new', contractId: 'contract-new', from: input.from, policy: input.policy }];
+    return { ok: true, data: { status: 'recorded', id: 'term-new' } };
+  });
+  render(view());
+  fireEvent.click(await screen.findByRole('button', { name: 'スタッフを追加' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: /スタッフ名/ }), { target: { value: newly.name } });
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(await screen.findByText('職員を登録しました')).toBeTruthy();
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(state.organization.id, expect.objectContaining({
+    staffId: null, name: newly.name, linkedUserId: null,
+  }));
+  expect(state.payroll).not.toHaveBeenCalled();
+  expect(state.settings).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: '給与条件を確認' }));
+  const save = await screen.findByRole('button', { name: '給与条件を保存' });
+  expect(screen.getByRole('tab', { name: '雇用契約・給与条件' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('combobox', { name: '職員' })).toBeNull();
+  expect(screen.queryByDisplayValue('9000')).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^適用開始日/), { target: { value: '2027-01-01' } });
+  for (const [label, option] of [['給与の計算方法', 'CareRecordで算定'], ['締日', '月末'], ['給与区分', '時給']]) {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: new RegExp('^' + label) }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  }
+  fireEvent.change(screen.getByLabelText(/^時給（円）/), { target: { value: '1200' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(state.saveTerms).toHaveBeenCalledExactlyOnceWith(state.organization.id,
+    expect.objectContaining({ staffId: newly.id, contractId: null, previous: null, from: '2027-01-01',
+      policy: expect.objectContaining({ baseYen: '1200', unit: 'hour', closingDay: 0 }) })));
+  expect(await screen.findByText('給与条件を保存しました。')).toBeTruthy();
+  expect(await screen.findByDisplayValue('1200')).toBeTruthy();
+  expect(screen.queryByDisplayValue('9000')).toBeNull();
+  expect(state.save).toHaveBeenCalledTimes(1);
 });
 
 it('retains the filter and keyboard position without reading pay or owner-only fields for a roster editor', async () => {
@@ -106,6 +172,8 @@ it('retains the filter and keyboard position without reading pay or owner-only f
   fireEvent.click(row);
   await waitFor(() => expect(state.readAccess).toHaveBeenCalledOnce());
   expect(screen.queryByRole('tab', { name: /給与|在籍/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: '給与条件を確認' })).toBeNull();
+  expect(screen.queryByText(/給与条件が未登録|給与条件未設定/)).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'アカウント・権限' }));
   expect(screen.getByText('未連携')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'アカウントを招待' })).toBeNull();
@@ -249,7 +317,7 @@ it.each([true, false])('names each staff move and locks the order until saved (m
   state.move.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(view());
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-  fireEvent.click(screen.getByRole('button', { name: '名簿の管理' }));
+  fireEvent.click(await screen.findByRole('button', { name: '名簿の管理' }));
   await screen.findByRole('button', { name: '甲（1行目）を上へ' });
   expect(button('甲（1行目）を上へ').disabled).toBe(true);
   expect(button('乙（3行目）を下へ').disabled).toBe(true);
@@ -272,7 +340,7 @@ it.each([true, false])('disables both moves for one row (mobile=%s)', async mobi
   state.mobile = mobile;
   state.read.mockResolvedValueOnce({ data: [{ id: '1', name: '甲', positions: [] }], error: null });
   render(view());
-  fireEvent.click(screen.getByRole('button', { name: '名簿の管理' }));
+  fireEvent.click(await screen.findByRole('button', { name: '名簿の管理' }));
   const moves = await screen.findAllByRole('button', { name: /甲（1行目）を[上下]へ/ });
   expect(moves).toHaveLength(2);
   expect(moves.every(button => button.hasAttribute('disabled'))).toBe(true);

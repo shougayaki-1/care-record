@@ -87,3 +87,44 @@ describe('給与一覧の復元', () => {
     },
   );
 });
+
+describe('勤怠の締め・原本確認からの復元', () => {
+  const coords = {
+    fromWork: 'work', staff: target.staff, day: target.day,
+    start: '2026-12-01', end: '2027-01-01', workMode: 'closing',
+    closeStart: '2027-01-14', closeEnd: '2027-01-16',
+    workStatus: 'attention', view: 'list', payrollMonth: '2027-01',
+    payrollStaff: 'all', payrollPage: '2',
+    payrollRow: [target.staff, '45510000-0000-4000-a000-000000000022', '2026-12-16', '2027-01-16'].join('/'),
+  };
+  async function openOrigin(extra: Record<string, string | string[]> = {}) {
+    render(<ThemeProvider theme={theme}>
+      {await RecalculationPage({ searchParams: Promise.resolve({ ...coords, returnTo: '//unrelated.invalid', ...extra }) })}
+    </ThemeProvider>);
+    return screen.findByRole('link', { name: '勤怠管理に戻る' });
+  }
+
+  it('returns to the same authorized work view, including the original payroll and closing dependency', async () => {
+    const link = await openOrigin();
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(url.pathname).toBe('/app/attendance-v2/work');
+    const expected = new URLSearchParams(coords);
+    expected.delete('fromWork');
+    expect(Object.fromEntries(url.searchParams)).toEqual(Object.fromEntries(expected));
+  });
+
+  it('drops the old closing context when choosing a different date', async () => {
+    await openOrigin();
+    fireEvent.change(screen.getByLabelText('対象日'), { target: { value: '2026-12-20' } });
+    const link = await screen.findByRole('link', { name: '勤怠管理に戻る' });
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ staff: target.staff, day: '2026-12-20' });
+    expect(window.location.search).not.toMatch(/closeStart|payrollRow|fromWork/);
+  });
+
+  it('does not restore a return period with repeated explicit coordinates', async () => {
+    const link = await openOrigin({ start: ['2026-12-01', '2026-12-02'] });
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ staff: target.staff, day: target.day });
+  });
+});

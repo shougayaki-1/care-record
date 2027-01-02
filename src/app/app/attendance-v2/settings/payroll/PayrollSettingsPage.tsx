@@ -11,10 +11,10 @@ import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import type { Row, TermsInput } from '@/features/attendance/payroll/schema';
 import {
-  approvedForMonth, currentMonth, dateRange, personLabel, resultNotice, rowKey, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
+  approvedForMonth, currentMonth, dateRange, heldMessage, payrollResolution, personLabel, resultNotice, rowKey, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
-import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, periodKey, type PayrollLocation } from '@/features/attendance/payroll/location';
+import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, payrollSetupReturn, periodKey, type PayrollLocation } from '@/features/attendance/payroll/location';
 import { TermsForm } from './TermsForm';
 import { FormerWindow } from './FormerWindow';
 
@@ -66,6 +66,8 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   const [choice, setChoice] = useState<string>();
   const [initialTerm, setInitialTerm] = useState<{ id: string; row?: string; statement?: string }>();
   const [notice, setNotice] = useState<Notice>();
+  const [saveReason, setSaveReason] = useState<string>();
+  const [savedSetup, setSavedSetup] = useState<{ staffId: string; id: string }>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   // A single refresh replaces both snapshots. Only an authorized management
@@ -75,10 +77,10 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
     const settings = await readActionResult(getPayrollTerms(org));
     const rows = !session.aborted && registerMonth && settings.staff.some(p => p.staffId === staff)
       ? (await readActionResult(getPayrollRegister(org, registerMonth))).rows
-        .filter(row => row.staffId === staff && row.contractId === contract)
+        .filter(row => row.staffId === staff)
       : [];
     return { ...settings, rows };
-  }, [org, registerMonth, staff, contract]);
+  }, [org, registerMonth, staff]);
   const query = useRecordQuery({
     organizationId: org, queryKey: 'payroll-terms', empty: null, load, onError: renderQueryError,
   });
@@ -90,7 +92,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   const person = people.find(p => p.staffId === staffId);
   const active = person?.terms.filter(t => t.active) ?? [];
   const fromLink = selected === undefined && choice === undefined;
-  const row = fromLink && linked ? matchingRow(query.data?.rows ?? [], origin) : undefined;
+  const row = fromLink && linked ? matchingRow((query.data?.rows ?? []).filter(row => row.contractId === contract), origin) : undefined;
   const start = row?.periodStart;
   const end = row?.periodEnd;
   const inconsistent = fromLink && linked && (!row || (initialTerm && (
@@ -116,7 +118,16 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   const back = origin ?? { month: selectedMonth, staff: person?.staffId ?? 'all', page: 0, filter: 'all' };
   const backScope = !origin?.row && initialTerm?.row
     ? { ...back, row: initialTerm.row, statement: initialTerm.statement } : back;
-  const destination = payrollHref(backScope);
+  // An unregistered row has no period/contract yet. Only a known successful
+  // save, the exact re-read term and a unique row in the original month may
+  // advance it to its new identity. Never infer a calendar-month contract.
+  const registeredTerm = savedSetup && !query.loading && savedSetup.staffId === person?.staffId
+    ? active.find(term => term.id === savedSetup.id) : undefined;
+  const returnScope = savedSetup && savedSetup.staffId === person?.staffId
+    ? payrollSetupReturn(backScope, savedSetup.staffId, registeredTerm?.contractId, query.data?.rows)
+    : backScope;
+  const destination = payrollHref(returnScope);
+  const blockingReason = saveReason ?? (!unavailable && row?.reason && payrollResolution(row.reason) === 'conditions' ? row.reason : undefined);
   const employerHref = '/app/attendance-v2/settings?settingsPane=office&' + payrollReturnQuery(backScope);
 
   async function save(input: TermsInput) {
@@ -125,11 +136,16 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
     const lifetime = captureWorkspaceSession();
     setSaving(true);
     setNotice(undefined);
+    setSaveReason(undefined);
     try {
       const result = await readActionResult(savePayrollTerms(org, input));
       if (lifetime.aborted) return;
       setNotice(resultNotice(result, '給与条件を保存しました。'));
-      if (result.status !== 'held') setChoice(result.id);
+      if (result.status === 'held') setSaveReason(result.reason);
+      else {
+        setChoice(result.id);
+        if (backScope.row === input.staffId + '///' && fromLink) setSavedSetup({ staffId: input.staffId, id: result.id });
+      }
     } catch (error) {
       if (!lifetime.aborted) setNotice(error instanceof ActionResultError && error.code === 'VALIDATION_ERROR'
         ? { severity: 'warning', text: error.message } : unknownNotice);
@@ -144,6 +160,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
 
   function selectStaff(id: string) {
     setSelected(id); setInitialTerm(undefined); setChoice(undefined); setNotice(undefined);
+    setSavedSetup(undefined); setSaveReason(undefined);
     setChoosingStaff(false); setStaffSearch('');
   }
   const labelFor = (p: typeof people[number]) => personLabel(p, people)
@@ -201,12 +218,13 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
           {person && (active.length > 0 || unavailable) && <SelectField label="契約と適用期間" value={unavailable ? '' : chosen?.id ?? 'new'} disabled={saving}
             options={[...active.map(t => ({ value: t.id, label: t.from + ' ～ ' + (t.effectiveUntil ? shiftDay(t.effectiveUntil, -1) : '継続中')
               + ' ・ ' + (t.policy.closingDay ? t.policy.closingDay + '日締め' : '月末締め') })), { value: 'new', label: '別の契約を追加' }]}
-            onChange={v => { setChoice(v); setNotice(undefined); }} />}
+            onChange={v => { setChoice(v); setNotice(undefined); setSaveReason(undefined); setSavedSetup(undefined); }} />}
           {!unavailable && chosen && <Stack spacing={0.5}>
             <Typography variant="body2">選択中の給与条件　{chosen.from} ～ {chosen.effectiveUntil ? shiftDay(chosen.effectiveUntil,-1) : '継続中'}</Typography>
             <Typography color="text.secondary" variant="body2">登録　{timeLabel(chosen.at)}　{chosen.policy.closingDay ? chosen.policy.closingDay+'日' : '月末'}締め</Typography>
           </Stack>}
         </Stack></SectionCard>}
+        {!notice && blockingReason && <Alert severity="warning">{heldMessage(blockingReason)}</Alert>}
         {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
         {!unavailable && person?.former && person.until && <FormerWindow key={person.staffId} org={org} former={person.former}
           staffId={person.staffId} firstDay={person.until} disabled={disabled} saving={setSaving} refresh={query.refresh} />}
@@ -220,7 +238,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
           <AppButton variant="text" href={destination}>給与一覧で明細を確認</AppButton>
         </Stack></SectionCard>}
         {!unavailable && person && <TermsForm key={person.staffId + (chosen?.id ?? (known ? JSON.stringify(known) : 'new'))} person={person} known={known}
-          term={chosen} save={save} disabled={disabled} saving={saving} />}
+          term={chosen} save={save} disabled={disabled} saving={saving} blockingReason={blockingReason} />}
         {!unavailable && person && person.terms.length > 0 && <SectionCard><Stack spacing={1}>
           <Typography variant="h6" component="h2">設定の変更履歴</Typography>
           {person.terms.map(t => <details key={t.id}>
@@ -237,13 +255,13 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   if (embedded) return editor;
   if (inSettings) return <Stack spacing={2}>
     <Stack direction="row" justifyContent="flex-end">
-      <AppButton href={destination} variant="text">給与一覧へ</AppButton>
+      <AppButton href={destination} variant="text" disabled={saving || Boolean(savedSetup && query.loading)}>給与一覧へ</AppButton>
     </Stack>
     {editor}
   </Stack>;
   return <PageLayout><PageBody maxWidth="md">
     <PageHeader title="給与設定"
-      actions={<AppButton href={destination} variant="outlined">給与一覧へ</AppButton>} />
+      actions={<AppButton href={destination} variant="outlined" disabled={saving || Boolean(savedSetup && query.loading)}>給与一覧へ</AppButton>} />
     {editor}
   </PageBody></PageLayout>;
 }

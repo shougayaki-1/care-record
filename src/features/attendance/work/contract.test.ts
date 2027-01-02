@@ -3,7 +3,7 @@ import { workMutation,workQuery } from './contract';
 import { clock,clockSeconds,dateShift,duration,jstInput,monthRange } from './format';
 import { destinations } from '../navigation';
 import { payrollHref, payrollLocation, payrollReturnQuery } from '../payroll/location';
-import { sourceReturnHref, staffAttendanceHref, workSourceHref } from './sourceLocation';
+import { sourceReturnHref, staffAttendanceHref, workRecalculationHref, workSourceHref } from './sourceLocation';
 
 const staff='28800000-0000-4000-8000-000000000021';
 const request='28800000-0000-4000-8000-000000000071';
@@ -23,6 +23,27 @@ describe('authorized work sources and their return coordinates', () => {
     statement: '28800000-0000-4000-8000-000000000076',
   };
   const url = (href: string | null) => new URL(href!, 'https://example.invalid');
+
+  it('keeps the authorized work context into recalculation and back, including the original closing range', () => {
+    const original = destinations.work + '?' + range + '&staff=' + staff + '&workMode=closing&view=list'
+      + '&closeStart=2027-02-01&closeEnd=2027-03-01&' + payrollReturnQuery(payroll) + '&secret=private';
+    const route = url(workRecalculationHref(day, original));
+    expect(route.pathname).toBe(destinations.recalculation);
+    expect(route.searchParams.get('fromWork')).toBe('work');
+    expect(route.searchParams.get('day')).toBe(day);
+    expect(route.searchParams.get('staff')).toBe(staff);
+    expect(route.searchParams.get('closeStart')).toBe('2027-02-01');
+    expect(route.searchParams.get('closeEnd')).toBe('2027-03-01');
+    expect(route.searchParams.get('workMode')).toBe('closing');
+    expect(route.searchParams.has('secret')).toBe(false);
+    expect(payrollLocation(route.searchParams)).toEqual(payroll);
+    const back = url(sourceReturnHref(route.searchParams));
+    expect(back.pathname).toBe(destinations.work);
+    expect(Object.fromEntries(back.searchParams)).toEqual(
+      Object.fromEntries(Array.from(route.searchParams.entries()).filter(([key]) => key !== 'fromWork')));
+    expect(workRecalculationHref(day, destinations.self + '?' + range)).toBeNull();
+    expect(workRecalculationHref(day, destinations.work + '?' + range + '&staff=invalid')).toBeNull();
+  });
 
   it.each([destinations.self, destinations.personal])('keeps the personal day and view on %s', path => {
     const href = path + '?' + range + '&view=list&statementMonth=2026-11&staff=' + staff + '&q=private&returnTo=//other&stepup=1';

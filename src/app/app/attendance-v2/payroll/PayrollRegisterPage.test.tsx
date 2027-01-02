@@ -39,7 +39,7 @@ const missing: Row = {
   staffId: '40000000-0000-4000-8000-000000000006', name: '条件なし', state: 'held', reason: 'terms',
   canManage: true, canOpenWork: false, groupName: null,
 };
-const scope = { month: '2027-01', staff: 'all', filter: 'all', page: 0 };
+const scope = { month: '2027-01', staff: 'all', filter: 'all', page: 0, status: 'all' as const };
 const locationForRow = { ...scope, filter: periodKey(row), row: rowKey(row), statement: statementId };
 const detail = {
   gross: 2400, worked: 7200, daily: 0, weekly: 0, leave: 0, seal: 1, lines: [],
@@ -87,7 +87,7 @@ describe('給与台帳と勤務原本', () => {
     expect(mock.work).not.toHaveBeenCalled();
   });
 
-  it('shows specific next tasks, separates waiting from preparation and limits the batch entry to verified possibilities', async () => {
+  it('starts with completion progress and three work choices, then opens only the selected task', async () => {
     const entries: Row[] = [
       { ...row, name: '締め日前', state: 'held', reason: 'future' },
       { ...other, name: '締め待ち', state: 'held', reason: 'unsealed' },
@@ -100,33 +100,46 @@ describe('給与台帳と勤務原本', () => {
       { ...row, name: '閲覧のみ', contractId: '40000000-0000-4000-8000-000000000036', state: 'reviewed', canManage: false },
       missing,
     ];
+    go(payrollHref({ ...scope, status: undefined }));
     mock.register.mockResolvedValue(ok({ enabled: true, rows: entries }));
     const view = render(<PayrollRegisterPage />);
-    const filters = await screen.findByRole('group', { name: '必要な確認・処理' });
-    const waiting = screen.getByRole('group', { name: '処理待ち・確定後の状態' });
-    expect(within(filters).getByRole('button', { name: '勤怠の締め・再確認 1件' })).toBeTruthy();
-    expect(within(filters).getByRole('button', { name: '確定待ち 2件' })).toBeTruthy();
-    expect(within(waiting).getByRole('button', { name: '自動計算待ち 1件' })).toBeTruthy();
-    expect(within(waiting).getByRole('button', { name: '締め日前 1件' })).toBeTruthy();
+    const jobs = await screen.findByRole('group', { name: '残りの作業' });
+    expect(screen.getByText('2 / 9件')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: '給与確定状況' })).toBeTruthy();
+    expect(within(jobs).getByRole('button', { name: /給与計算の準備 2件.*給与条件未設定 1件.*勤怠の締め・再確認 1件/ })).toBeTruthy();
+    expect(within(jobs).getByRole('button', { name: '計算結果の確認 1件' })).toBeTruthy();
+    expect(within(jobs).getByRole('button', { name: /給与の確定 2件.*閲覧のみ 1件/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /待機中.*2件/ })).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByTestId('payroll-open-detail')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(mock.target).not.toHaveBeenCalled();
+    fireEvent.click(within(jobs).getByRole('button', { name: /給与計算の準備/ }));
+    view.rerender(<PayrollRegisterPage />);
     expect(screen.getByRole('button', { name: '勤怠締めの状況を見る' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '給与条件を設定' })).toBeTruthy();
+    expect(screen.getAllByTestId('payroll-open-detail')).toHaveLength(1);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ ...scope, status: 'prepare' });
+    fireEvent.click(screen.getByRole('button', { name: '給与管理へ戻る' }));
+    view.rerender(<PayrollRegisterPage />);
+    fireEvent.click(screen.getByRole('button', { name: /待機中.*2件/ }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('button', { name: '計算状況を見る' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: '一括対象を確認' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '給与管理へ戻る' }));
+    view.rerender(<PayrollRegisterPage />);
+    fireEvent.click(screen.getByRole('button', { name: '給与一覧・職員検索' }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('table')).toBeTruthy();
     expect(screen.getByRole('button', { name: '計算内容を見る' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '公開・CSVを確認' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '明細・履歴を見る' })).toBeTruthy();
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
     expect(screen.getByRole('checkbox', { name: '一括確定に選択' })).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: '一括公開に選択' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '一括対象を確認' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '前の締め月を見る' })).toBeNull();
-    expect(mock.target).not.toHaveBeenCalled();
-    fireEvent.click(within(filters).getByRole('button', { name: '勤怠の締め・再確認 1件' }));
-    view.rerender(<PayrollRegisterPage />);
-    expect(screen.getAllByTestId('payroll-open-detail')).toHaveLength(1);
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ ...scope, status: 'closing' });
-    fireEvent.click(within(screen.getByRole('group', { name: '処理待ち・確定後の状態' })).getByRole('button', { name: '自動計算待ち 1件' }));
-    view.rerender(<PayrollRegisterPage />);
-    expect(screen.getByRole('button', { name: '計算状況を見る' })).toBeTruthy();
-    expect(screen.queryByRole('checkbox')).toBeNull();
     expect(mock.target).not.toHaveBeenCalled();
   });
 
@@ -135,12 +148,82 @@ describe('給与台帳と勤務原本', () => {
       ...other, staffId: '40000000-0000-4000-8000-' + String(100 + index).padStart(12, '0'),
       name: '合成職員' + index,
     }));
+    go(payrollHref({ ...scope, status: undefined }));
     mock.register.mockResolvedValue(ok({ enabled: true, rows: entries }));
-    render(<PayrollRegisterPage />);
-    expect(await screen.findByRole('button', { name: '確定待ち 15件' })).toBeTruthy();
-    expect(screen.getByText('選択した職員・期間の全15件（15人）')).toBeTruthy();
+    const view = render(<PayrollRegisterPage />);
+    const job = await screen.findByRole('button', { name: '給与の確定 15件' });
+    expect(screen.getByText('0 / 15件')).toBeTruthy();
+    expect(screen.queryByTestId('payroll-open-detail')).toBeNull();
+    fireEvent.click(job);
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('heading', { name: /給与の確定.*15件/ })).toBeTruthy();
     expect(screen.getAllByTestId('payroll-open-detail')).toHaveLength(12);
     expect(mock.target).not.toHaveBeenCalled();
+  });
+
+  it('keeps finalized statements separate from prior confirmed amounts and uncalculated current periods', async () => {
+    const pending: Row = { ...row, state: 'pending', calculated: null, queue: 'queued', pin: null };
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [pending, other, missing] }));
+    render(<PayrollRegisterPage />);
+    expect(await screen.findByRole('cell', { name: /未計算.*過去の確定 2,400円/ })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '計算 0円' })).toBeTruthy();
+  });
+
+  it('opens a separate finalized list without reclassifying a current uncalculated row as finalized', async () => {
+    const old = { ...other, state: 'pending' as const, calculated: null, confirmed: 1800 };
+    go(payrollHref({ ...scope, status: undefined }));
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [row, old, missing] }));
+    const view = render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '確定済み給与・明細 1件' }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('heading', { name: /確定済み給与・明細.*1件/ })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '確定 2,400円' })).toBeTruthy();
+    expect(screen.queryByText(/1,800円/)).toBeNull();
+    expect(screen.getByRole('checkbox', { name: '一括公開に選択' })).toBeTruthy();
+    expect(mock.target).not.toHaveBeenCalled();
+  });
+
+  it('shows no completion claim or extra task with an empty register', async () => {
+    go(payrollHref({ ...scope, status: undefined }));
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [] }));
+    render(<PayrollRegisterPage />);
+    expect(await screen.findByText('この締め月には給与対象がありません。')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('group', { name: '残りの作業' })).toBeNull();
+    expect(screen.getByRole('button', { name: '給与一覧・職員検索' })).toBeTruthy();
+    expect(mock.target).not.toHaveBeenCalled();
+  });
+
+  it('keeps read-only viewers in the same dashboard and detail list without disclosing any management control', async () => {
+    go(payrollHref({ ...scope, status: undefined }));
+    mock.register.mockResolvedValue(ok({ enabled: true, rows: [
+      { ...other, canManage: false }, { ...row, canManage: false }, { ...missing, canManage: false },
+    ] }));
+    const view = render(<PayrollRegisterPage />);
+    const jobs = await screen.findByRole('group', { name: '給与の処理状況（閲覧のみ）' });
+    expect(screen.getByText('1 / 3件')).toBeTruthy();
+    fireEvent.click(within(jobs).getByRole('button', { name: /給与の確定 1件.*閲覧のみ/ }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('button', { name: '給与詳細を見る' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /選択した/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: '一括対象を確認' })).toBeNull();
+    expect(mock.target).not.toHaveBeenCalled();
+    expect(mock.apply).not.toHaveBeenCalled();
+  });
+
+  it('keeps stopped and archived rows outside progress but still reachable through their own list', async () => {
+    go(payrollHref({ ...scope, status: undefined }));
+    mock.register.mockResolvedValue(ok({ enabled: false, rows: [{ ...row, state: 'held', reason: 'paused' }] }));
+    const view = render(<PayrollRegisterPage />);
+    expect(await screen.findByText('給与機能は利用停止中です。')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByRole('group', { name: '残りの作業' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '停止・対象外・過去版 1件' }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('button', { name: '明細・履歴を見る' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '過去の確定 2,400円' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('offers the previous closing month only when all scoped rows await their closing date', async () => {
@@ -151,7 +234,7 @@ describe('給与台帳と勤務原本', () => {
     expect(screen.getByText('給与確定は2027-01-16以降です。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '前の締め月を見る' }));
     view.rerender(<PayrollRegisterPage />);
-    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ ...scope, staff: staffId, month: '2026-12' });
+    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ month: '2026-12', staff: staffId, filter: 'all', page: 0 });
     await waitFor(() => expect(mock.register).toHaveBeenLastCalledWith('one', '2026-12'));
     expect(mock.target).not.toHaveBeenCalled();
   });
