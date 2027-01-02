@@ -4,7 +4,7 @@ import { needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
 
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Autocomplete, Stack, Typography } from '@/components/ui/mui';
 import SaveIcon from '@mui/icons-material/Save';
 import { AppButton, AppTextField, DateTimeField, NumberField, RecordFormDialog, SectionCard, SelectField, UnitAdornment } from '@/components/ui';
@@ -48,6 +48,7 @@ export default function InternalWorkDialog({
   const initialDates = useRef({ start: formatDatetimeLocal(now), end: formatDatetimeLocal(new Date(now.getTime() + 60 * 60 * 1000)) });
   const [title, setTitle] = useState('会議');
   const [workType, setWorkType] = useState('meeting');
+  const initialStaffId = useRef('');
   const [staffId, setStaffId] = useState('');
   const [staffSearchDirty, setStaffSearchDirty] = useState(false);
   const [startAt, setStartAt] = useState(() => formatDatetimeLocal(now));
@@ -56,6 +57,14 @@ export default function InternalWorkDialog({
   const [note, setNote] = useState('');
 
   const selectedStaff = staffId ? staffOptions.find(staff => staff.id === staffId) : staffOptions[0];
+  // Pin the default on opening (or when options first arrive) so a changing
+  // roster cannot silently replace the selected person during entry/retry.
+  useEffect(() => {
+    if (!open || staffId || !staffOptions[0]) return;
+    initialStaffId.current = staffOptions[0].id;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Pin the first available option for this input session.
+    setStaffId(staffOptions[0].id);
+  }, [open, staffId, staffOptions]);
   const validDates = Number.isFinite(new Date(startAt).getTime()) && Number.isFinite(new Date(endAt).getTime()) && new Date(endAt) > new Date(startAt);
   const errors = {
     title: !title.trim() || title.trim().length > 100 ? '件名を1〜100文字で入力してください' : '',
@@ -71,13 +80,14 @@ export default function InternalWorkDialog({
     finishAttempt(`internal-work:${organizationId}`);
     const next = new Date();
     initialDates.current = { start: formatDatetimeLocal(next), end: formatDatetimeLocal(new Date(next.getTime() + 60 * 60 * 1000)) };
+    initialStaffId.current = '';
     setTitle('会議'); setWorkType('meeting'); setStaffId(''); setStaffSearchDirty(false); setWorkHours('1'); setNote('');
     setStartAt(initialDates.current.start); setEndAt(initialDates.current.end);
     setAttempted(false);
   };
   const handleClose = async () => {
     if (isRunning()) return;
-    const changed = title !== '会議' || workType !== 'meeting' || staffId !== '' || staffSearchDirty || note !== '' || workHours !== '1' || startAt !== initialDates.current.start || endAt !== initialDates.current.end;
+    const changed = title !== '会議' || workType !== 'meeting' || staffId !== initialStaffId.current || staffSearchDirty || note !== '' || workHours !== '1' || startAt !== initialDates.current.start || endAt !== initialDates.current.end;
     if (changed) {
       const outcome = await run(async () => {}, {
         confirm: () => confirm({ title: '保存されていない変更があります', message: '入力内容が保存されていません。保存せず閉じますか？', confirmText: '保存せず閉じる', confirmColor: 'warning' }),
@@ -130,7 +140,7 @@ export default function InternalWorkDialog({
       <SectionCard>
         <Typography component="h3" variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom>基本情報</Typography>
         <Stack spacing={3}>
-          {staffOptions.length === 1 && selectedStaff ? (
+          {staffOptions.length === 1 && selectedStaff && !staffSearchDirty ? (
             <Stack spacing={0.5}>
               <Typography variant="body2" color="text.secondary">担当スタッフ</Typography>
               <Typography>{selectedStaff.name}</Typography>
@@ -147,7 +157,12 @@ export default function InternalWorkDialog({
                 const nextStaffId = value?.id ?? '';
                 // Searching and reselecting the same effective staff must not
                 // discard the idempotency key of an ambiguous previous save.
+                if (!nextStaffId) {
+                  setStaffSearchDirty(true);
+                  return;
+                }
                 if (nextStaffId !== (selectedStaff?.id ?? '')) changeInput(setStaffId, nextStaffId);
+                else setStaffId(nextStaffId);
                 setStaffSearchDirty(false);
               }}
               renderInput={params => <AppTextField {...params} required label="担当スタッフ"
