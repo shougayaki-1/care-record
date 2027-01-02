@@ -34,6 +34,8 @@ import { formDocumentCandidateInput, prepareFormDocumentTool } from '../_shared/
 import { adminAttendanceSelector, readAdminAttendance } from '../_shared/mcp-admin-attendance.ts';
 import { payrollTargetStatusSelector, readPayrollTargetStatus } from '../_shared/mcp-payroll-target-status.ts';
 
+import { internalWorkPrefillSelector, prepareInternalWorkPrefill } from '../_shared/mcp-internal-work-prefill.ts';
+
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
 const shortText = z.string().max(255);
@@ -205,6 +207,15 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     const shiftMeta = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
     server.registerResource('shift-v1', shiftAppResourceUri, { title: 'シフトと候補の確認', mimeType: shiftMime, _meta: shiftMeta }, () => ({
       contents: [{ uri: shiftAppResourceUri, mimeType: shiftMime, text: shiftAppHtml(appOrigin), _meta: shiftMeta }],
+    }));
+    server.registerTool('prepare_internal_work_prefill', {
+      title: '内勤実績の入力候補を作成',
+      description: '本人が提示・確認した事業所・職員・実勤務日時・内容を既存Webフォームへ引き継ぐ入力候補を作ります。保存・承認はしません。',
+      inputSchema: internalWorkPrefillSelector,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('prepare_internal_work_prefill', async () => {
+      const output=await prepareInternalWorkPrefill(args,()=>supabase.rpc('list_mcp_workspaces'),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
     }));
     server.registerTool('prepare_client_assignments', {
       title: '担当・通常交通費の差分候補',
