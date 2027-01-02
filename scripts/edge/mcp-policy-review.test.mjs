@@ -54,3 +54,22 @@ test('only a sole reviewed exact integer hourly candidate becomes an import arti
  const fractional=structuredClone(a);fractional.proposal.entries[0].candidate=1100.25;
  assert.equal(reviewSuppliedPolicy({...input,targets:[fractional]}).results[0].hourly_prefill,undefined);
 });
+
+test('candidate-only artifact leaves the actual hourly value in Web and the difference unverified',()=>{
+ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const a=target(uuid(9),1100);
+ a.current.settingsVersion=uuid(8);a.proposal.expectedSettingsVersion=uuid(8);
+ a.payroll_term={contract_id:uuid(7),unit:'hour'};
+ a.current.coverage='unknown';a.current.fields=a.current.fields.slice(0,1);
+ a.current.fields[0].current={kind:'unknown'};
+ const input={organization_id:org,area:'payroll',targets:[a]};
+ const result=reviewSuppliedPolicy(input,'https://fixture.invalid').results[0];
+ assert.equal(new URL(result.prefill_url).searchParams.get('payrollTerm'),uuid(8));
+ assert.equal(result.result.reason,'snapshot-incomplete');
+ assert.equal(result.hourly_prefill.kind,'hourly_rate_candidate_v2');
+ assert.equal(result.hourly_prefill.current_base_yen,null);
+ assert.equal(result.hourly_prefill.candidate_base_yen,'1100');
+ assert.equal(result.hourly_prefill.expected_term_id,uuid(8));
+ const stale=structuredClone(a);stale.proposal.expectedSettingsVersion=uuid(10);
+ assert.equal(reviewSuppliedPolicy({...input,targets:[stale]}).results[0].hourly_prefill,undefined);
+});

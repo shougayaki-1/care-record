@@ -87,15 +87,35 @@ export function reviewSuppliedPolicy(input:Input,appOrigin?:string) {
           });
         }
       }
+      // A candidate-only handoff can keep the actual amount inside Web.
+      // It is not a verified difference: the Web checks the exact active
+      // term, effective date and local current rate before allowing prefill.
+      if(!hourly_prefill&&data.area==='payroll'&&t.payroll_term&&t.current.scope.level==='worker'
+        &&t.current.coverage==='unknown'&&t.current.scope.scopeId===t.proposal.scope.scopeId
+        &&t.current.scope.level===t.proposal.scope.level&&t.current.settingsVersion===t.proposal.expectedSettingsVersion
+        &&t.current.effectiveOn===t.proposal.effectiveOn&&t.current.fields.length===1
+        &&t.current.fields[0].key==='baseYen'&&t.current.fields[0].type.kind==='number'
+        &&t.current.fields[0].type.canonicalUnit==='JPY'&&t.current.fields[0].current.kind==='unknown'
+        &&t.proposal.entries.length===1){
+        const entry=t.proposal.entries[0];
+        if(entry.kind==='reviewed'&&entry.key==='baseYen'&&typeof entry.candidate==='number'&&Number.isSafeInteger(entry.candidate)){
+          hourly_prefill=parseHourlyRatePrefill({
+            kind:'hourly_rate_candidate_v2',organization_id:data.organization_id,staff_id:t.current.scope.scopeId,
+            contract_id:t.payroll_term.contract_id,expected_term_id:t.current.settingsVersion,
+            effective_on:t.current.effectiveOn,current_base_yen:null,candidate_base_yen:String(entry.candidate),
+            document_id:t.proposal.documentId,document_version:t.proposal.documentVersion,clauses:[entry.clause],
+          });
+        }
+      }
       const prefill_url = origin && hourly_prefill ? new URL('/app/attendance-v2/settings/payroll?'+new URLSearchParams({
-        staff:hourly_prefill.staff_id,contract:hourly_prefill.contract_id,
+        staff:hourly_prefill.staff_id,contract:hourly_prefill.contract_id,payrollTerm:hourly_prefill.expected_term_id,
       }).toString(),origin).href : null;
       return {result:difference,classification,...(hourly_prefill&&{hourly_prefill,prefill_json:JSON.stringify(hourly_prefill),prefill_url})};
     });
     const web_url=origin?new URL('/app/attendance-v2/settings/'+data.area,origin).href:null;
     return {
       state:'comparison_only',formal_write_supported:false,source:'explicit_input_only',web_url,results,
-      message:'入力された資料参照と設定スナップショットの構造差分です。現行設定・法的妥当性・権限・正式給与は確認していません。設定変更前に同じ事業所のWebで対象・適用日・現行版を確認してください。未提案項目、矛盾・不足、表現不能は自動反映しません。整数の基本時給の単独候補は、給与条件画面の「比較候補を取り込む」でWebの現行契約版と照合できます。金額試算は未実施です。',
+      message:'入力された資料参照と設定スナップショットの構造差分です。現行設定・法的妥当性・権限・正式給与は確認していません。設定変更前に同じ事業所のWebで対象・適用日・現行版を確認してください。未提案項目、矛盾・不足、表現不能は自動反映しません。整数の基本時給の単独候補（現行金額が不明なら差分未確認の候補）は、給与条件画面の「比較候補を取り込む」でWebの現行契約版と照合できます。金額試算は未実施です。',
       classifications:{
         existing_setting_candidate:'提供された設定型に合う候補',
         combination:'既存設定の組合せ（未判定）',

@@ -65,6 +65,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the next action in an authorized payroll detail', () => {
+  it('opens the exact payroll status consent and copies nonmonetary coordinates', async () => {
+    const writeText=vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+    renderTarget(base);
+    const consent=href(await screen.findByRole('link',{name:'AIで給与状況を照会'}));
+    expect(consent.pathname).toBe('/app/attendance-v2/me/connector');
+    expect(Object.fromEntries(consent.searchParams)).toEqual({payrollStaff:staffId,payrollContract:contractId,payrollStart:period.periodStart,payrollEnd:period.periodEnd});
+    fireEvent.click(screen.getByRole('button',{name:'AI照会用の対象をコピー'}));
+    await waitFor(()=>expect(writeText).toHaveBeenCalledExactlyOnceWith(JSON.stringify({
+      organization_id:'fixture-office',staff_id:staffId,contract_id:contractId,period_start:period.periodStart,period_end:period.periodEnd,
+    })));
+  });
   it('keeps the current amount, necessary totals and review as one task, before auxiliary navigation', async () => {
     renderTarget(base);
     const action = await screen.findByRole('button', { name: '計算結果を確認' });

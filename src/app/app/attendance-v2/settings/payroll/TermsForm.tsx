@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField } from '@/components/ui';
 import { Alert, Box, Divider, Stack, Typography } from '@/components/ui/mui';
 import type { KnownTerms, PayrollSettings, PayrollTerm, Policy, TermsInput } from '@/features/attendance/payroll/schema';
+import { CopyMcpCoordinate } from '@/features/attendance/payroll/CopyMcpCoordinate';
 import { shiftDay } from '@/features/attendance/payroll/presentation';
 import { matchesHourlyRatePrefill, parseHourlyRatePrefillText, prefillReason, type HourlyRatePrefill } from '../../../../../../supabase/functions/_shared/payroll-term-prefill';
 
@@ -223,11 +224,19 @@ export function TermsForm({ org, person, term, known, disabled, saving, save, bl
           {canImport && <Box component="details">
             <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>比較候補を取り込む</Typography>
             <Stack spacing={1} sx={{ mt: 1 }}>
+              {term && <CopyMcpCoordinate label="AI比較用の対象をコピー（金額なし）" text={JSON.stringify({
+                organization_id:org,area:'payroll',targets:[{
+                  current:{scope:{workspaceId:org,level:'worker',scopeId:person.staffId},settingsVersion:term.id,
+                    effectiveOn:firstDay,coverage:'unknown',fields:[{key:'baseYen',type:{kind:'number',canonicalUnit:'JPY'},current:{kind:'unknown'}}]},
+                  payroll_term:{contract_id:term.contractId,unit:'hour'},
+                }],
+              })} />}
+              <Typography variant="body2" color="text.secondary">適用開始日を選んで対象をコピーし、AIで資料から候補を作成できます。現在の金額はこの画面で確認します。</Typography>
               <AppTextField label="比較候補（JSON）" multiline minRows={3} value={candidateText}
                 onChange={e => { setCandidateText(e.target.value); setCandidateNotice(''); }}
                 slotProps={{ htmlInput: { maxLength: 4096 } }} />
               {candidate && candidateMatches(candidate) && <Typography variant="body2">
-                {candidate.effective_on} から　基本時給 {candidate.current_base_yen}円 → {candidate.candidate_base_yen}円
+                {candidate.effective_on} から　基本時給 {term?.policy.baseYen}円 → {candidate.candidate_base_yen}円
                 <br />根拠：{candidate.document_id}／{candidate.document_version}／{candidate.clauses.join('・')}
               </Typography>}
               <Box><AppButton type="button" variant="outlined" onClick={importCandidate} disabled={!candidateText.trim()}>

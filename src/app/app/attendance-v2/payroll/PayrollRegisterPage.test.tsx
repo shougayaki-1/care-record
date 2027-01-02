@@ -435,6 +435,25 @@ describe('給与台帳と勤務原本', () => {
     expect(mock.apply).toHaveBeenCalledTimes(1);
   });
 
+  it('retains the exact receipt after an unknown finalization changes the statement version', async () => {
+    const before = {...row,state:'reviewed',statementId:undefined,revision:null,confirmed:null,calculated:2400};
+    go(payrollHref({...locationForRow,status:'reviewed',statement:undefined}));
+    mock.register.mockResolvedValueOnce(ok({enabled:true,rows:[before]}));
+    mock.target.mockResolvedValueOnce(ok({...target,state:'reviewed',canPublish:false,history:[]}));
+    mock.apply.mockRejectedValue(new Error('connection interrupted'));
+    const view=render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('button',{name:'給与を確定'}));
+    await screen.findByText(/対象を選び直してください/);
+    const request=mock.apply.mock.calls[0][1].request;
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    expect(mock.apply).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button',{name:'給与を確定'})).toBeNull();
+    mock.org='two';
+    mock.register.mockResolvedValue(ok({enabled:true,rows:[]}));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.queryByLabelText('照会用ID')).toBeNull();
+  });
+
   it('reports the batch result when releasing a statement removes it from the status filter', async () => {
     go(payrollHref({ ...scope, status: 'finalized' }));
     mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [row] }))

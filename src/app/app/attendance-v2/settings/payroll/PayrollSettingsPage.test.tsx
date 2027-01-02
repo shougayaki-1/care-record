@@ -56,6 +56,19 @@ it.each(['removed', ''])('never opens the first active contract instead of an in
   expect(state.save).not.toHaveBeenCalled();
 });
 
+it('selects the exact active version from a candidate handoff and never substitutes a different contract version', async () => {
+  const version='60000000-0000-4000-8000-000000000011';
+  const current=rate(version,contract,'1600');
+  state.read.mockResolvedValue(snapshot([rate(statement,contract,'1900'),current]));
+  state.params=new URLSearchParams({payrollTerm:version});
+  const view=render(page({staff:person,contract}));
+  expect(await screen.findByDisplayValue('1600')).toBeTruthy();
+  state.params=new URLSearchParams({payrollTerm:'60000000-0000-4000-8000-000000000099'});
+  view.rerender(page({staff:person,contract}));
+  expect(await screen.findByText(/指定した契約と適用期間/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'給与条件を保存'})).toBeNull();
+});
+
 it('does not restore another person after switching offices, even if only one candidate remains', async () => {
   const view = render(page({ staff: person, embedded: true }));
   expect(await screen.findByDisplayValue('1900')).toBeTruthy();
@@ -363,7 +376,7 @@ it.each(['unique', 'multiple-rows', 'different-contract', 'different-start', 'ne
     expect(state.save).toHaveBeenCalledTimes(2);
   });
 
-it('imports a reviewed sole hourly candidate only after exact Web revision matching and explicit confirmation', async () => {
+it.each(['hourly_rate_candidate_v1','hourly_rate_candidate_v2'])('imports %s only after exact Web revision matching and explicit confirmation', async kind => {
   const org='60000000-0000-4000-8000-000000000010', previous='60000000-0000-4000-8000-000000000011';
   state.org=org;
   const selected=rate(previous,contract,'1600');
@@ -380,7 +393,15 @@ it('imports a reviewed sole hourly candidate only after exact Web revision match
   expect(await screen.findByText(/対象・適用日・現在の契約版または時給が一致しません/)).toBeTruthy();
   expect(screen.getByDisplayValue('1600')).toBeTruthy();
   expect(state.save).not.toHaveBeenCalled();
-  fireEvent.change(text,{target:{value:JSON.stringify(candidate)}});
+  const writeText=vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  fireEvent.click(screen.getByRole('button',{name:'AI比較用の対象をコピー（金額なし）'}));
+  await waitFor(()=>expect(writeText).toHaveBeenCalledTimes(1));
+  const coordinates=JSON.parse(writeText.mock.calls[0][0]);
+  expect(coordinates.targets[0].current.settingsVersion).toBe(previous);
+  expect(coordinates.targets[0].current.fields[0].current).toEqual({kind:'unknown'});
+  expect(writeText.mock.calls[0][0]).not.toContain('1600');
+  fireEvent.change(text,{target:{value:JSON.stringify({...candidate,kind,current_base_yen:kind==='hourly_rate_candidate_v2'?null:candidate.current_base_yen})}});
   expect(await screen.findByText(/基本時給 1600円 → 1700円/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'候補を入力欄へ反映'}));
   expect(await screen.findByDisplayValue('1700')).toBeTruthy();

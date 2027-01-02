@@ -32,7 +32,8 @@ import {
 } from '@/features/attendance/payroll/registerPresentation';
 import type { Adoption, PayrollRegister, Row } from '@/features/attendance/payroll/schema';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
-import { PayrollTarget } from './PayrollTarget';
+import type { PayrollOperationCoordinate } from '@/features/attendance/payroll/mcpContext';
+import { PayrollTarget, PayrollReceiptCoordinate } from './PayrollTarget';
 
 type Choice = { adoption: Adoption; gross: number; revision: Row['revision']; unpinned?: Row };
 
@@ -75,6 +76,9 @@ function Register({ org }: { org: string }) {
   const { month, staff, filter } = scope;
   const statusFilter = scope.status;
   const [finalized, setFinalized] = useState<{ row: string; previous?: string; receipt: string }>();
+  const [attempted, setAttempted] = useState<{ row: string; value: PayrollOperationCoordinate }>();
+  const attemptedRow = attempted?.row === scope.row ? attempted : undefined;
+  if (attempted && !attemptedRow) setAttempted(undefined);
   const listPosition = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const viewFocus = useRef<'overview' | 'list' | null>(null);
@@ -141,7 +145,7 @@ function Register({ org }: { org: string }) {
   }, [listReturn, canFocusMissing]);
   const chosen = visible.filter(row => {
     const choice = selected[rowKey(row)];
-    return query.data?.enabled && choice && matchesChoice(row, choice);
+    return query.data?.enabled && choice && matchesChoice(row, choice) && !(attemptedRow?.row === rowKey(row) && attemptedRow.value.unknown);
   });
   if (chosen.length !== Object.keys(selected).length) {
     setSelected(Object.fromEntries(chosen.map(row => [rowKey(row), selected[rowKey(row)]])));
@@ -178,6 +182,7 @@ function Register({ org }: { org: string }) {
       page: 0, row: undefined, statement: undefined, day: undefined, ...changes,
     }));
     setFinalized(undefined);
+    setAttempted(undefined);
     setSelected({});
     setSelectionChanged(false);
     setResults({});
@@ -186,6 +191,7 @@ function Register({ org }: { org: string }) {
   function open(row: Row) {
     if (!active) listPosition.current = body.current?.scrollTop ?? 0;
     setFinalized(undefined);
+    if (attemptedRow?.row !== rowKey(row)) setAttempted(undefined);
     window.history.replaceState(null, '', registerHref(rowLocation({ ...scope, page }, row)));
   }
 
@@ -193,6 +199,7 @@ function Register({ org }: { org: string }) {
     const key = current ? scope.row : undefined;
     const origin = document.activeElement;
     setFinalized(undefined);
+    setAttempted(undefined);
     window.history.replaceState(null, '', registerHref({ ...scope, page, status: statusFilter ?? 'all', row: undefined, statement: undefined, day: undefined }));
     requestAnimationFrame(() => {
       if (!body.current || (document.activeElement !== document.body && document.activeElement !== origin)) return;
@@ -211,7 +218,7 @@ function Register({ org }: { org: string }) {
   async function check(row: Row) {
     const key = rowKey(row);
     const period = periodOf(row);
-    if (locked || !period || !row.canManage || !query.data?.enabled || (!selected[key] && !batchSelectionKind(row))) return;
+    if (locked || (attemptedRow?.row === key && attemptedRow.value.unknown) || !period || !row.canManage || !query.data?.enabled || (!selected[key] && !batchSelectionKind(row))) return;
     setSelectionChanged(false);
     const origin = document.activeElement;
     const checkingPending = batchSelectionKind(row) === 'check';
@@ -357,7 +364,7 @@ function Register({ org }: { org: string }) {
     const notice = row.canManage && results[key];
     const id = 'payroll-row-' + key;
     const back = payrollReturnQuery(rowLocation({ ...scope, page }, row));
-    const kind = query.data?.enabled ? choice?.adoption.stage ?? batchSelectionKind(row) : null;
+    const kind = query.data?.enabled && !(attemptedRow?.row === key && attemptedRow.value.unknown) ? choice?.adoption.stage ?? batchSelectionKind(row) : null;
     return <Stack spacing={0.5} alignItems="flex-start">
       <Stack direction="row" alignItems="center" gap={0.5} useFlexGap flexWrap="wrap">
         {periodOf(row) ? <AppButton id={id} data-testid="payroll-open-detail" variant="text" disabled={locked} onClick={() => open(row)}
@@ -530,6 +537,8 @@ function Register({ org }: { org: string }) {
           action={<AppButton variant="text" disabled={busy} onClick={close}>解除</AppButton>}>
           選択した契約・期間または確定版が変わりました。対象を選び直してください。
         </Alert>}
+        {!active && !query.loading && attemptedRow && scoped.some(row => rowKey(row) === attemptedRow.row && row.canManage) &&
+          <PayrollReceiptCoordinate org={org} value={attemptedRow.value} onResolved={() => setAttempted({...attemptedRow, value:{...attemptedRow.value,unknown:false}})} />}
         {selectionChanged && <Alert severity="warning" onClose={() => setSelectionChanged(false)}>
           現在の給与情報と照合できない選択があります。対象と金額を確認し、必要な給与を選び直してください。
         </Alert>}
@@ -585,6 +594,7 @@ function Register({ org }: { org: string }) {
       {active && <Box sx={{ minWidth: 0, [parallel]: { pl: 2, borderLeft: 1, borderColor: 'divider' } }}>
         {index < 0 && <Alert severity="info" sx={{ mb: 1 }}>選択した給与は、現在の状態の絞り込みに含まれません。</Alert>}
         <PayrollTarget org={org} key={rowKey(active)} row={active} label={personLabel(active, rows)} viewerReload={query.data?.reload}
+          attempted={attemptedRow?.value} reportAttempt={value => setAttempted({ row: rowKey(active), value })}
           scope={{ ...scope, page }} contractLabel={contractLabel(active)} receipt={receipt} locked={locked} setBusy={setBusy} close={close}
           onChanged={async id => {
             if (id) setFinalized({ row: rowKey(active), previous: scope.statement, receipt: id });

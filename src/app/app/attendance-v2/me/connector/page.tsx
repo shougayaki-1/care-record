@@ -1,4 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
+import { z } from 'zod';
+import { payrollConsentHref, payrollTargetReturn } from '@/features/attendance/payroll/mcpContext';
 import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
@@ -41,10 +43,16 @@ async function decidePayrollOverview(form:FormData){
   'use server';
   const ok=await recordPayrollStatusChoice({session:form.get('session'),staff:form.get('staff'),contract:form.get('contract'),
     start:form.get('start'),end:form.get('end'),choice:form.get('choice')}).catch(()=>false);
-  redirect(ok?path:path+'?retry=1');
+  const selection=z.object({staffId:z.uuid(),contractId:z.uuid(),periodStart:z.iso.date(),periodEnd:z.iso.date()}).safeParse({
+    staffId:form.get('staff'),contractId:form.get('contract'),periodStart:form.get('start'),periodEnd:form.get('end'),
+  });
+  const statement=z.uuid().safeParse(form.get('statement'));
+  const href=selection.success && selection.data.periodStart<selection.data.periodEnd
+    ? payrollConsentHref(selection.data,statement.success?statement.data:undefined):path;
+  redirect(ok?href:href+(href.includes('?')?'&':'?')+'retry=1');
 }
 
-export default async function ConnectorChoices({ searchParams }: { searchParams: Promise<{ retry?: string; payrollStaff?: string; payrollContract?: string; payrollStart?: string; payrollEnd?: string }> }) {
+export default async function ConnectorChoices({ searchParams }: { searchParams: Promise<{ retry?: string; payrollStaff?: string; payrollContract?: string; payrollStart?: string; payrollEnd?: string; payrollStatement?: string }> }) {
   const choices = await readConnectorChoices().catch(() => null);
   if (!choices) notFound();
   const overview = await readMyOverviewChoices().catch(() => null);
@@ -56,6 +64,9 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
   }).catch(()=>null):null;
   const currentPayroll=await readCurrentPayrollStatusChoices().catch(()=>null);
   const retry=params.retry==='1';
+  const statement=z.uuid().safeParse(params.payrollStatement);
+  const returnHref=payroll && payrollTargetReturn({staffId:payroll.target.staff,contractId:payroll.target.contract,
+    periodStart:payroll.target.start,periodEnd:payroll.target.end},statement.success?statement.data:undefined);
   return (
     <PageLayout>
       <PageBody>
@@ -115,12 +126,14 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
               <Typography component="h2" variant="h6">管理者の給与処理状況</Typography>
               <Typography>{payroll.targetName}　{payroll.target.start}〜{payroll.target.end}（終了日を含まない）</Typography>
               <Typography variant="body2">契約ID　{payroll.target.contract}。この職員・契約・期間の準備・確認・確定・公開状態のみを選んだ接続に最大7日間許可します。給与金額や確定操作は含みません。同じ接続で別の対象を許可すると前の対象の許可は失効します。</Typography>
+              {returnHref && <AppButton variant="text" sx={{alignSelf:'flex-start'}} href={returnHref}>対象の給与に戻る</AppButton>}
               {payroll.sessions.length===0&&<Typography>許可の対象となる接続はありません。</Typography>}
               {payroll.sessions.map(connection=><Stack key={connection.session} component="form" action={decidePayrollOverview} spacing={1} sx={{overflowWrap:'anywhere'}}>
                 <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
                 <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
                 <input type="hidden" name="session" value={connection.session}/>
                 <input type="hidden" name="staff" value={payroll.target.staff}/><input type="hidden" name="contract" value={payroll.target.contract}/>
+                {statement.success&&<input type="hidden" name="statement" value={statement.data}/>}
                 <input type="hidden" name="start" value={payroll.target.start}/><input type="hidden" name="end" value={payroll.target.end}/>
                 <AppButton sx={{alignSelf:'flex-start'}} type="submit" name="choice" value={connection.allowed?'stop':'allow'} variant={connection.allowed?'outlined':'contained'}>
                   {connection.allowed?'この給与状況の照会を停止する':'この対象の給与状況の照会を許可する'}
