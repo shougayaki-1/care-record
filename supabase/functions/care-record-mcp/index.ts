@@ -11,6 +11,7 @@ import { checkRecordQuality } from '../_shared/record-quality.ts';
 import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
+import { importReceiptResourceUri, importReceiptHtml } from '../_shared/mcp-import-receipt-app.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
 import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
 import { recordEntryGuidance, recordWorkflowGuidance, editProposalReviewUrl, editReceiptGuidance } from '../_shared/mcp-record-workflow.ts';
@@ -810,7 +811,15 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
+    const receiptMime = 'text/html;profile=mcp-app';
+    const receiptMeta = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
+    server.registerResource('import-receipt-v1', importReceiptResourceUri, {
+      title: 'AI取込の受付結果', mimeType: receiptMime, _meta: receiptMeta,
+    }, () => ({
+      contents: [{ uri: importReceiptResourceUri, mimeType: receiptMime, text: importReceiptHtml(appOrigin), _meta: receiptMeta }],
+    }));
     server.registerTool('submit_record_candidates_batch', {
+      _meta: { ui: { resourceUri: importReceiptResourceUri }, 'ui/resourceUri': importReceiptResourceUri },
       title: '複数のAI読み取り記録を送信',
       description: '最大10件の読み取り結果を候補として送信します。各request_idは再試行時も維持してください。不明点と重複候補は利用者に確認し、明示的な指示がある場合だけ送信を続けます。記録の承認は行いません。',
       inputSchema: z.object({ organization_id: uuid, items: z.array(z.object({ request_id: uuid, source_file_name: shortText.optional(), record: z.unknown().describe('単件送信と同じmeta・values・confidence・warningsを持つ読み取り結果'),
@@ -834,6 +843,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('submit_record_candidate', {
+      _meta: { ui: { resourceUri: importReceiptResourceUri }, 'ui/resourceUri': importReceiptResourceUri },
       title: 'AI読み取り記録を管理者へ送信',
       description: '紙/PDFの読み取り結果を管理者の確認待ちへ送信します。不明な項目は推測せずnullまたは省略し、warningsに記載してください。質問が返った場合は選択肢と自由記入で利用者に尋ね、回答を反映して再実行してください。利用者がこのまま送信を望む場合のみsend_anyway=trueを指定します。',
       inputSchema: z.object({

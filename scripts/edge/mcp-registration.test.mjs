@@ -58,7 +58,7 @@ test('Edge entry registers the existing MCP tool contract (synthetic SDK)', asyn
     method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }),
   }));
   const { resources } = await (await discover('resources/list')).json();
-  assert.equal(resources.length, 1);
+  assert.equal(resources.length, 2);
   assert.equal(resources[0].uri, resourceUri);
   assert.equal(resources[0].mimeType, 'text/html;profile=mcp-app');
   assert.deepEqual(resources[0]._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
@@ -69,5 +69,18 @@ test('Edge entry registers the existing MCP tool contract (synthetic SDK)', asyn
   assert.deepEqual(contents[0]._meta, resources[0]._meta);
   assert.match(contents[0].text, /提供記録の承認待ち/);
   assert.doesNotMatch(contents[0].text, /<script[^>]*src=|https:\/\/edge-contract.invalid/);
+  const importUri = 'ui://carerecord/import-receipt-v1.html';
+  for (const name of ['submit_record_candidate', 'submit_record_candidates_batch']) {
+    const tool = tools.find(t => t.name === name);
+    assert.equal(tool._meta.ui.resourceUri, importUri);
+    assert.equal(tool._meta['ui/resourceUri'], importUri);
+  }
+  const receipt = resources.find(resource => resource.uri === importUri);
+  assert.equal(receipt.mimeType, 'text/html;profile=mcp-app');
+  assert.deepEqual(receipt._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
+  const received = await (await discover('resources/read', { uri: importUri })).json();
+  assert.equal(received.contents.length, 1);
+  assert.match(received.contents[0].text, /AI取込の受付結果/);
+  assert.doesNotMatch(received.contents[0].text, /<script[^>]*src=/);
 
 });
