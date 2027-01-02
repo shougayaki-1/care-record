@@ -11,7 +11,10 @@ insert into public.organizations(id,name) values ('85600000-0000-4000-8000-00000
 insert into public.organization_members(organization_id,user_id,role) values
  ('85600000-0000-4000-8000-000000000002','85600000-0000-4000-8000-000000000001','owner'),
  ('85600000-0000-4000-8000-000000000012','85600000-0000-4000-8000-000000000011','owner');
-update public.profiles set last_organization_id='85600000-0000-4000-8000-000000000002' where id='85600000-0000-4000-8000-000000000001';
+insert into public.profiles(id,name,last_organization_id) values
+ ('85600000-0000-4000-8000-000000000001','Synthetic person','85600000-0000-4000-8000-000000000002'),
+ ('85600000-0000-4000-8000-000000000011','Synthetic other','85600000-0000-4000-8000-000000000012')
+ on conflict(id) do update set last_organization_id=excluded.last_organization_id;
 insert into public.user_session_activity(session_hash,auth_session_id,user_id,last_activity,absolute_expires_at) values
  ('mcp856-web','mcp856-web','85600000-0000-4000-8000-000000000001',now(),now()+interval '1 hour');
 insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method) values
@@ -44,6 +47,21 @@ create function pg_temp.web() returns void language sql as $$
  select set_config('request.jwt.claims','{"sub":"85600000-0000-4000-8000-000000000001","role":"authenticated","session_id":"mcp856-web"}',true)
 $$;
 grant execute on function pg_temp.org(),pg_temp.oauth(integer),pg_temp.web() to authenticated,mcp_import;
+-- Canonical normal attendance configuration, rather than relying on implicit
+-- defaults for a roster-only account. Start before both the fixture data and
+-- the day CI actually runs, with no end date.
+select pg_temp.web();
+select public.set_attendance_office(pg_temp.org(),0,true,false,true);
+select public.set_attendance_staff(pg_temp.org(),s.id,0,
+ coalesce((select max(b.version) from private.attendance_account_bindings b where b.staff_id=s.id),0),
+ least((clock_timestamp() at time zone 'Asia/Tokyo')::date,'2027-01-01'::date)-1,
+ null,null,false,false,false,false)
+ from public.staffs s where s.organization_id=pg_temp.org();
+set local role authenticated;
+select is(public.read_attendance_access(pg_temp.org(),'85600000-0000-4000-8000-000000000006')->>'own','true',
+ 'fixture actor has normal active self attendance entitlement');
+reset role;
+
 select ok(not has_table_privilege('mcp_import','private.mcp_personal_overview_consents','SELECT'),'no direct consent table access');
 select ok(not has_function_privilege('mcp_import','public.mcp_personal_overview_choices(uuid,uuid,text,text)','EXECUTE'),'MCP cannot make consent');
 select ok(not has_function_privilege('authenticated','public.read_mcp_my_overview(uuid,date,date,text)','EXECUTE'),'browser cannot spoof MCP read');
