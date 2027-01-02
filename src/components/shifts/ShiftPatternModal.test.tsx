@@ -32,19 +32,22 @@ it.each(['FORBIDDEN', 'SESSION_EXPIRED'])('keeps edited pattern input on %s and 
 
 it('imports the reviewed MCP candidate into the existing editor, never autosaves or adds base staff',async()=>{
  const org='00000000-0000-4000-8000-000000000001',client='00000000-0000-4000-8000-000000000002',staff='00000000-0000-4000-8000-000000000003';
- const onClose=vi.fn(),onSave=vi.fn().mockResolvedValue(undefined);
- render(<ThemeProvider theme={theme}><ShiftPatternModal open onClose={onClose} onSave={onSave} organizationId={org} targetMonth="2027-01"
+ const onClose=vi.fn(),onSave=vi.fn().mockResolvedValue(undefined),onReviewDays=vi.fn();
+ render(<ThemeProvider theme={theme}><ShiftPatternModal open onClose={onClose} onSave={onSave} organizationId={org} targetMonth="2027-01" onReviewDays={onReviewDays}
    clients={[{id:client,name:'合成利用者'}]} staffs={[{id:staff,name:'合成担当'}]} /></ThemeProvider>);
  await waitFor(()=>expect(screen.getByDisplayValue('10:00')).toBeTruthy());
  fireEvent.click(screen.getByText('MCPのひな形候補を取り込む'));
- fireEvent.change(screen.getByLabelText('ひな形候補のJSON'),{target:{value:JSON.stringify({schema_version:1,organization_id:org,client_id:client,start_time:'22:00',end_time:'06:00',weekdays:['SU'],auto_assign:false,segments:[{start_time:'23:00',end_time:'02:00',service_type_id:null,staffs:[{staff_id:staff,staff_role_id:null}]}]})}});
+ fireEvent.change(screen.getByLabelText('ひな形候補のJSON'),{target:{value:JSON.stringify({month:'2027-01',draft:{schema_version:1,organization_id:org,client_id:client,start_time:'22:00',end_time:'06:00',weekdays:['SU'],auto_assign:false,segments:[{start_time:'23:00',end_time:'02:00',service_type_id:null,staffs:[{staff_id:staff,staff_role_id:null}]}]},exceptions:[],unverified_days:['2027-01-03']})}});
  fireEvent.click(screen.getByRole('button',{name:'候補を確認'}));
  expect(await screen.findByText(/2027-01 の暦日出現：5件/)).toBeTruthy();
+ expect(screen.getByText(/再読込や別日の再開時は元の候補を取り込み直し/)).toBeTruthy();
+ expect(onReviewDays).not.toHaveBeenCalled();
  expect(onSave).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'フォームに反映'}));
  expect(screen.getByRole('status').textContent).toContain('フォームに反映しました');
  expect(onSave).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'ひな形を登録'}));
  await waitFor(()=>expect(onClose).toHaveBeenCalledOnce());
+ expect(onReviewDays).toHaveBeenCalledWith({month:'2027-01',clientId:client,exceptions:[],unverifiedDays:['2027-01-03']});
  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({organizationId:org,clientId:client,startTime:'22:00:00',endTime:'06:00:00',rrule:'FREQ=WEEKLY;INTERVAL=1;BYDAY=SU',autoAssign:false,segments:[{start_time:'23:00:00',end_time:'02:00:00',service_type_id:null,sort_order:0,staffs:[{staff_id:staff,staff_role_id:null}]}]}),undefined);
 });

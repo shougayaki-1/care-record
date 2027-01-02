@@ -326,7 +326,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                                 {reviewDays ? <Alert severity={reviewDays.exceptions.length||reviewDays.unverifiedDays.length?'warning':'info'}>
                                     {reviewDays.exceptions.map(e=><Typography key={e.line} variant="body2">{e.date}：例外 {e.start}〜{e.end}（資料 {e.line}行）／{e.segments.join('；')}</Typography>)}
                                     {reviewDays.unverifiedDays.length>0&&<Typography variant="body2">未確認日：{reviewDays.unverifiedDays.join('、')}</Typography>}
-                                    例外・未確認日は自動変更しません。保存後に月展開の確認と個別調整を行います。
+                                    例外・未確認日は自動変更しません。この画面で保存から月展開・個別調整まで進めてください。再読込や別日の再開時は元の候補を取り込み直し、例外を確認してください。
                                 </Alert>:<Alert severity="warning">定型だけの候補です。資料の例外・未確認日が含まれていません。</Alert>}
                                 <Typography variant="body2" color="text.secondary">基本担当者は自動追加しません。</Typography>
                                 <Box><AppButton variant="outlined" onClick={applyCandidate} disabled={candidateApplied||loading}>フォームに反映</AppButton></Box>

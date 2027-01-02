@@ -131,7 +131,7 @@ export function ShiftMonthPreviewDialog({ open, targetMonth, onClose, onConfirm,
             actions={<><AppButton variant="text" intent="secondary" onClick={onClose}>閉じる</AppButton>
                 <AppButton disabled={!mastersReady || !previewDetails || (reviewDates.length>0&&!reviewed)} onClick={onConfirm}>確定してカレンダーに展開</AppButton></>}>
             {reviewDates.length>0&&<Alert severity="warning" sx={{mb:2}}>
-                例外・未確認日：{reviewDates.join('、')}。既存の月展開では、この日も通常のひな形が対象になる場合があります。個別調整を行うまでは勤務表の反映完了ではありません。
+                例外・未確認日：{reviewDates.join('、')}。既存の月展開では、この日も通常のひな形が対象になる場合があります。この画面で展開後に個別調整してください。調整を行うまでは勤務表の反映完了ではありません。
                 <FormControlLabel control={<Checkbox checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />} label="対象日を確認し、展開結果を個別に調整することを確認しました" />
             </Alert>}
             {open && previewDetails && <ShiftMonthPreviewContent key={targetMonth} targetMonth={targetMonth} preview={previewDetails} />}

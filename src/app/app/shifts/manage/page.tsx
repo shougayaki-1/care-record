@@ -336,7 +336,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                     .filter(tab => tab !== activeTab).map(tab => <Box key={tab} role="tabpanel" id={'shift-panel-' + tab} aria-labelledby={'shift-tab-' + tab} hidden />)}
                 <Box sx={{ minWidth: 0 }} {...(canUseOrgWideTabs ? { role: 'tabpanel', id: 'shift-panel-' + activeTab, 'aria-labelledby': 'shift-tab-' + activeTab } : {})}>
                 {reviewDates.length>0&&<Alert severity="warning" sx={{mb:2}}>
-                    <Typography variant="body2">{targetMonth} の資料には例外・未確認日があります。月展開だけでは解決しません。個別予定を確認してください。</Typography>
+                    <Typography variant="body2">{targetMonth} の資料には例外・未確認日があります。月展開後に個別予定を確認・調整してください。この確認情報は画面を離れると残りません。再開する場合は元の候補を確認してください。</Typography>
                     {reviewDays.map((r,i)=><Box key={i} sx={{mt:1}}><Typography variant="body2">{clients.find(c=>c.id===r.clientId)?.name??'利用者未確認'}</Typography>{r.exceptions.map(e=><Typography key={e.line} variant="body2">{e.date}：例外 {e.start}〜{e.end}（資料 {e.line}行）／{e.segments.join('；')}</Typography>)}
                     {r.unverifiedDays.length>0&&<Typography variant="body2">未確認日：{r.unverifiedDays.join('、')}</Typography>}</Box>)}
                     <Stack direction="row" useFlexGap flexWrap="wrap">{reviewDates.map(d=><AppButton key={d} variant="text" onClick={()=>openReviewDate(d)}>{d.slice(5)} の予定を確認</AppButton>)}</Stack>
