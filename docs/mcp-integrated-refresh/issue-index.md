@@ -1,6 +1,6 @@
 # Issue索引（登録済み）
 
-親 [#850](https://github.com/shougayaki-1/care-record/issues/850)。2027-01-01 JST。今回の起票は実装開始ではない。
+親 [#850](https://github.com/shougayaki-1/care-record/issues/850)。2027-01-01 JST。当時の起票は実装開始ではない。2027-01-02 18:48 JSTの採用済み実装開始基点とUIの独立Issueの現状は[最新追補](README.md#2027-01-02-1848-jst-実装着手時の基準最新追補)を参照。親＋下表19単位は今回の取得でOpen、優先順位・採用範囲に変更なし。
 
 |単位|Issue|優先度|担当|依存|扱い|
 |---|---|---|---|---|---|

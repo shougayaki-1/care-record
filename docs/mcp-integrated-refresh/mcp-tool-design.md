@@ -1,6 +1,6 @@
 # MCPツール・業務契約の最終設計案
 
-基準：main [daddc8e397dde2900fc66e4d0cc329ced2399b01](https://github.com/shougayaki-1/care-record/tree/daddc8e397dde2900fc66e4d0cc329ced2399b01)、18群とQ1–100（人間の決定が正本）。第1次の実装台帳36、第2–4次の目的・費用・依存関係を再利用。**新規名・拡張名は設計候補**で、現在使用できる公開名や実装済み機能ではない。製品・DB・Issue変更なし。 
+基準：main [daddc8e397dde2900fc66e4d0cc329ced2399b01](https://github.com/shougayaki-1/care-record/tree/daddc8e397dde2900fc66e4d0cc329ced2399b01)、18群とQ1–100（人間の決定が正本）。第1次の実装台帳36、第2–4次の目的・費用・依存関係を再利用。**新規名・拡張名は設計候補**で、現在使用できる公開名や実装済み機能ではない。製品・DB・Issue変更なし。
 
 ## 1. 共通契約
 
@@ -19,7 +19,7 @@
 
 ## 2. 現行36登録：1行1登録、置換成立前の廃止なし
 
-表中「統合」は公開名を今すぐ削除する意味でない。旧案・結果・現行接続を失わずに、同等な認可/外部提供/出力の新契約を確立後、公開名を整理する。新旧名の単なるrenameは不要。登録位置は [既存入口165–781](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/supabase/functions/care-record-mcp/index.ts#L165-L781) と第1次現行台帳（R26・候補2・案8）。配備版や実権限数とは別。
+表中「統合」は公開名を今すぐ削除する意味でない。旧案・結果・現行接続を失わずに、同等な認可/外部提供/出力の新契約を確立後、公開名を整理する。新旧名の単なるrenameは不要。登録位置は [既存入口165–781](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/supabase/functions/care-record-mcp/index.ts#L165-L781) と第1次現行台帳（R26・候補2・案8）。配備版や実権限数とは別。 2027-01-02 18:48 JST、main d0f1dabcの登録index blobは設計時と同一であり、静的登録36・Dots接続宣言35の集合差は `get_attendance_review` 1件のみ。現在の配備・実ホスト契約・認可された業務動作はM0で確認する（[最新追補](README.md#2027-01-02-1848-jst-実装着手時の基準最新追補)）。
 
 |ID・現行登録|現在の種別・入力→出力|維持/統合/拡張の方針｜対応群/Q|
 |---|---|---|
@@ -185,4 +185,3 @@
 - [月次統計の定義](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/docs/mcp-statistics-185.md#L3-L7)、[設定保存/権限](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/app/actions/attendanceSettings.ts#L22-L74)
 - [利用者フォーム/担当の現在値と仮ID](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/app/app/clients/%5Bid%5D/clientSettings.ts#L13-L65)、[フォーム/割当保存](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/app/actions/clients.ts#L109-L175)、[roles](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/app/actions/roles.ts)、[accounts](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/app/actions/accounts.ts)
 - [業務通知既存条件](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/docs/mcp-business-alerts-188.md#L3-L9)、[本人通知設定](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/app/actions/mcpBusinessAlerts.ts)、[既存ガイド検索](https://github.com/shougayaki-1/care-record/blob/daddc8e397dde2900fc66e4d0cc329ced2399b01/src/lib/manual/catalog.ts#L139-L171)
-
