@@ -144,7 +144,10 @@ export default function InternalWorkDialog({
                 if (reason === 'input') setStaffSearchDirty(true);
               }}
               onChange={(_, value) => {
-                changeInput(setStaffId, value?.id ?? '');
+                const nextStaffId = value?.id ?? '';
+                // Searching and reselecting the same effective staff must not
+                // discard the idempotency key of an ambiguous previous save.
+                if (nextStaffId !== (selectedStaff?.id ?? '')) changeInput(setStaffId, nextStaffId);
                 setStaffSearchDirty(false);
               }}
               renderInput={params => <AppTextField {...params} required label="担当スタッフ"

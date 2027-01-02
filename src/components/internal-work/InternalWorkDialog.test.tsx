@@ -218,3 +218,29 @@ it('uses the explicitly chosen ID when staff names match', async () => {
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-2' }));
 });
+
+it('retains the retry key after response loss when the same staff is reselected', async () => {
+  const onClose = vi.fn();
+  const records = new Set<string>();
+  save.mockImplementation(async (input: { idempotencyKey: string }) => {
+    records.add(input.idempotencyKey);
+    if (save.mock.calls.length === 1) throw new Error('response lost');
+    return { ok: true, data: { success: true, id: 'work-1' } };
+  });
+  render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId="org-1"
+    staffOptions={[{ id: 'staff-1', name: '合成担当A' }, { id: 'staff-2', name: '合成担当B' }]}
+    onClose={onClose} /></ThemeProvider>);
+  const button = screen.getByRole('button', { name: '保存' });
+  await userEvent.click(button);
+  await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), 'error'));
+  expect(onClose).not.toHaveBeenCalled();
+  const select = screen.getByRole('combobox', { name: /担当スタッフ/ });
+  await userEvent.click(select);
+  await userEvent.clear(select);
+  await userEvent.type(select, '合成担当A');
+  await userEvent.click(await screen.findByRole('option', { name: '合成担当A' }));
+  await userEvent.click(button);
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save.mock.calls[1][0]).toEqual(save.mock.calls[0][0]);
+  expect(records.size).toBe(1);
+});
