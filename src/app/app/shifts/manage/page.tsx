@@ -477,6 +477,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                 staffs={staffs}
                 organizationId={currentOrg.id}
                 initialData={selectedPattern}
+                targetMonth={targetMonth}
             />
 
             <ShiftMonthClearDialog open={month.clearDialogOpen} targetMonth={targetMonth} clearMode={month.clearMode}
