@@ -32,6 +32,7 @@ export async function reviewBusinessAlertPreference(
     const changes = fields.filter(field => current.data[field] !== desired[field])
       .map(field => ({ field, before: current.data[field], after: desired[field] }));
     return { ...base, state: 'draft_only' as const, current: current.data, desired, changes,
+      candidate: { organization_id, current: current.data, desired },
       message: 'これは保存しない比較案です。設定状態は実配信の成功、受信権限、定期AI点検への同意を保証しません。既存の通知は本人の選択した種別・頻度に限ります。自動的な有効化・配信・再送は行いません。' };
   } catch {
     return held('本人の現在の通知設定を確認できませんでした。');

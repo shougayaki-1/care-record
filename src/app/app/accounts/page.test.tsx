@@ -337,3 +337,18 @@ it('opens a direct permissions link for the exact authorized membership, but nev
   view.rerender(<AccountsPage />);
   expect(screen.queryByTestId('individual-attendance-permissions')).toBeNull();
 });
+
+it('adopts a role candidate into the existing dialog and pins membership and expected role set on explicit save',async()=>{
+ const role='85000000-0000-4000-8000-000000000004';
+ const membership='85000000-0000-4000-8000-000000000005';
+ const available=[{id:role,name:'介護職員',color:null,is_preset:false,is_dangerous:false}];
+ render(<MemberRoleDialog orgId={org} selectedAccount={{...data.accountList[1],membershipId:membership}} currentUserId={actor} availableRoles={available} isOwner onClose={vi.fn()} onSuccess={vi.fn().mockResolvedValue(undefined)}/>);
+ fireEvent.click(screen.getByRole('button',{name:'AIのロール候補を確認'}));
+ fireEvent.change(screen.getByLabelText('ロール候補JSON'),{target:{value:JSON.stringify({candidate:{organization_id:org,account_id:target,current_role_ids:[],changes:[{operation:'add',role_id:role}]}})}});
+ fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+ expect(mocks.updateRoles).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'未保存のロール選択に反映'}));
+ expect(mocks.updateRoles).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'変更を保存'}));
+ await waitFor(()=>expect(mocks.updateRoles).toHaveBeenCalledExactlyOnceWith(org,target,[role],{membershipId:membership,expectedRoleIds:[]}));
+});

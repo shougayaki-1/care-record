@@ -2909,6 +2909,16 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_account_role_candidate: {
+        Args: {
+          p_expected_role_ids: string[]
+          p_membership_id: string
+          p_organization_id: string
+          p_role_ids: string[]
+          p_target_user_id: string
+        }
+        Returns: undefined
+      }
       apply_payroll_operation: {
         Args: {
           p_contract: string

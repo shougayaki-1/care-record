@@ -369,14 +369,21 @@ export async function getOrgRoles(orgId: string): Promise<ActionResult<{ id: str
   });
 }
 
-export async function updateMemberRoles(orgId: string, targetUserId: string, roleIds: string[]): Promise<ActionResult<void>> {
+export async function updateMemberRoles(orgId: string, targetUserId: string, roleIds: string[],
+  candidateBase?: { membershipId: string; expectedRoleIds: string[] }): Promise<ActionResult<void>> {
   return withActionResult('updateMemberRoles', async () => {
       const { userId, isOwner } = await assertOrgPermission(orgId, 'accounts');
       await assertDangerousRoleOwnerCheck(orgId, roleIds, isOwner);
       const sessionClient = await createSessionClient();
-      const { error } = await sessionClient.rpc('account_replace_member_roles', {
+      const { error } = candidateBase
+        ? await sessionClient.rpc('apply_account_role_candidate', {
           p_organization_id: orgId, p_target_user_id: targetUserId, p_role_ids: roleIds,
-      });
+          p_membership_id: candidateBase.membershipId, p_expected_role_ids: candidateBase.expectedRoleIds,
+        })
+        : await sessionClient.rpc('account_replace_member_roles', {
+          p_organization_id: orgId, p_target_user_id: targetUserId, p_role_ids: roleIds,
+        });
+      if (error?.code === '22023' && candidateBase) throw new ExpectedActionError('VALIDATION_ERROR', '現在の対象・ロールが候補と一致しません。対象の画面を開き直してください。');
       if (error) throw sanitizeDbError(error, 'action.accounts');
       await recordAuditEvent({ organizationId: orgId, actorId: userId, action: 'account.roles_update', resourceType: 'account', resourceId: targetUserId, details: { roleIds } });
   });

@@ -48,6 +48,7 @@ export function reviewClientAssignments(input: AssignmentInput, appOrigin: strin
   if (finalCount > 200) return held('担当数の上限を超える候補です。');
   return {
     ...base, state: 'draft_only' as const, changes: diff,
+    candidate: { organization_id, client_id, snapshot, changes },
     unchanged_count_in_supplied_snapshot: current.size - diff.filter(row => row.before !== null).length,
     message: '提示された情報だけの差分です。現在の担当・在籍・権限・未取得行は未確認です。画面の全件確認後に本人が編集・保存してください。通常交通費の未設定(null)と0円を区別し、当日の実績や給与は変更しません。',
   };

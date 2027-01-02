@@ -34,6 +34,8 @@ import {
 import { FormDocumentCandidate } from '@/components/clients/FormDocumentCandidate';
 import { FormBuilderTab } from '@/components/clients/FormBuilderTab';
 import { IntegrationsTab } from '@/components/clients/IntegrationsTab';
+import { AssignmentMcpCandidate } from '@/components/clients/AssignmentMcpCandidate';
+import { inspectAssignmentCandidate } from '@/features/mcp/settingsCandidate';
 import { StaffAssignmentTab } from '@/components/clients/StaffAssignmentTab';
 
 import { assignmentKey, isFormSchema, loadSettings } from './clientSettings';
@@ -77,6 +79,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
     const [templateId, setTemplateId] = useState(initial.templateId);
     const [savedForm, setSavedForm] = useState(initial.newForm ? null : JSON.stringify(initial.schema));
     const [savedAssignments, setSavedAssignments] = useState(assignmentKey(initial.ids, initial.costs));
+    const [assignmentCandidateAdopted, setAssignmentCandidateAdopted] = useState(false);
     const [savedTemplate, setSavedTemplate] = useState(initial.templateId.trim());
     const changedTabs = [savedForm !== JSON.stringify(formItems),
         savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()];
@@ -214,11 +217,19 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             setSavedForm(JSON.stringify(formItems));
             setMessage({ type: 'success', text: 'フォーム設定を保存しました！' });
         } else if (tabIndex === 1) {
+            if (assignmentCandidateAdopted) {
+                const latest = await loadSettings(orgId, clientId);
+                if (!active.current || latest.assignmentsBlocked || assignmentKey(latest.ids, latest.costs) !== savedAssignments) {
+                    setMessage({ type: 'error', text: '担当設定が変わりました。画面を開き直して現在の担当を確認してください。' });
+                    return;
+                }
+            }
             const costs = Object.fromEntries(assignedStaffIds
                 .filter(id => defaultTravelCosts[id])
                 .map(id => [id, Number(defaultTravelCosts[id])]));
             await readActionResult(saveClientAssignments(orgId, clientId, assignedStaffIds, costs));
             setSavedAssignments(assignmentKey(assignedStaffIds, defaultTravelCosts));
+            setAssignmentCandidateAdopted(false);
             setMessage({ type: 'success', text: '担当スタッフを更新しました！' });
         } else {
             await readActionResult(updateClientGoogleLink(orgId, clientId, { templateId }));
@@ -441,6 +452,13 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                 {tabIndex === 1 && (assignmentsBlocked ? (
                     <Alert severity="warning">現在の担当者一覧では確認できない割当があります。既存の割当を保護するため、担当スタッフの変更・保存を保留しています。記録フォームと帳票・連携は設定できます。</Alert>
                 ) : (
+                    <>
+                    <AssignmentMcpCandidate context={{organizationId:orgId,clientId,staff:allStaffs,ids:assignedStaffIds,costs:defaultTravelCosts}}
+                        disabled={unsaved || Boolean(busy)} onAdopt={raw => {
+                            if (unsaved || busy || locked.current || !active.current) throw Error('現在の設定を確認してください。');
+                            const plan = inspectAssignmentCandidate(raw,{organizationId:orgId,clientId,staff:allStaffs,ids:assignedStaffIds,costs:defaultTravelCosts});
+                            setAssignedStaffIds(plan.ids); setDefaultTravelCosts(plan.costs); setAssignmentCandidateAdopted(true);
+                        }} />
                     <StaffAssignmentTab
                         allStaffs={allStaffs}
                         assignedStaffIds={assignedStaffIds}
@@ -449,6 +467,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         setDefaultTravelCosts={setDefaultTravelCosts}
                         permissionHints={permissionHints}
                     />
+                    </>
                 ))}
                 </Box>
                 <Box role="tabpanel" id="client-settings-panel-2" aria-labelledby="client-settings-tab-2" hidden={tabIndex !== 2}>

@@ -272,3 +272,22 @@ describe('ClientSettingsPage', () => {
     expect(updateClientGoogleLink).not.toHaveBeenCalled();
   });
 });
+
+it('adopts MCP assignment changes only against full current set, preserving untouched zero',async()=>{
+ const org='86300000-0000-4000-8000-000000000001',client='86300000-0000-4000-8000-000000000002',a='86300000-0000-4000-8000-000000000003',b='86300000-0000-4000-8000-000000000004';
+ mocks.workspace.currentOrg.id=org;mocks.params.id=client;
+ mocks.responses.staffs={data:[{id:a,name:'職員A',user_id:null},{id:b,name:'職員B',user_id:null}],count:2,error:null};
+ mocks.responses.assignments={data:[{staff_id:a,helper_id:null,default_travel_cost_yen:null},{staff_id:b,helper_id:null,default_travel_cost_yen:0}],count:2,error:null};
+ vi.mocked(saveClientAssignments).mockResolvedValue({ok:true,data:{success:true}});
+ render(<ClientSettingsPage />);
+ fireEvent.click(await screen.findByText('担当スタッフ'));
+ fireEvent.click(screen.getByRole('button',{name:'AIの担当候補を確認'}));
+ fireEvent.change(screen.getByLabelText('担当候補JSON'),{target:{value:JSON.stringify({candidate:{organization_id:org,client_id:client,snapshot:{completeness:'complete_claimed',assignments:[{staff_id:a,default_travel_cost_yen:null},{staff_id:b,default_travel_cost_yen:0}]},changes:[{operation:'change_cost',staff_id:a,default_travel_cost_yen:55}]}})}});
+ fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+ expect(saveClientAssignments).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'未保存の担当設定に反映'}));
+ expect(saveClientAssignments).not.toHaveBeenCalled();
+ fireEvent.click(saveButton());
+ await screen.findByText('担当スタッフを更新しました！');
+ expect(saveClientAssignments).toHaveBeenCalledExactlyOnceWith(org,client,[a,b],{[a]:55,[b]:0});
+});

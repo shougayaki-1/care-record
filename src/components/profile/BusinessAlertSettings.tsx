@@ -3,6 +3,8 @@ import { useEffect, useId, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, CheckboxGroupField, PageSection, RadioGroupField, SwitchField } from '@/components/ui';
 import { getBusinessAlertPreferences, setBusinessAlertPreferences } from '@/app/actions/mcpBusinessAlerts';
+import { BusinessAlertMcpCandidate } from './BusinessAlertMcpCandidate';
+import { inspectAlertCandidate, samePreferences } from '@/features/mcp/settingsCandidate';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
@@ -23,6 +25,7 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   const [saveFailure, setSaveFailure] = useState<{ message: string; needsRecovery: boolean } | null>(null);
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [candidateAdopted, setCandidateAdopted] = useState(false);
   useEffect(() => {
     let active = true;
     void readPreferences(organizationId).then(result => {
@@ -57,9 +60,18 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     if (!value || !hasChanges || saving || categoriesMissing) return;
     setSaveFailure(null); setSuccess(false); setSaving(true);
     try {
+      if (candidateAdopted && savedValue) {
+        const latest=await readPreferences(organizationId);
+        if (!samePreferences(latest,savedValue)) {
+          setValue(latest);setSavedValue(latest);setCandidateAdopted(false);
+          setSaveFailure({message:'通知設定が変更されました。現在の設定を確認してください。',needsRecovery:false});
+          return;
+        }
+      }
       const saved = await readActionResult(setBusinessAlertPreferences(organizationId, value));
       setValue(saved);
       setSavedValue(saved);
+      setCandidateAdopted(false);
       setSuccess(true);
     }
     catch (err) { setSaveFailure({ message: getActionErrorMessage(err), needsRecovery: needsActionRecovery(err) }); }
@@ -84,6 +96,11 @@ function Settings({ organizationId, organizationName }: { organizationId: string
         </Alert>
       )
     ) : <>
+      {savedValue&&<BusinessAlertMcpCandidate organizationId={organizationId} current={savedValue} disabled={saving||hasChanges} onAdopt={raw=>{
+        if(saving||hasChanges)throw Error('現在の設定を確認してください。');
+        const plan=inspectAlertCandidate(raw,organizationId,savedValue);
+        update(plan.desired);setCandidateAdopted(true);
+      }}/>}
       <Box>
         <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving}
           slotProps={{ input: { 'aria-describedby': savedValue ? receiptStatusId : undefined } }}
