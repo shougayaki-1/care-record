@@ -3425,6 +3425,10 @@ export type Database = {
         Args: { p_proposal_id: string }
         Returns: Json
       }
+      get_mcp_shift_update_batch_result: {
+        Args: { p_batch_id: string; p_organization_id: string }
+        Returns: Json
+      }
       get_mcp_shift_update_result: {
         Args: { p_organization_id: string; p_proposal_id: string }
         Returns: Json
@@ -3747,6 +3751,16 @@ export type Database = {
           p_end: string
           p_organization_id: string
           p_staff_id: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      propose_mcp_shift_create_segments: {
+        Args: {
+          p_client_id: string
+          p_end: string
+          p_organization_id: string
+          p_segments: Json
           p_start: string
         }
         Returns: Json

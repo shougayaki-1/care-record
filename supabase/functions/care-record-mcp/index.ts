@@ -41,6 +41,8 @@ import { recordPrefillInput, prepareRecordPrefill } from '../_shared/mcp-record-
 import { candidateReviewResourceUri, candidateReviewHtml } from '../_shared/mcp-candidate-review-app.ts';
 import { preparePayrollOperationSelector,preparePayrollOperation,payrollOperationReceiptSelector,readPayrollOperationReceipt } from '../_shared/mcp-payroll-operation.ts';
 
+import { roleAssignmentDraftInput, prepareRoleAssignmentDraft } from '../_shared/mcp-role-assignment-draft.ts';
+
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
 const shortText = z.string().max(255);
@@ -226,6 +228,16 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async args => observeMcpTool('prepare_internal_work_prefill', async () => {
       const output=await prepareInternalWorkPrefill(args,()=>supabase.rpc('list_mcp_workspaces'),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
+    server.registerTool('prepare_role_update', {
+      title:'アカウントのロール増減候補',
+      description:'明示された現在ロールIDと増減だけを比較する保存しない案です。対象・現在権限・危険性はWebで本人が確認し、正式保存します。自己・オーナー・危険ロールの候補反映なし。',
+      inputSchema:roleAssignmentDraftInput,
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('prepare_role_update',async()=>{
+      await requireImportWorkspace(args.organization_id,()=>supabase.rpc('list_mcp_workspaces'));
+      const output=prepareRoleAssignmentDraft(args,appOrigin??null);
       return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
     }));
     server.registerTool('prepare_client_assignments', {
@@ -713,6 +725,19 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
+    server.registerTool('propose_shift_create_segments', {
+      _meta:{ui:{resourceUri:shiftAppResourceUri},'ui/resourceUri':shiftAppResourceUri},
+      title:'複数区間のシフト作成案を確認',
+      description:'利用者、開始終了日時、確認済みの全区間、役割とスタッフを指定して本人確認用の案を作ります。正規Webで本人が確認するまでシフトは登録されません。',
+      inputSchema:z.object({organization_id:uuid,client_id:uuid,start_at:z.iso.datetime({offset:true}),end_at:z.iso.datetime({offset:true}),
+        segments:z.array(z.strictObject({start_at:z.iso.datetime({offset:true}),end_at:z.iso.datetime({offset:true}),service_type_id:uuid.nullable().optional(),staffs:z.array(z.strictObject({staff_id:uuid,staff_role_id:uuid.nullable().optional()})).min(1).max(20)})).min(1).max(32)}),
+      annotations:{readOnlyHint:false,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('propose_shift_create_segments',async()=>{
+      const {data,error}=await supabase.rpc('propose_mcp_shift_create_segments',{p_organization_id:args.organization_id,p_client_id:args.client_id,p_start:args.start_at,p_end:args.end_at,p_segments:args.segments});
+      if(error||!data)throw new Error(connectionError);
+      const output={...data,review_url:appOrigin&&data.proposal_id?`${appOrigin}/app/mcp-shift-confirmation/${data.proposal_id}`:null};
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
     server.registerTool('get_shift_create_result', {
       title: 'シフト作成結果を確認',
       description: '確認待ちの案について、本人による確認後の作成結果とGoogle同期状態を取得します。',
@@ -777,9 +802,9 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('prepare_shift_cancel', {
       _meta: {ui: {resourceUri:shiftAppResourceUri}, 'ui/resourceUri':shiftAppResourceUri},
-      title: 'シフト取消・論理削除の確認案を作成',
-      description: '指定されたシフトの取消または論理削除の案を作ります。本人が CareRecord の画面で内容を確認するまで実行されません。操作は本人に確認し推測しないでください。関連記録は保持されます。',
-      inputSchema: z.object({ organization_id: uuid, shift_id: uuid, operation: z.enum(['cancel', 'soft_delete']), reason: z.string().max(500) }),
+      title: 'シフト取消・復元・論理削除の確認案を作成',
+      description: '指定されたシフトの取消、取消済みからの復元または論理削除の案を作ります。削除済みは復元できません。本人が CareRecord の画面で内容を確認するまで実行されません。操作は本人に確認し推測しないでください。関連記録は保持されます。',
+      inputSchema: z.object({ organization_id: uuid, shift_id: uuid, operation: z.enum(['cancel', 'soft_delete','restore']), reason: z.string().max(500) }),
       annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('prepare_shift_cancel', async () => {
       const { data, error } = await supabase.rpc('prepare_mcp_shift_cancel', { p_organization_id: args.organization_id, p_shift_id: args.shift_id, p_operation: args.operation, p_reason: args.reason });
@@ -789,7 +814,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('get_shift_cancel_result', {
-      title: 'シフト取消・削除の確認結果を取得',
+      title: 'シフト取消・復元・削除の確認結果を取得',
       description: '本人の確認待ち、実行済み、期限切れ、対象変更と Google 同期の状態を確認します。',
       inputSchema: z.object({ organization_id: uuid, proposal_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
@@ -842,6 +867,16 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
+    server.registerTool('get_shift_update_batch_result', {
+      title:'複数シフトの個別変更結果を取得',
+      description:'指定した本人の一括変更案の個別確認結果を取得します。未選択・未確認・試行失敗・現在の結果を区別します。',
+      inputSchema:z.object({organization_id:uuid,batch_id:uuid}),
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('get_shift_update_batch_result',async()=>{
+      const {data,error}=await supabase.rpc('get_mcp_shift_update_batch_result',{p_organization_id:args.organization_id,p_batch_id:args.batch_id});
+      if(error)throw new Error(connectionError);
+      return {structuredContent:{result:data},content:[{type:'text',text:JSON.stringify({result:data})}]};
+    }));
     server.registerTool('get_shift_update_result', {
       title: 'シフト変更の確認結果を取得',
       description: '本人の確認待ち、変更済み、期限切れ、対象変更と Google 同期の状態を確認します。',
