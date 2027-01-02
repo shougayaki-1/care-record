@@ -22,7 +22,7 @@ import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
 import { readClientRecordForm } from '../_shared/mcp-client-record-form.ts';
 import { recordEntryGuidance, recordWorkflowGuidance, editProposalReviewUrl, editReceiptGuidance } from '../_shared/mcp-record-workflow.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
-import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
+import { normalImportRecordUrl, importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
   parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
 
 const template = formTemplate as FormItem[];
@@ -822,7 +822,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('find_import_shift_candidates', {
       title: '読み取り記録と照合するシフト候補を検索',
-      description: '確認済みの利用者IDと開始・終了時刻で、閲覧できるシフトの重なりを調べます。候補が1件でも自動選択・紐付けは行いません。この結果は候補送信の許可ではありません。',
+      description: '確認済みの利用者IDと開始・終了時刻で、閲覧できるシフトの重なりを調べます。候補が1件でも自動選択・紐付けは行いません。この結果は候補送信の許可ではありません。担当制のAI候補送信は未対応です。本人が対象を選んで正規Webで通常入力できます。',
       inputSchema: z.object({ organization_id: uuid, client_id: uuid, start_at: z.iso.datetime({ offset: true }), end_at: z.iso.datetime({ offset: true }),
         offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
@@ -854,7 +854,10 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       const candidates = matchImportShifts(data.shifts, start, end);
       if (candidates === null) throw new Error(connectionError);
       const nextOffset = data.has_more && args.offset + 100 <= 10000 ? args.offset + 100 : null;
-      const output = { candidates, has_more: data.has_more, next_offset: nextOffset,
+      const output = { candidates: candidates.map(candidate => ({
+          ...candidate, normal_record_url: normalImportRecordUrl(appOrigin, args.client_id, candidate),
+        })), has_more: data.has_more, next_offset: nextOffset,
+        submission_authorization: 'unverified',
         message: importShiftReadGuidance(candidates.length, data.has_more, nextOffset) };
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));

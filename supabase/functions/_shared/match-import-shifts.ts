@@ -53,9 +53,25 @@ export function importShiftReadGuidance(count: number, hasMore: boolean, nextOff
   const next = !hasMore ? '' : nextOffset === null
     ? '検索上限に達しました。期間を絞って検索し直してください。'
     : '続きのページがあります。';
-  return result + next + '利用者と日時を原本で確認してください。候補の自動選択、記録への紐付け、送信権限の確認は行っていません。';
+  return result + next + '利用者と日時を原本で確認してください。候補の自動選択、記録への紐付け、送信権限の確認は行っていません。担当制のAI候補送信は現在利用できません。通常の記録画面で原本と対象を確認してください。';
 }
 
 export function japanBusinessDate(value: number): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+}
+
+
+/** A link to the existing ordinary Web entry, never a submission or assignment proof.
+ *  Only call for a returned candidate after the read RPC's organization/client binding checks.
+ */
+export function normalImportRecordUrl(appOrigin: string | undefined, clientId: string, shift: ImportShift): string | null {
+  const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+  if (shift.status !== 'published' || !uuid.test(clientId) || !uuid.test(shift.id)) return null;
+  try {
+    const origin = new URL(appOrigin ?? '');
+    if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) return null;
+    const url = new URL('/app/record/' + clientId, origin);
+    url.searchParams.set('shiftId', shift.id);
+    return url.href;
+  } catch { return null; }
 }
