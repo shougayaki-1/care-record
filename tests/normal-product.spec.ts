@@ -14,7 +14,21 @@ async function enter(page: Page, user: User, section: 'work' | 'me') {
   await login(page, user.email, user.password);
   await clickMenu(page, section === 'me' ? 'マイ勤怠' : '勤怠管理');
   await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/' + section);
+  // A URL change or a closing mobile drawer does not establish that the
+  // authorized destination has rendered and is ready for the next operation.
+  const main = page.getByRole('main');
+  if (section === 'work') {
+    await expect(main.getByRole('tab', { name: '日々の確認', exact: true })).toBeVisible();
+  } else {
+    await expect(main.getByRole('link', { name: '自分の給与明細', exact: true })).toBeVisible();
+  }
+  const menuButton = page.getByRole('button', { name: 'メニューを開く', exact: true });
+  if (await page.getByRole('button', { name: 'メニューを開く', exact: true, includeHidden: true }).count()) {
+    await expect(menuButton).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '業務メニュー', exact: true, includeHidden: true })).toBeHidden();
+  }
   await expect(page.getByRole('navigation', { name: /^(業務メニュー|勤怠・給与のメニュー)$/ })).toBeVisible();
+  await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/' + section);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 

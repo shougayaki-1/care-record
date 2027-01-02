@@ -1,9 +1,9 @@
 'use client';
 
-import { useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from 'react';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
@@ -58,20 +58,81 @@ function SettingsChoice({ entry, select }: { entry: Entry; select: (pane: Pane) 
 
 type BlockerResult = Extract<Awaited<ReturnType<typeof getPayrollSettingsBlockers>>, {ok:true}>['data'];
 
-// No automatic query: opening settings never traverses the monthly register.
-// Only this explicit check or an explicit page change requests a fresh page.
-function SettingsBlockers({ org, month }: { org: string; month: string }) {
+// A one-shot, same-document position hint: never store results, payroll amounts
+// or the selected person's details in browser storage/URL. The only history
+// state is an opaque receipt; the current server action still authorizes the read.
+const blockerReturnKey = 'careRecordBlockerReturn';
+type BlockerReturn = { token: string; scope: string; lifetime: AbortSignal; expires: number;
+  month: string; page: number; rowHref: string; origin: string; editor: string; menu?: string };
+let blockerReturn: BlockerReturn | undefined;
+
+function locationKey(url: URL) {
+  const query = new URLSearchParams(url.search);
+  query.sort();
+  return url.pathname + '?' + query.toString();
+}
+
+function validBlockerReturn(scope: string) {
+  const entry = blockerReturn;
+  if (!entry || entry.scope !== scope || entry.lifetime.aborted || entry.expires <= Date.now()) {
+    blockerReturn = undefined;
+    return undefined;
+  }
+  return entry;
+}
+
+function rememberBlockerReturn(scope: string, month: string, page: number, rowHref: string) {
+  const editor = new URL(rowHref, window.location.origin);
+  if (editor.origin !== window.location.origin || editor.pathname !== '/app/attendance-v2/settings/payroll') return false;
+  try {
+    const token = crypto.randomUUID();
+    blockerReturn = { token, scope, month, page, rowHref, origin: locationKey(new URL(window.location.href)),
+      editor: locationKey(editor), lifetime: captureWorkspaceSession(), expires: Date.now() + 30 * 60_000 };
+    window.history.replaceState({ ...window.history.state, [blockerReturnKey]: token }, '', window.location.href);
+    return true;
+  } catch {
+    blockerReturn = undefined;
+    return false;
+  }
+}
+
+function blockerMenuReceipt(scope: string, menu: URL) {
+  const entry = validBlockerReturn(scope);
+  if (!entry || entry.editor !== locationKey(new URL(window.location.href))) return null;
+  entry.menu = locationKey(menu);
+  return { [blockerReturnKey]: entry.token };
+}
+
+function takeBlockerReturn(scope: string) {
+  const entry = validBlockerReturn(scope);
+  const current = locationKey(new URL(window.location.href));
+  if (!entry || window.history.state?.[blockerReturnKey] !== entry.token ||
+    (current !== entry.origin && current !== entry.menu)) return undefined;
+  blockerReturn = undefined;
+  return entry;
+}
+
+// Initial settings never traverses the monthly register. Only an explicit
+// check/page change or returning from an explicitly opened condition editor
+// re-reads the same authorized month and page.
+function SettingsBlockers({ org, month, scope }: { org: string; month: string; scope: string }) {
+  const router = useRouter();
   const [data, setData] = useState<BlockerResult>();
+  const [checkedMonth, setCheckedMonth] = useState(month);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const busy = useRef(false);
-  async function check(page = 0) {
+  const resultArea = useRef<HTMLElement>(null);
+  const focusReturn = useRef<BlockerReturn | undefined>(undefined);
+  const check = useCallback(async (page: number, readMonth: string, returning?: BlockerReturn) => {
     if (busy.current) return;
     busy.current = true;
     const lifetime = captureWorkspaceSession();
+    focusReturn.current = returning;
+    setCheckedMonth(readMonth);
     setLoading(true); setData(undefined); setError(false);
     try {
-      const result = await readActionResult(getPayrollSettingsBlockers(org, month, page));
+      const result = await readActionResult(getPayrollSettingsBlockers(org, readMonth, page));
       if (!lifetime.aborted) setData(result);
     } catch {
       if (!lifetime.aborted) setError(true);
@@ -79,24 +140,50 @@ function SettingsBlockers({ org, month }: { org: string; month: string }) {
       busy.current = false;
       if (!lifetime.aborted) setLoading(false);
     }
+  }, [org]);
+  useEffect(() => {
+    // Only consume on committed navigation, after its history receipt is set.
+    const timer = window.setTimeout(() => {
+      const receipt = takeBlockerReturn(scope);
+      if (receipt) void check(receipt.page, receipt.month, receipt);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [scope, check]);
+  useEffect(() => {
+    if (loading || (!data && !error) || !focusReturn.current) return;
+    const receipt = focusReturn.current;
+    focusReturn.current = undefined;
+    if (receipt.lifetime.aborted) return;
+    const row = Array.from(resultArea.current?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
+      .find(link => link.getAttribute('href') === receipt.rowHref);
+    (row ?? resultArea.current?.querySelector<HTMLElement>('[role="status"]'))?.focus();
+  }, [data, error, loading]);
+
+  function openCondition(event: MouseEvent<HTMLElement>, href: string, page: number) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (rememberBlockerReturn(scope, checkedMonth, page, href)) {
+      event.preventDefault();
+      router.push(href);
+    }
   }
-  return <Box component="section" aria-label="給与設定の不足確認">
-    <AppButton variant="text" loading={loading} disabled={loading} onClick={() => void check()}>給与設定の不足を確認</AppButton>
-    {error && <Typography color="text.secondary" variant="body2" role="status">当月分の設定確認事項を取得できませんでした。</Typography>}
+
+  return <Box component="section" ref={resultArea} aria-label="給与設定の不足確認">
+    <AppButton variant="text" loading={loading} disabled={loading} onClick={() => void check(0, month)}>給与設定の不足を確認</AppButton>
+    {error && <Typography color="text.secondary" variant="body2" role="status" tabIndex={-1}>{checkedMonth}締め分の設定確認事項を取得できませんでした。</Typography>}
     {data && <Stack spacing={1}>
-      <Typography variant="body2" role="status">{month}締め　{!data.enabled ? '利用停止中のため確認対象外' :
+      <Typography variant="body2" role="status" tabIndex={-1}>{checkedMonth}締め　{!data.enabled ? '利用停止中のため確認対象外' :
         data.total ? '設定の確認事項 '+data.total+'件（'+(data.page*12+1)+'〜'+(data.page*12+data.rows.length)+'件）' :
           '担当範囲の給与一覧で確認できる設定不足はありません。'}</Typography>
       {data.rows.length > 0 && <Stack component="ul" sx={{ p:0, m:0, listStyle:'none', borderTop:1, borderColor:'divider' }}>
         {data.rows.map((item, i) => <Box component="li" key={item.href+i} sx={{ borderBottom:1, borderColor:'divider', py:1, px:1.5 }}>
           <Typography fontWeight={500}>{item.name}　{item.period}</Typography>
           <Typography variant="body2">{item.reason}</Typography>
-          <AppButton variant="text" href={item.href}>確認する</AppButton>
+          <AppButton variant="text" href={item.href} onClick={event => openCondition(event, item.href, data.page)}>確認する</AppButton>
         </Box>)}
       </Stack>}
       <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center">
-        {data.page > 0 && <AppButton variant="text" onClick={() => void check(data.page-1)}>前へ</AppButton>}
-        {(data.page+1)*12 < data.total && <AppButton variant="text" onClick={() => void check(data.page+1)}>次へ</AppButton>}
+        {data.page > 0 && <AppButton variant="text" onClick={() => void check(data.page-1, checkedMonth)}>前へ</AppButton>}
+        {(data.page+1)*12 < data.total && <AppButton variant="text" onClick={() => void check(data.page+1, checkedMonth)}>次へ</AppButton>}
       </Stack>
     </Stack>}
   </Box>;
@@ -140,7 +227,9 @@ export function AttendanceSettingsPanels({
     if (persistChoice) {
       const url = new URL(window.location.href);
       url.searchParams.set('settingsPane', id);
-      window.history.replaceState(null, '', url.pathname + url.search);
+      const receipt = id === 'menu' && active === 'payroll' && canPayroll && payrollWorkspace?.org === org
+        ? blockerMenuReceipt(payrollWorkspace.key, url) : null;
+      window.history.replaceState(receipt, '', url.pathname + url.search);
     }
   }
   const groups: { title: string; entries: Entry[] }[] = [
@@ -163,7 +252,7 @@ export function AttendanceSettingsPanels({
     {denied && <Typography color="text.secondary" role="status">指定された設定は現在の権限では編集できません。設定の担当者に確認してください。</Typography>}
     {active === 'menu' ? <Stack spacing={3}>
       {showPayrollPreparation && canPayroll && payrollWorkspace?.org === org && <Box>
-        <SettingsBlockers key={payrollWorkspace.key} org={org} month={currentMonth()} />
+        <SettingsBlockers key={payrollWorkspace.key} org={org} month={currentMonth()} scope={payrollWorkspace.key} />
         <AppButton variant="text" href={payrollHref({ month: currentMonth(), staff: 'all', filter: 'all', page: 0, status: 'prepare' })}>
           給与計算の準備を確認
         </AppButton>

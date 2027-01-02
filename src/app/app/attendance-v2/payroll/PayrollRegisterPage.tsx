@@ -416,7 +416,7 @@ function Register({ org }: { org: string }) {
         const next = monthOf(monthRange(month, 1).start);
         if (validMonth(next)) changeScope({ month: next, filter: 'all' });
       }}><ChevronRightIcon /></IconButton></span></Tooltip>
-      <Tooltip title="給与一覧を更新"><span><IconButton disabled={busy} aria-disabled={locked} aria-label="給与一覧を更新"
+      <Tooltip title="給与一覧を更新" disableInteractive><span><IconButton disabled={busy} aria-disabled={locked} aria-label="給与一覧を更新"
         sx={{ '&[aria-disabled="true"]': { color: 'text.secondary', cursor: 'progress' } }} onClick={() => {
         if (locked) return;
         if (active && !active.canManage) viewerReload.current++;

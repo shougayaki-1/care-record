@@ -313,3 +313,52 @@ it.each([true, false])('returns an initially unregistered row to the current aut
   });
   expect(state.save).toHaveBeenCalledOnce();
 });
+
+it.each(['unique', 'multiple-rows', 'different-contract', 'different-start', 'new-start', 'multiple-terms', 'read-only'] as const)(
+  'returns a corrected initially unregistered row only after an exact canonical read (%s)', async scenario => {
+    const savedTerm = rate('saved-term', contract, '1200');
+    const revision = rate('revision', contract, '1300');
+    const otherContract = '60000000-0000-4000-8000-000000000004';
+    const correctedTerm = scenario === 'different-contract' ? { ...revision, contractId: otherContract }
+      : scenario === 'different-start' || scenario === 'new-start' ? { ...revision, from: '2027-01-02' } : revision;
+    state.params = new URLSearchParams({ payrollMonth: '2027-01', payrollRow: person + '///', payrollStaff: 'all' });
+    state.register.mockResolvedValueOnce(register({ staffId: person, canManage: true, reason: 'terms' }))
+      .mockResolvedValueOnce(register(row))
+      .mockResolvedValue(scenario === 'multiple-rows' ? register(row, {
+        ...row, periodStart: '2026-12-16', periodEnd: '2027-01-16',
+      }) : scenario === 'different-contract' ? register({ ...row, contractId: otherContract })
+        : scenario === 'read-only' ? register({ ...row, canManage: false }) : register(row));
+    state.read.mockResolvedValueOnce(snapshot([])).mockResolvedValueOnce(snapshot([savedTerm]))
+      .mockResolvedValue(snapshot([{ ...savedTerm, active: scenario === 'new-start' }, correctedTerm,
+        ...(scenario === 'multiple-terms' ? [correctedTerm] : [])]));
+    state.save.mockResolvedValueOnce({ ok: true, data: { status: 'recorded', id: savedTerm.id } })
+      .mockResolvedValue({ ok: true, data: { status: 'recorded', id: revision.id } });
+    render(page({ staff: person, month: '2027-01', inSettings: true }));
+    await screen.findByText(/期間未設定・未計算/);
+    fireEvent.change(screen.getByLabelText(/適用開始日/), { target: { value: '2027-01-01' } });
+    await chooseCondition('給与の計算方法', 'CareRecordで算定');
+    await chooseCondition('締日', '月末');
+    await chooseCondition('給与区分', '時給');
+    fireEvent.change(screen.getByLabelText(/^時給（円）/), { target: { value: '1200' } });
+    fireEvent.click(screen.getByRole('button', { name: '給与条件を保存' }));
+    await screen.findByText('設定の変更履歴');
+    const back = () => new URL(screen.getByRole('link', { name: '給与一覧へ' }).getAttribute('href')!, 'https://example.invalid');
+    await waitFor(() => expect(back().searchParams.get('payrollRow')).toBe(period));
+    fireEvent.change(screen.getByLabelText(/^時給（円）/), { target: { value: '1300' } });
+    if (scenario === 'new-start') fireEvent.change(screen.getByLabelText(/適用開始日/), { target: { value: '2027-01-02' } });
+    fireEvent.change(screen.getByLabelText(/変更理由/), { target: { value: '合成訂正' } });
+    fireEvent.click(screen.getByRole('button', { name: '給与条件を保存' }));
+    await waitFor(() => expect(state.save).toHaveBeenNthCalledWith(2, 'office', expect.objectContaining({
+      staffId: person, contractId: contract, previous: savedTerm.id, from: scenario === 'new-start' ? '2027-01-02' : savedTerm.from,
+      policy: expect.objectContaining({ baseYen: '1300' }),
+    })));
+    await waitFor(() => expect(screen.getByDisplayValue('1300')).toBeTruthy());
+    await waitFor(() => {
+      const destination = back();
+      expect(destination.searchParams.get('payrollMonth')).toBe('2027-01');
+      expect(destination.searchParams.get('payrollStaff')).toBe(person);
+      expect(destination.searchParams.get('payrollRow')).toBe(scenario === 'unique' ? period : null);
+      expect(destination.searchParams.get('payrollPeriod')).toBe(scenario === 'unique' ? '2027-01-01_2027-02-01' : null);
+    });
+    expect(state.save).toHaveBeenCalledTimes(2);
+  });

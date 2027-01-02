@@ -2,15 +2,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AttendanceSettingsPanels, AttendanceSettingsWorkspace } from './AttendanceSettingsWorkspace';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
-const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers:vi.fn(), params: new URLSearchParams() }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'office' }, userId:'synthetic-user', status:'ready' }) }));
+const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers:vi.fn(), params: new URLSearchParams(), push: vi.fn(), org: 'office', canPayroll: true }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params, useRouter: () => ({ push: mocks.push }) }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: mocks.org }, userId:'synthetic-user', status:'ready' }) }));
 vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: mocks.blockers }));
 vi.mock('@/features/attendance/AttendanceNavigation', async () => {
   const { createContext } = await import('react');
   return { OfficeChanged: createContext(null), useAttendancePermission: () => ({
-    owner:true, work_settings:true, attendance:true, payroll_manage:true, payroll_read:true,
+    owner:true, work_settings:true, attendance:true, payroll_manage:mocks.canPayroll, payroll_read:mocks.canPayroll,
   }) };
 });
 vi.mock('@/features/attendance/AttendanceSettingsPanel', () => ({
@@ -28,7 +29,7 @@ vi.mock('./payroll/PayrollSettingsPage', () => ({
     return <div>給与条件の編集</div>;
   },
 }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.params = new URLSearchParams(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.params = new URLSearchParams(); mocks.org = 'office'; mocks.canPayroll = true; invalidateWorkspaceSession(); window.history.replaceState(null, '', '/'); });
 
 it('opens no editor on the landing and preserves existing work input through its item menu', () => {
   render(<AttendanceSettingsPanels org="office" owner canWork canPayroll />);
@@ -141,4 +142,79 @@ it('does not claim a successful check from a read failure', async () => {
   await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('取得できませんでした'));
   expect(screen.queryByText(/設定不足はありません/)).toBeNull();
   expect(screen.getByRole('button',{name:'給与条件'})).toBeTruthy();
+});
+
+
+const blockerRow = { name: '設定未登録職員', period: '期間未設定', reason: '給与条件を設定してください。',
+  href: '/app/attendance-v2/settings/payroll?staff=example&month=2027-01' };
+
+async function openSecondBlockerPage() {
+  window.history.replaceState(null, '', '/app/attendance-v2/settings');
+  mocks.blockers.mockResolvedValueOnce({ok:true,data:{enabled:true,page:0,total:13,
+    rows:Array.from({length:12},(_,i)=>({...blockerRow,name:blockerRow.name+i}))}})
+    .mockResolvedValueOnce({ok:true,data:{enabled:true,page:1,total:13,rows:[blockerRow]}});
+  const view = render(<AttendanceSettingsWorkspace />);
+  fireEvent.click(screen.getByRole('button',{name:'給与設定の不足を確認'}));
+  expect(await screen.findByText(/13件（1〜12件）/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'次へ'}));
+  expect(await screen.findByText(/13件（13〜13件）/)).toBeTruthy();
+  const month = mocks.blockers.mock.calls[1][1] as string;
+  fireEvent.click(screen.getByRole('link',{name:'確認する'}));
+  expect(mocks.push).toHaveBeenCalledExactlyOnceWith(blockerRow.href);
+  const source = { state: window.history.state, href: window.location.pathname + window.location.search };
+  view.unmount();
+  window.history.pushState(null,'',blockerRow.href);
+  mocks.params = new URLSearchParams(window.location.search);
+  return { month, source };
+}
+
+it('rechecks an explicitly visited blocker on return to settings, clamping the old page and focusing the summary when it disappeared', async () => {
+  const { month } = await openSecondBlockerPage();
+  mocks.blockers.mockResolvedValueOnce({ok:true,data:{enabled:true,page:0,total:12,
+    rows:Array.from({length:12}, (_,i)=>({...blockerRow,name:'別職員'+i,href:'/other/'+i}))}});
+  render(<AttendanceSettingsWorkspace initialPane="payroll" payrollTarget={{staff:'example',month}} />);
+  expect(mocks.blockers).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button',{name:'設定へ戻る'}));
+  const summary = await screen.findByText(/12件（1〜12件）/);
+  expect(mocks.blockers).toHaveBeenCalledTimes(3);
+  expect(mocks.blockers).toHaveBeenLastCalledWith('office',month,1);
+  expect(screen.queryByText(blockerRow.name)).toBeNull();
+  await waitFor(()=>expect(document.activeElement).toBe(summary));
+  expect(screen.queryByRole('button',{name:'前へ'})).toBeNull();
+  fireEvent(window,new Event('focus'));
+  expect(mocks.blockers).toHaveBeenCalledTimes(3);
+});
+
+it('rechecks only the explicit browser return receipt and restores focus to the matching current blocker if it remains', async () => {
+  const { month, source } = await openSecondBlockerPage();
+  mocks.blockers.mockResolvedValueOnce({ok:true,data:{enabled:true,page:1,total:13,rows:[blockerRow]}});
+  window.history.replaceState(source.state, '', source.href);
+  mocks.params = new URLSearchParams(window.location.search);
+  render(<AttendanceSettingsWorkspace />);
+  const link = await screen.findByRole('link',{name:'確認する'});
+  expect(mocks.blockers).toHaveBeenCalledTimes(3);
+  expect(mocks.blockers).toHaveBeenLastCalledWith('office', month, 1);
+  await waitFor(()=>expect(document.activeElement).toBe(link));
+});
+
+it('does not carry a prior blocker check across a workspace boundary or a fresh settings entry', async () => {
+  const { month, source } = await openSecondBlockerPage();
+  window.history.replaceState(null, '', source.href);
+  mocks.params = new URLSearchParams(window.location.search);
+  const fresh = render(<AttendanceSettingsWorkspace />);
+  await new Promise(resolve => setTimeout(resolve,10));
+  expect(mocks.blockers).toHaveBeenCalledTimes(2);
+  fresh.unmount();
+  invalidateWorkspaceSession();
+  mocks.org = 'other-office';
+  window.history.replaceState(source.state, '', source.href);
+  const other = render(<AttendanceSettingsWorkspace />);
+  await new Promise(resolve => setTimeout(resolve,10));
+  expect(mocks.blockers).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(blockerRow.name)).toBeNull();
+  other.unmount();
+  mocks.org = 'office'; mocks.canPayroll = false;
+  render(<AttendanceSettingsWorkspace initialPane="payroll" payrollTarget={{staff:'example',month}}/>);
+  expect(screen.queryByRole('button',{name:'給与設定の不足を確認'})).toBeNull();
+  expect(mocks.blockers).toHaveBeenCalledTimes(2);
 });

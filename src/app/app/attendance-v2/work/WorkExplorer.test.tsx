@@ -385,7 +385,12 @@ it('締め後の差分と訂正理由を表示し、同じ職員・期間の前�
   const close = button('訂正後の勤務を締める');
   expect(close.hasAttribute('disabled')).toBe(true);
   fireEvent.change(screen.getByLabelText(/^締め直す理由/),{target:{value:reason}});
-  fireEvent.click(close);
+  fireEvent.click(screen.getByRole('tab',{name:'勤務実績'}));
+  expect(screen.queryByRole('button',{name:'訂正後の勤務を締める'})).toBeNull();
+  fireEvent.click(screen.getByRole('tab',{name:'期間締め'}));
+  expect((screen.getByRole('textbox',{name:/締め直す理由/}) as HTMLInputElement).value).toBe(reason);
+  expect(mock.read).toHaveBeenCalledOnce();
+  fireEvent.click(button('訂正後の勤務を締める'));
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'締めを確定'}));
   await screen.findByText('締め済み（第2版）');
   expect(mock.save).toHaveBeenCalledExactlyOnceWith('org',[expect.objectContaining({
@@ -394,6 +399,46 @@ it('締め後の差分と訂正理由を表示し、同じ職員・期間の前�
   expect(screen.getByText(/過去の締め.*第1版.*実働 3時間/)).toBeTruthy();
   expect(screen.getByText(/2027-01-07 1時間 → 2時間/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'訂正後の勤務を締める'})).toBeNull();
+});
+
+it('締め直す理由を別職員・期間・前版・権限に引き継がない',async()=>{
+  vi.setSystemTime(new Date('2027-02-03T03:00:00Z'));
+  show(period+'&staff='+staff.id+'&workMode=closing');
+  const totals = {officeOnly:false,overtimeSeconds:0,over60Seconds:0,nightSeconds:0,holidaySeconds:0,paidLeaveSeconds:0};
+  const prior = {...totals,id:id(60),version:1,actor:'担当者',at:'2027-02-01T00:00:00Z',current:false,reason:null,
+    workedSeconds:10800,previousSeconds:null,changes:[]};
+  let seal:WorkPeriod = {...totals,pin,status:'ready',reason:null,checkDate:null,workedSeconds:14400,
+    dailySeconds:0,additionalWeeklySeconds:0,history:[prior]};
+  let manage = true;
+  mock.read.mockImplementation(async (_org:string,q:WorkQuery)=>result(q.selected
+    ? [{...(q.selected===staff.id?staff:other),manage,period:seal}]
+    : [staff,other],[]));
+  render(view());
+  const input = () => screen.getByRole('textbox',{name:/締め直す理由/}) as HTMLInputElement;
+  const fill = () => fireEvent.change(input(),{target:{value:'別対象へ渡さない合成理由'}});
+  const checkEmpty = async() => {await screen.findByRole('textbox',{name:/締め直す理由/});expect(input().value).toBe('');};
+  await checkEmpty();
+  fill();
+  fireEvent.click(button('職員一覧へ戻る'));
+  fireEvent.click(await screen.findByRole('button',{name:other.name+' 締め状態を確認'}));
+  await checkEmpty();
+  fill();
+  fireEvent.click(button('前月'));
+  await checkEmpty();
+  fill();
+  fireEvent.click(screen.getByRole('tab',{name:'勤務実績'}));
+  seal={...seal,history:[{...prior,id:id(61),version:2}]};
+  const readsBefore=mock.read.mock.calls.length;
+  fireEvent.click(button('勤務実績を更新'));
+  await waitFor(()=>expect(mock.read.mock.calls.slice(readsBefore).some(([,q])=>q.selected===other.id)).toBe(true));
+  await waitFor(()=>expect(button('勤務実績を更新').hasAttribute('disabled')).toBe(false));
+  fireEvent.click(screen.getByRole('tab',{name:'期間締め'}));
+  await checkEmpty();
+  fill();
+  manage=false;
+  fireEvent.click(button('勤務実績を更新'));
+  await waitFor(()=>expect(input().value).toBe(''));
+  expect(mock.save).not.toHaveBeenCalled();
 });
 
 it('月初の日々の確認は未来・今日の通常予定を除き、未来の実際の休暇申請と矛盾は残す',async()=>{

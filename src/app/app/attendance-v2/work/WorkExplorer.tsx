@@ -543,6 +543,15 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   const person = useAttendanceList(org,{...query,filter:'',group:'',page:0},valid && detail);
   const {data,loading,error,refresh} = detail ? person : roster;
   const staff = employee ? data?.staff.find(person=>person.mine) : data?.staff.find(person=>person.id===selected);
+  // A closing reason belongs to one authorized member, actual range and
+  // prior version, not to a particular display tab. Closing controls are
+  // rendered only in the closing tab; switching purpose must not erase input.
+  const closePrior = staff?.period?.history[0];
+  const closingDraftScope = valid && !employee && !outsideClosingPeriod && data?.enabled &&
+    staff?.period?.status==='ready' && closePrior && !closePrior.current
+    ? JSON.stringify([identity,staff.id,staff.manage,start,end,staff.period.pin,closePrior.id,closePrior.version,staff.period.history.length]) : '';
+  const [closingDraft,setClosingDraft] = useState({scope:closingDraftScope,reason:''});
+  if (closingDraft.scope!==closingDraftScope) setClosingDraft({scope:closingDraftScope,reason:''});
   // The server has already applied the workspace, range, name and group
   // limits. Only this page contains daily states. Scope its actions too.
   const rows = roster.data ? rosterRows(roster.data,workStatus,today,start,end) : [];
@@ -820,7 +829,9 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
         </Box>}
         {mode==='closing' && staff?.period && !outsideClosingPeriod && <PeriodOverview key={staff.period.pin+staff.period.history.length} staff={staff}
           period={staff.period} start={start} end={end} enabled={data.enabled} operations={operations}
-          canConfigure={data.canConfigure} onDay={checkClosingDay} ruleSettingsHref={ruleSettingsHref}/>}
+          canConfigure={data.canConfigure} onDay={checkClosingDay} ruleSettingsHref={ruleSettingsHref}
+          reason={closingDraftScope && closingDraft.scope===closingDraftScope ? closingDraft.reason : ''}
+          onReasonChange={reason=>setClosingDraft({scope:closingDraftScope,reason})}/>}
         {staff && <Box sx={{
           display:'grid',minWidth:0,alignItems:'start',gap:2,
           gridTemplateColumns:'minmax(0, 1fr)',

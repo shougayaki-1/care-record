@@ -109,6 +109,9 @@ function Selection({ organizationId, initial, originalMonth, payrollList = '', w
   const view = data?.scope === scope ? data.view : null;
 
   function choose(next: RecalculationSelection) {
+    // Selecting the current target again is not a new task. Retain the
+    // validated return coordinates and any outstanding request for it.
+    if (next.staff === staff && next.day === day && next.effect === effect) return;
     setMessage(null);
     setFailure(null);
     request.current = null;

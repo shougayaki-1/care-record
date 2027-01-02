@@ -67,7 +67,7 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   const [initialTerm, setInitialTerm] = useState<{ id: string; row?: string; statement?: string }>();
   const [notice, setNotice] = useState<Notice>();
   const [saveReason, setSaveReason] = useState<string>();
-  const [savedSetup, setSavedSetup] = useState<{ staffId: string; id: string }>();
+  const [savedSetup, setSavedSetup] = useState<{ staffId: string; id?: string; contractId?: string; from?: string }>();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   // A single refresh replaces both snapshots. Only an authorized management
@@ -121,8 +121,10 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   // An unregistered row has no period/contract yet. Only a known successful
   // save, the exact re-read term and a unique row in the original month may
   // advance it to its new identity. Never infer a calendar-month contract.
-  const registeredTerm = savedSetup && !query.loading && savedSetup.staffId === person?.staffId
-    ? active.find(term => term.id === savedSetup.id) : undefined;
+  const registeredTerms = savedSetup?.id && !query.loading && savedSetup.staffId === person?.staffId
+    ? active.filter(term => term.id === savedSetup.id) : [];
+  const registeredTerm = savedSetup && registeredTerms.length === 1 && registeredTerms[0].from === savedSetup.from
+    && (!savedSetup.contractId || registeredTerms[0].contractId === savedSetup.contractId) ? registeredTerms[0] : undefined;
   const returnScope = savedSetup && savedSetup.staffId === person?.staffId
     ? payrollSetupReturn(backScope, savedSetup.staffId, registeredTerm?.contractId, query.data?.rows)
     : backScope;
@@ -144,7 +146,19 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
       if (result.status === 'held') setSaveReason(result.reason);
       else {
         setChoice(result.id);
-        if (backScope.row === input.staffId + '///' && fromLink) setSavedSetup({ staffId: input.staffId, id: result.id });
+        if (backScope.row === input.staffId + '///' && fromLink) {
+          setSavedSetup({ staffId: input.staffId, id: result.id, from: input.from });
+        } else if (savedSetup) {
+          // A same-start correction supersedes its previous term. Keep the
+          // original return target, but re-read only the exact new receipt;
+          // any other edit or ambiguous result returns to the scoped list.
+          const correction = registeredTerm && savedSetup.staffId === input.staffId
+            && registeredTerm.id === input.previous && registeredTerm.contractId === input.contractId
+            && registeredTerm.from === input.from;
+          setSavedSetup(correction
+            ? { staffId: input.staffId, id: result.id, contractId: registeredTerm.contractId, from: input.from }
+            : { staffId: savedSetup.staffId });
+        }
       }
     } catch (error) {
       if (!lifetime.aborted) setNotice(error instanceof ActionResultError && error.code === 'VALIDATION_ERROR'
