@@ -36,6 +36,8 @@ import { payrollTargetStatusSelector, readPayrollTargetStatus } from '../_shared
 
 import { internalWorkPrefillSelector, prepareInternalWorkPrefill } from '../_shared/mcp-internal-work-prefill.ts';
 
+import { recordPrefillInput, prepareRecordPrefill } from '../_shared/mcp-record-prefill-tool.ts';
+
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
 const shortText = z.string().max(255);
@@ -208,6 +210,12 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     server.registerResource('shift-v1', shiftAppResourceUri, { title: 'シフトと候補の確認', mimeType: shiftMime, _meta: shiftMeta }, () => ({
       contents: [{ uri: shiftAppResourceUri, mimeType: shiftMime, text: shiftAppHtml(appOrigin), _meta: shiftMeta }],
     }));
+    server.registerTool('prepare_record_prefill', {
+      title: '提供記録の入力候補を作る',
+      description: '指定された利用者・記録版・現在の記録フォームに一致する回答候補を返します。本人が既存画面に貼り付けて確認・反映し、通常の保存または提出を行います。正式な保存・承認は行いません。',
+      inputSchema: recordPrefillInput,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args=>observeMcpTool('prepare_record_prefill',async()=>prepareRecordPrefill(args,appOrigin,(name,params)=>supabase.rpc(name,params))));
     server.registerTool('prepare_internal_work_prefill', {
       title: '内勤実績の入力候補を作成',
       description: '本人が提示・確認した事業所・職員・実勤務日時・内容を既存Webフォームへ引き継ぐ入力候補を作ります。保存・承認はしません。',
