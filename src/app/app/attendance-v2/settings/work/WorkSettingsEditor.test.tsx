@@ -161,3 +161,29 @@ it('retains the focused unsaved target on re-entry without repurposing the ordin
   fireEvent.click(screen.getByRole('button',{name:'入力を破棄'}));
   expect(screen.getByLabelText<HTMLInputElement>(/指定理由/).value).toBe('');
 });
+
+
+it('does not erase a focused holiday draft edited while the previous request is being saved', async () => {
+  const staff='60000000-0000-4000-8000-000000000001';
+  const data=snapshot([{...prior,holiday:-1}]);
+  mocks.read.mockResolvedValue({...data,data:{...data.data,staff:[{id:staff,name:'合成職員'}]}});
+  let settle!: (value: unknown) => void;
+  mocks.save.mockImplementationOnce(()=>new Promise(resolve=>{settle=resolve;}));
+  const view=editor('2027-01-15');
+  mocks.params.set('staff',staff);
+  render(view);
+  await screen.findByText(/法定休日区分は未指定/);
+  fireEvent.click(screen.getByRole('button',{name:'対象日の休日を指定'}));
+  await select('休日区分','法定休日');
+  const reason=screen.getByLabelText<HTMLInputElement>(/指定理由/);
+  fireEvent.change(reason,{target:{value:'送信した理由'}});
+  fireEvent.click(screen.getByRole('button',{name:'休日指定を保存'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(1));
+  fireEvent.change(reason,{target:{value:'保存中に入力した新しい理由'}});
+  settle({ok:true,data:[{status:'applied'}]});
+  await waitFor(()=>expect(screen.getByRole<HTMLButtonElement>('button',{name:'休日指定を保存'}).disabled).toBe(false));
+  expect(reason.value).toBe('保存中に入力した新しい理由');
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith('office',[expect.objectContaining({
+    command:{kind:'holiday',staffId:staff,effectiveFrom:'2027-01-15',statutory:true,reason:'送信した理由'},
+  })]);
+});

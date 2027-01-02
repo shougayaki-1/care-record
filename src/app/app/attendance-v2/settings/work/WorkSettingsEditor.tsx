@@ -138,7 +138,8 @@ function Holidays({settings,save,busy,staffId,ruleDate,targetStaff,holidayReques
     const successful = action==='predesignated_substitute' || action==='retroactive_rest' || action==='restore'
       ? await save({kind:'holiday_pair',action,effectiveFrom:date,replacement,staffId:staff,reason})
       : await save({kind:'holiday',effectiveFrom:date,statutory:choice==='true',reason,...(staff!=='all' && {staffId:staff})});
-    if (successful && isFocused) setFocused(initialDraft());
+    // A later edit belongs to an unsaved draft, not the completed request.
+    if (successful && isFocused) setFocused(current => current === focused ? initialDraft() : current);
   };
   return <SectionCard>
     <Heading>日付別の休日指定</Heading>
