@@ -6,7 +6,7 @@ import { candidateReviewHtml } from '../../supabase/functions/_shared/mcp-candid
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const org=id(1), ids=[id(2),id(3)], time='2027-01-02T00:00:00Z', origin='https://example.invalid';
 const rows=ids.map((candidate_id,i)=>({candidate_id,created_at:time,status:'pending_review',source_file_name:'synthetic-'+(i+1)+'.pdf',review_available:true}));
-const item={...rows[0],payload:{meta:{date:'2027-01-02'},values:{note:'合成候補'},warnings:[],confidence:'high'},review_url:origin+'/app/ai-candidates?candidate_id='+ids[0]};
+const item={...rows[0],payload:{meta:{date:'2027-01-02'},values:{note:'合成候補'},warnings:['time missing','uncertain handwritten remark'],confidence:'high'},review_url:origin+'/app/ai-candidates?candidate_id='+ids[0]};
 test('candidate review resource: selected detail only, exact existing Web link, provenance readback',async t=>{
  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
  for(const mode of ['wide','mobile','foreign','mismatch','readonly','single','both','noopen','linkdenied'])await t.test(mode,async()=>{
@@ -52,6 +52,11 @@ test('candidate review resource: selected detail only, exact existing Web link, 
    if(mode==='mismatch'){await frame.getByRole('heading',{name:'再照会できません'}).waitFor();assert.equal(await frame.getByRole('textbox').count(),0)}
    else{
     await frame.getByRole('heading',{name:'原本確認待ち'}).waitFor();
+    assert.equal(await frame.getByText('時刻が未入力です。原本を確認してください。',{exact:true}).count(),1);
+    assert.equal(await frame.getByText('uncertain handwritten remark',{exact:true}).count(),1);
+    assert.equal(await frame.getByText('time missing',{exact:true}).count(),0);
+    assert.equal(await frame.getByText('候補 '+ids[0].slice(-8),{exact:false}).count(),1);
+    assert.equal(await frame.getByText('候補ID：'+ids[0],{exact:true}).isVisible(),false);
     assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
     if(mode==='foreign')assert.equal(await frame.getByRole('textbox').count(),0);
     else{

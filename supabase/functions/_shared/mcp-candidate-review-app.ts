@@ -35,6 +35,7 @@ async function perform(fn){if(busy||disposed)return;busy=true;render();try{await
 function readSelection(){return perform(async()=>{for(const [id,d] of details)if(d.status!=='record_created')details.delete(id);for(const id of chosen)await selectedOne(id);notice.textContent=chosen.size+'件を個別に照会しました。正式処理はCareRecordで原本と照合してください。'})}
 function reread(id){return perform(async()=>{await selectedOne(id);if(page&&confirmed.has(id)){chosen.delete(id);pageStale=true}notice.textContent='処理結果を再照会しました。結果不明の場合、別のIDで再送しないでください。'})}
 function readPage(offset){return perform(async()=>{const next={limit:page.limit,offset};const r=await read(next);if(!pageValid(r,next))throw Error('invalid');page=r;pageStale=false;chosen.clear();for(const [id,d] of details)if(d.status!=='record_created')details.delete(id);notice.textContent='最新の確認待ち候補を表示しています。'})}
+const knownWarnings=new Map([['time missing','時刻が未入力です。原本を確認してください。'],['date missing','記録日が未入力です。原本を確認してください。']]);
 const labels={pending_review:'原本確認待ち',record_created:'正式記録の作成を確認',unavailable:'状態未確認',read_failed:'再照会できません'};
 function renderDetail(r){
  const section=el('article',undefined,'row');
@@ -43,7 +44,7 @@ function renderDetail(r){
   section.append(el('p',r.source_file_name||'ファイル名なし'),el('p','読取信頼度：'+({high:'高',medium:'中',low:'低'})[r.payload.confidence]));
   const metaNames={date:'記録日',service_date:'記録日',client_name:'利用者名',helper_name:'担当者名',staff_name:'職員名',start_time:'開始時刻',end_time:'終了時刻',start_at:'開始日時',end_at:'終了日時',service_time:'提供時間',travel_time:'移動時間'};
   const known=Object.entries(metaNames).filter(([k])=>typeof r.payload.meta[k]==='string'||typeof r.payload.meta[k]==='number');if(known.length){section.append(el('p','読取候補（原本未確認）','muted'));for(const [k,label] of known)section.append(el('p',label+'：'+r.payload.meta[k]))}
-  if(r.payload.warnings.length){section.append(el('p','確認事項（原文）','muted'));const w=el('ul');for(const warning of r.payload.warnings)w.append(el('li',warning));section.append(w)}
+  if(r.payload.warnings.length){section.append(el('p','確認事項','muted'));const w=el('ul');for(const warning of r.payload.warnings)w.append(el('li',knownWarnings.get(warning)??warning));section.append(w)}
   const info=el('details');info.append(el('summary','候補の読取内容（原本ではありません）'),el('pre',JSON.stringify(r.payload.meta,null,2)),el('pre',JSON.stringify(r.payload.values,null,2)));section.append(info);
   section.append(el('p','原本PDF・画像はこの画面にありません。既存の原本で照合し、必要な補足・修正を正式Webで行ってください。','muted'));
   if(r.review_available){
