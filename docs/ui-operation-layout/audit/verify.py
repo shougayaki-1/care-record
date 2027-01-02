@@ -20,8 +20,8 @@ def same_set(a,b,label):
 def validate(ui,coverage,markers,join,raw_screens,screen_coverage):
     U=unique(ui,'path','source universe'); T=unique(coverage,'path','audit ledger'); M=unique(markers,'marker_id','marker universe'); J=unique(join,'marker_id','marker audit join'); R=unique(raw_screens,'path','route source universe'); S=unique(screen_coverage,'source_path','route classification')
     result={'source_set':same_set(U,T,'source coverage'),'marker_set':same_set(M,J,'marker coverage'),'screen_source_set':same_set(R,S,'screen classification')}
-    allowed={'カバー','追補','対象外'}
-    require(all(t['status'] in allowed and t['evidence'].strip() and t['auditor'] in 'ABCDEFG' for t in T.values()),'unconfirmed, invalid or missing evidence in file ledger')
+    allowed={'カバー','追補','対象外'};auditors=set('ABCDEFG')
+    require(all(t['status'] in allowed and t['evidence'].strip() and t['auditor'] in auditors for t in T.values()),'unconfirmed, invalid or missing evidence in file ledger')
     counts=C.Counter(m['path'] for m in M.values())
     require(set(counts)<=set(U),'marker belongs to non-universe path')
     for path,u in U.items():
@@ -33,7 +33,7 @@ def validate(ui,coverage,markers,join,raw_screens,screen_coverage):
         require(j['path']==p and j['auditor']==t['auditor'] and j['file_status']==t['status'],f'marker file join mismatch: {mid}')
     screens=[s for s in S.values() if s['classification']=='screen'];nons=[s for s in S.values() if s['classification']=='non_screen']
     require(len(screens)+len(nons)==len(S),'invalid screen classification')
-    require(all(s['evidence'].strip() and s['auditor'] for s in S.values()),'screen missing classification evidence')
+    require(all(s['evidence'].strip() and s['auditor'] in auditors for s in S.values()),'screen missing classification evidence')
     ids=unique(screens,'screen_id','user screen IDs');expected={str(i) for i in range(1,55)}|{'H55','H56','H57','H58'}
     same_set(expected,ids,'user screens');require(all(s['classification']=='screen' for p,s in S.items() if R[p]['kind']=='page'),'page excluded incorrectly')
     require(S['src/app/api/auth/recover/route.ts']['screen_id']=='H58','native HTML recovery screen lost')
@@ -52,6 +52,11 @@ def main():
         out['git_reproduced']=True
     if a.test_tampering:
         cases=[('remove audited file',1,lambda x:x[:-1]),('duplicate file receipt',1,lambda x:x+[x[0]]),('remove marker receipt',3,lambda x:x[:-1]),('remove screen coverage',5,lambda x:x[:-1]),('change per-file marker count',1,lambda x:[dict(x[0],marker_count=str(int(x[0]['marker_count'])+1))]+x[1:])]
+        # A zero-marker file has no marker join to catch an invalid auditor.
+        zero=next(i for i,t in enumerate(data[1]) if int(t['marker_count'])==0)
+        cases += [('empty auditor on zero-marker file',1,lambda x:x[:zero]+[dict(x[zero],auditor='')]+x[zero+1:]),
+                  ('multiple auditor codes',1,lambda x:x[:zero]+[dict(x[zero],auditor='AB')]+x[zero+1:]),
+                  ('invalid screen auditor',5,lambda x:[dict(x[0],auditor='AB')]+x[1:])]
         checked=[]
         for name,i,mut in cases:
             altered=list(data);altered[i]=mut(altered[i])

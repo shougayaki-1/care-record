@@ -2,7 +2,7 @@
 // Usage: node scan-markers.cjs /path/to/care-record <commit> <output-dir>
 const cp=require('child_process'), fs=require('fs'), crypto=require('crypto'), path=require('path');
 const [repo,rev,out]=process.argv.slice(2); if(!repo||!rev||!out)throw Error('repo, commit and output directory required');
-const ts=require(path.join(repo,'node_modules/typescript'));
+const ts=require(path.resolve(repo,'node_modules/typescript'));
 const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8',maxBuffer:20*1024*1024});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const head=git('rev-parse',rev).trim();

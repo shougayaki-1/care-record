@@ -41,6 +41,9 @@
     "duplicate file receipt",
     "remove marker receipt",
     "remove screen coverage",
-    "change per-file marker count"
+    "change per-file marker count",
+    "empty auditor on zero-marker file",
+    "multiple auditor codes",
+    "invalid screen auditor"
   ]
 }
