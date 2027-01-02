@@ -4,7 +4,7 @@ import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui
 import { AppButton, CheckboxGroupField, PageSection, RadioGroupField, SwitchField } from '@/components/ui';
 import { getBusinessAlertPreferences, setBusinessAlertPreferences } from '@/app/actions/mcpBusinessAlerts';
 import { BusinessAlertMcpCandidate } from './BusinessAlertMcpCandidate';
-import { inspectAlertCandidate, samePreferences } from '@/features/mcp/settingsCandidate';
+import { inspectAlertCandidate } from '@/features/mcp/settingsCandidate';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
@@ -26,18 +26,20 @@ function Settings({ organizationId, organizationName }: { organizationId: string
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [candidateAdopted, setCandidateAdopted] = useState(false);
+  const [candidateSaveFailed, setCandidateSaveFailed] = useState(false);
   useEffect(() => {
     let active = true;
     void readPreferences(organizationId).then(result => {
       if (!active) return;
       setValue(result);
       setSavedValue(result);
+      setCandidateAdopted(false);setCandidateSaveFailed(false);
     })
       .catch(cause => { if (active) setLoadFailure({ cause }); });
     return () => { active = false; };
   }, [organizationId, loadAttempt]);
   function retryLoad() {
-    setLoadFailure(null);
+    setLoadFailure(null);setValue(null);setSavedValue(null);setSaveFailure(null);setSuccess(false);
     setLoadAttempt(attempt => attempt + 1);
   }
   const categoriesMissing = value !== null && value.enabled && !value.pending_reports && !value.unassigned_shifts;
@@ -51,30 +53,27 @@ function Settings({ organizationId, organizationName }: { organizationId: string
     ? (saving ? '通知頻度・内容の変更を保存中です。' : '通知頻度・内容の変更は未保存です。')
     : null;
   function update(next: Preferences) {
-    if (saving) return;
+    if (saving || candidateSaveFailed) return;
     setValue(next);
     setSaveFailure(null);
     setSuccess(false);
   }
   async function save() {
-    if (!value || !hasChanges || saving || categoriesMissing) return;
+    if (!value || !hasChanges || saving || categoriesMissing || candidateSaveFailed) return;
     setSaveFailure(null); setSuccess(false); setSaving(true);
     try {
-      if (candidateAdopted && savedValue) {
-        const latest=await readPreferences(organizationId);
-        if (!samePreferences(latest,savedValue)) {
-          setValue(latest);setSavedValue(latest);setCandidateAdopted(false);
-          setSaveFailure({message:'通知設定が変更されました。現在の設定を確認してください。',needsRecovery:false});
-          return;
-        }
-      }
-      const saved = await readActionResult(setBusinessAlertPreferences(organizationId, value));
+      const saved = await readActionResult(candidateAdopted && savedValue
+        ? setBusinessAlertPreferences(organizationId, value, savedValue)
+        : setBusinessAlertPreferences(organizationId, value));
       setValue(saved);
       setSavedValue(saved);
       setCandidateAdopted(false);
       setSuccess(true);
     }
-    catch (err) { setSaveFailure({ message: getActionErrorMessage(err), needsRecovery: needsActionRecovery(err) }); }
+    catch (err) {
+      setSaveFailure({ message: getActionErrorMessage(err), needsRecovery: needsActionRecovery(err) });
+      if(candidateAdopted)setCandidateSaveFailed(true);
+    }
     finally { setSaving(false); }
   }
   return <PageSection component="section" aria-label="業務通知の設定"><Stack spacing={2}>
@@ -96,13 +95,13 @@ function Settings({ organizationId, organizationName }: { organizationId: string
         </Alert>
       )
     ) : <>
-      {savedValue&&<BusinessAlertMcpCandidate organizationId={organizationId} current={savedValue} disabled={saving||hasChanges} onAdopt={raw=>{
+      {savedValue&&<BusinessAlertMcpCandidate organizationId={organizationId} current={savedValue} disabled={saving||hasChanges||candidateSaveFailed} onAdopt={raw=>{
         if(saving||hasChanges)throw Error('現在の設定を確認してください。');
         const plan=inspectAlertCandidate(raw,organizationId,savedValue);
         update(plan.desired);setCandidateAdopted(true);
       }}/>}
       <Box>
-        <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving}
+        <SwitchField label="業務通知を受け取る" checked={value.enabled} disabled={saving||candidateSaveFailed}
           slotProps={{ input: { 'aria-describedby': savedValue ? receiptStatusId : undefined } }}
           onChange={event => update({ ...value, enabled: event.target.checked })} />
         {savedValue && <Typography id={receiptStatusId} role="status" variant="body2" color="text.secondary">
@@ -116,11 +115,12 @@ function Settings({ organizationId, organizationName }: { organizationId: string
           </Box>}
         </Typography>}
       </Box>
-      <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} disabled={saving} onChange={frequency => update({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
-      <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} disabled={saving} error={categoriesMissing} helperText={categoriesMissing ? "通知する内容を1つ以上選んでください。" : undefined} onChange={selected => update({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />
+      <RadioGroupField label="通知頻度" options={frequencies} value={value.frequency} disabled={saving||candidateSaveFailed} onChange={frequency => update({ ...value, frequency: frequency === 'weekly' ? 'weekly' : 'daily' })} getOptionLabel={option => option.label} getOptionValue={option => option.value} />
+      <CheckboxGroupField label="通知する内容" options={categories} value={categories.filter(option => value[option.value]).map(option => option.value)} disabled={saving||candidateSaveFailed} error={categoriesMissing} helperText={categoriesMissing ? "通知する内容を1つ以上選んでください。" : undefined} onChange={selected => update({ ...value, pending_reports: selected.includes('pending_reports'), unassigned_shifts: selected.includes('unassigned_shifts') })} getOptionLabel={option => option.label} getOptionValue={option => option.value} row={false} />
       <Typography variant="body2">未承認の記録は記録承認権限、未割当は事業所全体のシフト閲覧権限が必要です。配信は事業所の運用設定にも依存します。</Typography>
       <Box>
-        <AppButton onClick={() => void save()} loading={saving} disabled={!hasChanges || categoriesMissing}>通知設定を保存</AppButton>
+        <AppButton onClick={() => void save()} loading={saving} disabled={!hasChanges || categoriesMissing || candidateSaveFailed}>通知設定を保存</AppButton>
+        {candidateSaveFailed&&<AppButton intent="secondary" variant="text" onClick={retryLoad}>現在の通知設定を再取得</AppButton>}
         <Typography component="div" aria-live="polite" variant="body2" color="text.secondary" sx={{ mt: detailsStatus ? 1 : 0 }}>
           {detailsStatus}
         </Typography>

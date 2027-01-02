@@ -2919,6 +2919,17 @@ export type Database = {
         }
         Returns: undefined
       }
+      apply_business_alert_candidate: {
+        Args: {
+          p_enabled: boolean
+          p_expected: Json
+          p_frequency: string
+          p_organization_id: string
+          p_pending_reports: boolean
+          p_unassigned_shifts: boolean
+        }
+        Returns: undefined
+      }
       apply_payroll_operation: {
         Args: {
           p_contract: string

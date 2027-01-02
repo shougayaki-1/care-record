@@ -16,3 +16,21 @@ it('does not expose details when notification permission is denied', async () =>
   expect(result.ok).toBe(false);
   expect(JSON.stringify(result)).not.toContain('private detail');
 });
+
+it('uses the atomic candidate guard, not ordinary unpinned setter',async()=>{
+ const expected={enabled:false,frequency:'daily' as const,pending_reports:false,unassigned_shifts:false};
+ mocks.rpc.mockResolvedValue({data:null,error:null});
+ const result=await setBusinessAlertPreferences(id,settings,expected);
+ expect(result.ok).toBe(true);
+ expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('apply_business_alert_candidate',{
+   p_organization_id:id,p_enabled:true,p_frequency:'daily',p_pending_reports:true,p_unassigned_shifts:false,p_expected:expected,
+ });
+});
+it('reports stale candidate without fallback to ordinary save',async()=>{
+ const expected={enabled:false,frequency:'daily' as const,pending_reports:false,unassigned_shifts:false};
+ mocks.rpc.mockResolvedValue({data:null,error:{code:'22023',message:'alert_candidate_changed'}});
+ const result=await setBusinessAlertPreferences(id,settings,expected);
+ expect(result.ok).toBe(false);
+ expect(mocks.rpc).toHaveBeenCalledTimes(1);
+ expect(mocks.rpc.mock.calls[0][0]).toBe('apply_business_alert_candidate');
+});
