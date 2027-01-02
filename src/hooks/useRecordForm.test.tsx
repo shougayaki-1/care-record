@@ -34,6 +34,7 @@ const testState = vi.hoisted(() => ({
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   calendarFeed: vi.fn(),
   reviewList: vi.fn(),
+  prefillPermission: false,
   calendarApproval: false,
   reviewDeletePermission: false,
   realWorkspace: false,
@@ -67,7 +68,7 @@ vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: 
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => testState.confirm }));
 vi.mock('@/utils/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/permissions')>()),
-  checkRecordPermission: (_: unknown, operation: string) => (testState.calendarApproval && operation === 'approve') || (testState.reviewDeletePermission && operation === 'delete'),
+  checkRecordPermission: (_: unknown, operation: string) => (testState.prefillPermission && ['create','edit'].includes(operation)) || (testState.calendarApproval && operation === 'approve') || (testState.reviewDeletePermission && operation === 'delete'),
 }));
 vi.mock('@/app/actions/reports', () => ({
   auditReportExport: vi.fn(),
@@ -143,6 +144,7 @@ vi.mock('@/lib/supabase', () => {
 import { rememberPersonalShift, clearPersonalShift } from '@/features/shifts/personalShiftReturn';
 import { workSourceHref } from '@/features/attendance/work/sourceLocation';
 import { useRecordForm } from './useRecordForm';
+import { makeRecordPrefill } from '../../supabase/functions/_shared/record-prefill-candidate';
 import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
@@ -185,6 +187,7 @@ describe('useRecordForm', () => {
     vi.mocked(reconcileReportImageUpload).mockReset();
     window.sessionStorage.clear();
     vi.mocked(loadReportAutosave).mockReset().mockResolvedValue({ ok: true, data: null });
+    testState.prefillPermission = false;
     testState.realWorkspace = false;
     testState.authEvent = null;
     testState.base = null;
@@ -420,6 +423,69 @@ describe('useRecordForm', () => {
       id: 'old-proposal', title: '古い候補', start_at: '2026-07-19T09:00:00Z', end_at: '2026-07-19T10:00:00Z', staffName: '事業所A候補',
     }] }));
     expect(screen.queryByText(/事業所A候補|事業所A担当/)).toBeNull();
+  });
+
+  it.each(['draft','pending','remanded'] as const)('applies only dynamic candidate answers to the same %s record without formal save', async status => {
+    const org='00000000-0000-4000-8000-000000000001';
+    const client='00000000-0000-4000-8000-000000000002';
+    const id='00000000-0000-4000-8000-000000000003';
+    const form=[{id:'note',label:'Note',type:'text' as const,required:false},{id:'count',label:'Count',type:'number' as const,required:false}];
+    testState.prefillPermission=true;
+    testState.workspace.currentOrg.id=org;
+    testState.clientId=client;
+    testState.search='reportId='+id+'&draftKey=test-draft&mcpPrefill=1';
+    testState.reports.set(id,deferred());
+    testState.tableResults.set('clients',Promise.resolve({data:{id:client,name:'Client'},error:null}));
+    testState.tableResults.set('form_templates',Promise.resolve({data:{schema:form},error:null}));
+    testState.tableResults.set('staffs',Promise.resolve({data:[{id:'staff',name:'Staff',user_id:null}],error:null}));
+    testState.tableResults.set('report_values',Promise.resolve({data:{data:{note:'old',unknown:'keep'}},error:null}));
+    const r=report(id,'2026-07-20T12:00:00Z');
+    r.data.status=status;
+    testState.reports.get(id)!.resolve(r);
+    const {result}=renderHook(()=>useRecordForm());
+    const candidate=makeRecordPrefill({organization_id:org,client_id:client,record_id:id,expected_version:1,status},form,{note:'candidate',count:0});
+    await waitFor(()=>expect(()=>result.current.reviewMcpPrefill(candidate)).not.toThrow());
+    const start=result.current.startDateTime;
+    act(()=>result.current.applyMcpPrefill(candidate));
+    expect(result.current.answers).toMatchObject({note:'candidate',count:0,unknown:'keep'});
+    expect(result.current.startDateTime).toBe(start);
+    expect(result.current.currentStatus).toBe(status);
+    expect(result.current.isDirty).toBe(true);
+    expect(saveReport).not.toHaveBeenCalled();
+    expect(()=>result.current.applyMcpPrefill(candidate)).toThrow();
+    // The candidate is not a substitute for normal required-field validation.
+    await act(async()=>{await result.current.handleSubmit();});
+    expect(saveReport).not.toHaveBeenCalled();
+    act(()=>{
+      result.current.handleStaffChange(['staff']);
+      result.current.setServiceTime('1');
+      result.current.setTravelExpenses({staff:{method:'none',amountYen:'0'}});
+    });
+    if(status!=='pending') testState.confirm.mockResolvedValueOnce(true);
+    vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:id,revisionId:'revision',version:2,replayed:false}});
+    await act(async()=>{if(status==='pending') await result.current.handlePendingSave(); else await result.current.handleSubmit();});
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:id,expectedVersion:1,status:'pending',
+      values:expect.objectContaining({note:'candidate',count:0,unknown:'keep'})}));
+  });
+
+  it('opens a new ordinary candidate and saves a draft through the existing normal action', async () => {
+    const org='00000000-0000-4000-8000-000000000001',client='00000000-0000-4000-8000-000000000002',id='00000000-0000-4000-8000-000000000003';
+    const form=[{id:'note',label:'Note',type:'text' as const,required:true}];
+    testState.prefillPermission=true;
+    testState.workspace.currentOrg.id=org;
+    testState.clientId=client;
+    testState.search='draftKey=test-draft&mcpPrefill=1';
+    testState.tableResults.set('clients',Promise.resolve({data:{id:client,name:'Client'},error:null}));
+    testState.tableResults.set('form_templates',Promise.resolve({data:{schema:form},error:null}));
+    const {result}=renderHook(()=>useRecordForm());
+    const candidate=makeRecordPrefill({organization_id:org,client_id:client,record_id:null,expected_version:0,status:'new'},form,{note:'candidate'});
+    await waitFor(()=>expect(()=>result.current.reviewMcpPrefill(candidate)).not.toThrow());
+    act(()=>result.current.applyMcpPrefill(candidate));
+    expect(saveReport).not.toHaveBeenCalled();
+    act(()=>{result.current.setStartDateTime('2026-07-20T10:00');result.current.setEndDateTime('2026-07-20T11:00');});
+    vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:id,revisionId:'revision',version:1,replayed:false}});
+    await act(async()=>{await result.current.handleDraftSave();});
+    expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:null,expectedVersion:0,status:'draft',values:expect.objectContaining({note:'candidate'})}));
   });
 
   it('starts report loading while base data is still pending', async () => {

@@ -26,6 +26,7 @@ import type {
   ShiftSegmentData, ShiftSuggestion, TravelExpense,
   RecordFormState as FormState, RecordUiState as UiState, RecordShiftState as ShiftState,
 } from './recordForm/types';
+import { readRecordPrefill } from '../../supabase/functions/_shared/record-prefill-candidate';
 import { useRecordAutosave, type RecordAutosaveValues } from './recordForm/useRecordAutosave';
 import { useRecordImages } from './recordForm/useRecordImages';
 import { useReportImageAttempt } from './recordForm/useReportImageAttempt';
@@ -476,7 +477,7 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
   // Keep the serialized field list stable across renders so it cannot restart the debounce.
   const draftAiFields = useMemo(() => aiFilledFields.size ? [...aiFilledFields] : undefined, [aiFilledFields]);
   const isOperationRunning = useCallback(() => isRunning() || externalPending.current, [isRunning]);
-  const { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft } = useRecordAutosave({
+  const { autosaveState, discardCommittedAutosave, preserveDraft, hasHeldDraft, canAcceptExternalPrefill } = useRecordAutosave({
     isOperationRunning,
     scopeKey: JSON.stringify([recordScopeKey, readyLoad?.generation]),
     organizationId: requiresSegmentSelection ? undefined : currentOrg?.id,
@@ -869,6 +870,29 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
     uiDispatch({ type: 'CLEAR_ERROR', id: 'helpers' });
   }, [actualStaffs.length, isReadOnly, submitting, unresolvedHelperNames.length]);
 
+  // Pasted JSON is ordinary user-reviewed input, not an authenticated
+  // instruction from an AI. Revalidate against this live form before adoption.
+  const mcpPrefillRequested = searchParams.get('mcpPrefill') === '1';
+  const reviewMcpPrefill = (raw: unknown) => {
+    if (!mcpPrefillRequested || review || !currentOrg || !clientId || loading || loadError || submitting || isDirty || transitionBlocked || requiresSegmentSelection
+      || isOperationRunning() || isReadOnly || !canAcceptExternalPrefill()
+      || (!currentReportId && shiftId)
+      || !checkRecordPermission(currentOrg.effectivePermissions, currentReportId ? 'edit' : 'create', true)) {
+      throw new Error('対象を開き直し、本人の下書きや編集中の入力がないことを確認してください。');
+    }
+    return readRecordPrefill(raw, {
+      organization_id: currentOrg.id, client_id: String(clientId), record_id: currentReportId ?? null,
+      expected_version: contentVersionRef.current, status: currentReportId ? currentStatus??'' : 'new',
+    }, template);
+  };
+  const applyMcpPrefill = (raw: unknown) => {
+    const candidate = reviewMcpPrefill(raw);
+    // Keep every omitted answer, metadata field and linked identity untouched.
+    setAnswers(previous => ({ ...previous, ...candidate.answers }));
+    setIsDirty(true);
+    showToast('入力候補を反映しました。まだ記録は保存されていません。', 'info');
+  };
+
   const dismissShiftSuggestion = useCallback((id: string) => {
     shiftDispatch({ type: 'DISMISS_SUGGESTION', id });
   }, []);
@@ -896,5 +920,6 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
     handleApprove, handleRemand, handleClose, handleDialogDiscard, handleDialogSaveDraft,
     handleAiExtracted, handleAiProcessingChange: setSubmitting, groupedSections, isAdmin, isReadOnly, canDeleteRecord,
     requiresSegmentSelection, aiClients, aiHelpers, handleStaffChange, handleConfirmStaff,
+    mcpPrefillRequested, reviewMcpPrefill, applyMcpPrefill,
   };
 }
