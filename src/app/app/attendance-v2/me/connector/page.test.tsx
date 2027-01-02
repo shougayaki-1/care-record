@@ -5,7 +5,7 @@ import ConnectorChoices from './page';
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), current: vi.fn(), overview: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('./overviewChoices', () => ({ readMyOverviewChoices: session.overview, recordMyOverviewChoice: vi.fn() }));
+vi.mock('./overviewChoices', () => ({ readMyOverviewChoices: session.overview, recordMyOverviewChoice: vi.fn(), readAdminOverviewChoices: async () => null, recordAdminOverviewChoice: vi.fn(), readPayrollStatusChoices: async () => null, readCurrentPayrollStatusChoices: async () => null, recordPayrollStatusChoice: vi.fn() }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not available'); } }));
 vi.mock('../readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: session.current }));
 vi.mock('@/utils/supabase/auth', () => ({ createSessionClient: async () => session }));

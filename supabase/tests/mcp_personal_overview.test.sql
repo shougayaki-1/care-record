@@ -117,6 +117,39 @@ reset role;
 set local role mcp_import;
 select pg_temp.oauth();
 select throws_ok($$select public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','attendance')$$,'42501',null,'stopped purpose denied');
+-- #858 admin read is an independent explicit owner permission, not
+-- established by personal attendance/statement consent.
+select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')$$,'42501',null,'admin purpose absent');
+reset role;
+set local role authenticated;
+select pg_temp.web();
+select is(jsonb_array_length(public.mcp_personal_overview_choices(pg_temp.org(),null,'admin_attendance','list')),2,'admin consent lists exact active owner connections');
+select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000005','admin_attendance','allow')->>'state','allowed','distinct Web owner admin consent');
+select set_config('test.mcp_admin_work',public.read_attendance_work(pg_temp.org(),'2027-01-02','2027-01-03',false,
+ '85600000-0000-4000-8000-000000000016')::text,true);
+reset role;
+set local role mcp_import;
+select pg_temp.oauth();
+select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')#>>'{data,0,status}',
+ current_setting('test.mcp_admin_work')::jsonb#>>'{staff,0,days,0,status}','actual status agrees with existing Web projection for target');
+select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')#>>'{data,0,plannedSeconds}',
+ current_setting('test.mcp_admin_work')::jsonb#>>'{staff,0,days,0,plannedSeconds}','planned seconds agree with Web projection');
+select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','closing')#>>'{data,status}',
+ current_setting('test.mcp_admin_work')::jsonb#>>'{staff,0,period,status}','closing status agrees with existing Web projection');
+select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','recalculation')#>>'{data,state}',
+ 'unrequested','no recalc initiated by read');
+select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000012','2027-01-02','2027-01-03','actuals')$$,'42501',null,'outside target unavailable');
+select pg_temp.oauth(15);
+select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')$$,'42501',null,'other session lacks admin consent');
+reset role;
+update public.organization_members set role='member' where organization_id=pg_temp.org() and user_id='85600000-0000-4000-8000-000000000001';
+set local role mcp_import;
+select pg_temp.oauth();
+select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')$$,'42501',null,'demotion denies');
+reset role;
+update public.organization_members set role='owner' where organization_id=pg_temp.org() and user_id='85600000-0000-4000-8000-000000000001';
+set local role mcp_import;
+select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')$$,'42501',null,'re-promotion does not revive consent');
 reset role;
 update auth.oauth_consents set revoked_at=now() where id='85600000-0000-4000-8000-000000000004';
 set local role mcp_import;

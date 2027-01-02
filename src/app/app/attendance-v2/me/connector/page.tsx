@@ -3,7 +3,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { readConnectorChoices, recordConnectorChoice } from './choices';
-import { readMyOverviewChoices, recordMyOverviewChoice } from './overviewChoices';
+import { readMyOverviewChoices, recordMyOverviewChoice, readAdminOverviewChoices, recordAdminOverviewChoice, readPayrollStatusChoices, readCurrentPayrollStatusChoices, recordPayrollStatusChoice } from './overviewChoices';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,11 +31,31 @@ async function decideOverview(form: FormData) {
   redirect(ok ? path : path + '?retry=1');
 }
 
-export default async function ConnectorChoices({ searchParams }: { searchParams: Promise<{ retry?: string }> }) {
+async function decideAdminOverview(form: FormData) {
+  'use server';
+  const ok = await recordAdminOverviewChoice({session:form.get('session'),choice:form.get('choice')}).catch(()=>false);
+  redirect(ok ? path : path + '?retry=1');
+}
+
+async function decidePayrollOverview(form:FormData){
+  'use server';
+  const ok=await recordPayrollStatusChoice({session:form.get('session'),staff:form.get('staff'),contract:form.get('contract'),
+    start:form.get('start'),end:form.get('end'),choice:form.get('choice')}).catch(()=>false);
+  redirect(ok?path:path+'?retry=1');
+}
+
+export default async function ConnectorChoices({ searchParams }: { searchParams: Promise<{ retry?: string; payrollStaff?: string; payrollContract?: string; payrollStart?: string; payrollEnd?: string }> }) {
   const choices = await readConnectorChoices().catch(() => null);
   if (!choices) notFound();
   const overview = await readMyOverviewChoices().catch(() => null);
-  const retry = (await searchParams).retry === '1';
+  const admin = await readAdminOverviewChoices().catch(() => null);
+  const params=await searchParams;
+  const payrollRequested=Boolean(params.payrollStaff||params.payrollContract||params.payrollStart||params.payrollEnd);
+  const payroll=payrollRequested?await readPayrollStatusChoices({
+    staff:params.payrollStaff,contract:params.payrollContract,start:params.payrollStart,end:params.payrollEnd,
+  }).catch(()=>null):null;
+  const currentPayroll=await readCurrentPayrollStatusChoices().catch(()=>null);
+  const retry=params.retry==='1';
   return (
     <PageLayout>
       <PageBody>
@@ -72,6 +92,53 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
                   ))}
                 </Stack>
               ))}
+            </Stack>
+          </SectionCard>}
+          {admin !== null && <SectionCard component="section">
+            <Stack spacing={1}>
+              <Typography component="h2" variant="h6">管理者の勤怠確認（事業所オーナー）</Typography>
+              <Typography variant="body2">この事業所の職員を指定し、勤務実績・期間締めの状態・勤怠再計算の状態をAI接続で照会することを最大7日間許可します。原本の内容、給与情報、登録・承認・締め操作は許可しません。</Typography>
+              {admin.length===0 && <Typography>許可の対象となる接続はありません。</Typography>}
+              {admin.map(connection=><Stack key={connection.session} component="form" action={decideAdminOverview} spacing={1} sx={{overflowWrap:'anywhere'}}>
+                <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
+                <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
+                <Typography>{connection.allowed?'許可済み':'未許可'}</Typography>
+                <input type="hidden" name="session" value={connection.session}/>
+                <AppButton sx={{alignSelf:'flex-start'}} type="submit" name="choice" value={connection.allowed?'stop':'allow'} variant={connection.allowed?'outlined':'contained'}>
+                  {connection.allowed?'管理者の照会を停止する':'管理者の勤怠照会を許可する'}
+                </AppButton>
+              </Stack>)}
+            </Stack>
+          </SectionCard>}
+          {payrollRequested && (payroll===null?<Alert severity="warning">指定した給与の職員・対象期間・権限を確認できません。</Alert>:<SectionCard component="section">
+            <Stack spacing={1}>
+              <Typography component="h2" variant="h6">管理者の給与処理状況</Typography>
+              <Typography>{payroll.targetName}　{payroll.target.start}〜{payroll.target.end}（終了日を含まない）</Typography>
+              <Typography variant="body2">契約ID　{payroll.target.contract}。この職員・契約・期間の準備・確認・確定・公開状態のみを選んだ接続に最大7日間許可します。給与金額や確定操作は含みません。同じ接続で別の対象を許可すると前の対象の許可は失効します。</Typography>
+              {payroll.sessions.length===0&&<Typography>許可の対象となる接続はありません。</Typography>}
+              {payroll.sessions.map(connection=><Stack key={connection.session} component="form" action={decidePayrollOverview} spacing={1} sx={{overflowWrap:'anywhere'}}>
+                <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
+                <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
+                <input type="hidden" name="session" value={connection.session}/>
+                <input type="hidden" name="staff" value={payroll.target.staff}/><input type="hidden" name="contract" value={payroll.target.contract}/>
+                <input type="hidden" name="start" value={payroll.target.start}/><input type="hidden" name="end" value={payroll.target.end}/>
+                <AppButton sx={{alignSelf:'flex-start'}} type="submit" name="choice" value={connection.allowed?'stop':'allow'} variant={connection.allowed?'outlined':'contained'}>
+                  {connection.allowed?'この給与状況の照会を停止する':'この対象の給与状況の照会を許可する'}
+                </AppButton>
+              </Stack>)}
+            </Stack>
+          </SectionCard>)}
+          {currentPayroll!==null&&currentPayroll.length>0&&<SectionCard component="section">
+            <Stack spacing={1}>
+              <Typography component="h2" variant="h6">現在の給与状況照会の許可</Typography>
+              {currentPayroll.map(connection=><Stack key={connection.session} component="form" action={decidePayrollOverview} spacing={1} sx={{overflowWrap:'anywhere'}}>
+                <Typography>{connection.start}〜{connection.end}（終了日を含まない）　期限 {jst.format(new Date(connection.expires))}</Typography>
+                <Typography variant="body2">職員ID {connection.staff}　契約ID {connection.contract}　接続ID {connection.client}　セッションID {connection.session}</Typography>
+                <input type="hidden" name="session" value={connection.session}/>
+                <input type="hidden" name="staff" value={connection.staff}/><input type="hidden" name="contract" value={connection.contract}/>
+                <input type="hidden" name="start" value={connection.start}/><input type="hidden" name="end" value={connection.end}/>
+                <AppButton sx={{alignSelf:'flex-start'}} type="submit" name="choice" value="stop" variant="outlined">給与状況の照会を停止する</AppButton>
+              </Stack>)}
             </Stack>
           </SectionCard>}
           {choices.map(row => (

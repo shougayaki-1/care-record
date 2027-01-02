@@ -3573,6 +3573,10 @@ export type Database = {
         Returns: undefined
       }
       mcp_access_token_hook: { Args: { event: Json }; Returns: Json }
+      mcp_admin_payroll_status_choice: {
+        Args: { p_choice: string; p_contract: string; p_end: string; p_org: string; p_session: string; p_staff: string; p_start: string }
+        Returns: Json
+      }
       mcp_personal_overview_choices: {
         Args: {
           p_choice: string
@@ -4060,6 +4064,10 @@ export type Database = {
       }
       read_audit_verification_snapshot: {
         Args: { p_cursor?: Json; p_run: string }
+        Returns: Json
+      }
+      read_mcp_admin_attendance: {
+        Args: { p_end: string; p_org: string; p_section: string; p_staff: string; p_start: string }
         Returns: Json
       }
       read_mcp_attendance_review: {
