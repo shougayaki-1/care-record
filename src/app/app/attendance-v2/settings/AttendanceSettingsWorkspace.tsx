@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import { useSearchParams } from 'next/navigation';
@@ -14,6 +14,10 @@ import { attendanceNavigation, destinations } from '@/features/attendance/naviga
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
 import { currentMonth, validMonth } from '@/features/attendance/payroll/presentation';
+import { getPayrollSettingsBlockers } from '@/app/actions/normalPayroll';
+import { readActionResult } from '@/utils/actionResult';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
 import { checkManagementPermission } from '@/utils/permissions';
 import { WorkSettingsEditor } from './work/WorkSettingsEditor';
 import { PayrollSettingsPage } from './payroll/PayrollSettingsPage';
@@ -52,6 +56,52 @@ function SettingsChoice({ entry, select }: { entry: Entry; select: (pane: Pane) 
   </Box>;
 }
 
+type BlockerResult = Extract<Awaited<ReturnType<typeof getPayrollSettingsBlockers>>, {ok:true}>['data'];
+
+// No automatic query: opening settings never traverses the monthly register.
+// Only this explicit check or an explicit page change requests a fresh page.
+function SettingsBlockers({ org, month }: { org: string; month: string }) {
+  const [data, setData] = useState<BlockerResult>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const busy = useRef(false);
+  async function check(page = 0) {
+    if (busy.current) return;
+    busy.current = true;
+    const lifetime = captureWorkspaceSession();
+    setLoading(true); setData(undefined); setError(false);
+    try {
+      const result = await readActionResult(getPayrollSettingsBlockers(org, month, page));
+      if (!lifetime.aborted) setData(result);
+    } catch {
+      if (!lifetime.aborted) setError(true);
+    } finally {
+      busy.current = false;
+      if (!lifetime.aborted) setLoading(false);
+    }
+  }
+  return <Box component="section" aria-label="給与設定の不足確認">
+    <AppButton variant="text" loading={loading} disabled={loading} onClick={() => void check()}>給与設定の不足を確認</AppButton>
+    {error && <Typography color="text.secondary" variant="body2" role="status">当月分の設定確認事項を取得できませんでした。</Typography>}
+    {data && <Stack spacing={1}>
+      <Typography variant="body2" role="status">{month}締め　{!data.enabled ? '利用停止中のため確認対象外' :
+        data.total ? '設定の確認事項 '+data.total+'件（'+(data.page*12+1)+'〜'+(data.page*12+data.rows.length)+'件）' :
+          '担当範囲の給与一覧で確認できる設定不足はありません。'}</Typography>
+      {data.rows.length > 0 && <Stack component="ul" sx={{ p:0, m:0, listStyle:'none', borderTop:1, borderColor:'divider' }}>
+        {data.rows.map((item, i) => <Box component="li" key={item.href+i} sx={{ borderBottom:1, borderColor:'divider', py:1, px:1.5 }}>
+          <Typography fontWeight={500}>{item.name}　{item.period}</Typography>
+          <Typography variant="body2">{item.reason}</Typography>
+          <AppButton variant="text" href={item.href}>確認する</AppButton>
+        </Box>)}
+      </Stack>}
+      <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center">
+        {data.page > 0 && <AppButton variant="text" onClick={() => void check(data.page-1)}>前へ</AppButton>}
+        {(data.page+1)*12 < data.total && <AppButton variant="text" onClick={() => void check(data.page+1)}>次へ</AppButton>}
+      </Stack>
+    </Stack>}
+  </Box>;
+}
+
 // One editor per responsibility, shared with the ordinary office settings and
 // specialist routes. The settings landing never mounts unselected editors.
 // Explicit specialist links still open the exact authorised editor directly.
@@ -59,6 +109,7 @@ export function AttendanceSettingsPanels({
   org, canWork, canPayroll, owner, initialPane, payrollTarget, onStaffLoaded, persistChoice, ruleDate, targetStaff, canAccounts, showPayrollPreparation,
 }: Props) {
   const changed = useContext(OfficeChanged);
+  const payrollWorkspace = usePayrollWorkspace();
   const allowed: Pane[] = [
     ...(owner ? ['office' as const] : []),
     ...(canWork ? ['rules' as const, 'individual' as const] : []),
@@ -111,7 +162,8 @@ export function AttendanceSettingsPanels({
   return <Stack spacing={2} sx={{ minWidth: 0 }}>
     {denied && <Typography color="text.secondary" role="status">指定された設定は現在の権限では編集できません。設定の担当者に確認してください。</Typography>}
     {active === 'menu' ? <Stack spacing={3}>
-      {showPayrollPreparation && canPayroll && <Box>
+      {showPayrollPreparation && canPayroll && payrollWorkspace?.org === org && <Box>
+        <SettingsBlockers key={payrollWorkspace.key} org={org} month={currentMonth()} />
         <AppButton variant="text" href={payrollHref({ month: currentMonth(), staff: 'all', filter: 'all', page: 0, status: 'prepare' })}>
           給与計算の準備を確認
         </AppButton>

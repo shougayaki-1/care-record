@@ -118,13 +118,9 @@ function Holidays({settings,save,busy,staffId,ruleDate,targetStaff,holidayReques
   });
   const [ordinary, setOrdinary] = useState(initialDraft);
   const [focused, setFocused] = useState(initialDraft);
-  const [request, setRequest] = useState(holidayRequest);
-  // A clicked missing-holiday action is a fresh, explicit target. Never
-  // repurpose an ordinary (possibly pair/correction) form or its old reason.
-  if (request !== holidayRequest) {
-    setRequest(holidayRequest);
-    if (holidayRequest !== undefined) setFocused(initialDraft());
-  }
+  // Retain each kind of unsaved draft when the menu is traversed. The
+  // editor is keyed to the linked person/date; an ordinary draft never
+  // supplies the explicit linked designation.
   const isFocused = holidayRequest !== undefined;
   const {date, choice, reason, staff, action, replacement} = isFocused ? focused : ordinary;
   const update = (patch: Partial<HolidayDraft>) =>
@@ -138,11 +134,11 @@ function Holidays({settings,save,busy,staffId,ruleDate,targetStaff,holidayReques
   const pair = action!=='designation';
   const validStaff = staff==='all' || settings.staff.some(s=>s.id===staff);
   const complete = validStaff && date && reason.trim() && (pair ? staff!=='all' && replacement && date!==replacement : choice);
-  const submit = () => {
-    if (action==='predesignated_substitute' || action==='retroactive_rest' || action==='restore') {
-      return save({kind:'holiday_pair',action,effectiveFrom:date,replacement,staffId:staff,reason});
-    }
-    return save({kind:'holiday',effectiveFrom:date,statutory:choice==='true',reason,...(staff!=='all' && {staffId:staff})});
+  const submit = async () => {
+    const successful = action==='predesignated_substitute' || action==='retroactive_rest' || action==='restore'
+      ? await save({kind:'holiday_pair',action,effectiveFrom:date,replacement,staffId:staff,reason})
+      : await save({kind:'holiday',effectiveFrom:date,statutory:choice==='true',reason,...(staff!=='all' && {staffId:staff})});
+    if (successful && isFocused) setFocused(initialDraft());
   };
   return <SectionCard>
     <Heading>日付別の休日指定</Heading>
@@ -150,13 +146,13 @@ function Holidays({settings,save,busy,staffId,ruleDate,targetStaff,holidayReques
       <Typography variant="body2">職員ごとの指定を優先します。振替や代休は対象職員と両日をまとめて記録します。</Typography>
       {targetStaff && !settings.staff.some(s=>s.id===targetStaff) && <Alert severity="warning">指定した職員を確認できません。休日を指定する職員を選び直してください。</Alert>}
       <Stack direction={row} spacing={2}>
-        <SelectField label="休日の扱い" options={Object.entries(holidayLabels).map(([value,label])=>({value,label}))}
+        <SelectField label="休日の扱い" disabled={isFocused} options={Object.entries(holidayLabels).map(([value,label])=>({value,label}))}
           value={action} onChange={next=>{
             setAction(next);
             if (next!=='designation' && staff==='all') setStaff('');
             else if (next==='designation' && !staff) setStaff('all');
           }}/>
-        {!staffId && <SelectField label="休日を指定する職員" required={pair} options={[
+        {!staffId && <SelectField label="休日を指定する職員" disabled={isFocused} required={pair} options={[
           ...(pair ? [] : [{value:'all',label:'全員'}]),
           ...settings.staff.map(s=>({value:s.id,label:s.name+'（'+s.id.slice(-8)+'）'})),
         ]} value={staff} onChange={setStaff}/>}
@@ -165,12 +161,13 @@ function Holidays({settings,save,busy,staffId,ruleDate,targetStaff,holidayReques
       {action==='retroactive_rest' && <Alert severity="info">勤務を確認した休日の代休を記録します。元の休日の割増区分は変わりません。</Alert>}
       {action==='restore' && <Alert severity="info">登録時と同じ職員・両日を指定して、元の休日区分に戻します。</Alert>}
       <Stack direction={row} spacing={2}>
-        <DateTimeField required kind="date" label={pair?'元の法定休日':'休日指定日'} value={date} onChange={e => setDate(e.target.value)}/>
+        <DateTimeField required kind="date" disabled={isFocused} label={pair?'元の法定休日':'休日指定日'} value={date} onChange={e => setDate(e.target.value)}/>
         {pair ? <DateTimeField required kind="date" label="振替先・代休日" value={replacement} onChange={e=>setReplacement(e.target.value)}/>
           : <SelectField required label="休日区分" options={booleanOptions} value={choice} onChange={setChoice}/>}
       </Stack>
       <AppTextField required label="指定理由" value={reason} onChange={e => setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>
       <AppButton variant="outlined" disabled={busy || !complete} onClick={() => void submit()}>休日指定を保存</AppButton>
+      {isFocused && <AppButton intent="secondary" variant="text" disabled={busy} onClick={() => setFocused(initialDraft())}>入力を破棄</AppButton>}
       {settings.holidays.map(h => <Typography key={h.at+h.workDate} variant="body2" sx={{overflowWrap:'anywhere'}}>
         {h.staffId ? (h.name || '職員')+'（'+h.staffId.slice(-8)+'）' : '全員'}　{h.workDate}　{h.statutory ? '法定休日' : '法定休日以外'}
         {h.pairedDate && <>　{h.kind==='restore'?'振替・代休の取消':holidayLabels[h.kind]}（{h.originalSide?'対応日':'元の休日'} {h.pairedDate}）</>}
