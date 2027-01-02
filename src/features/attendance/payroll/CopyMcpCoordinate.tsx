@@ -14,4 +14,3 @@ export function CopyMcpCoordinate({ text, label }: { text: string; label: string
       slotProps={{ htmlInput: { readOnly: true } }} />}
   </Stack>;
 }
-
