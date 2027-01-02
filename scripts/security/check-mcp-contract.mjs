@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 const stagingEndpoint = 'https://xhvvfovvlqzlkirpjocv.supabase.co/functions/v1/care-record-mcp';
 const maximumResponseBytes = 1_000_000;
-const toolNames = ['check_record_quality', 'find_import_shift_candidates', 'get_attendance_review', 'get_business_alert_status', 'get_master_edit_result', 'get_monthly_statistics', 'get_record', 'get_record_edit_result', 'get_record_edit_template', 'get_record_form', 'get_record_transition_batch_result', 'get_record_transition_result', 'get_shift', 'get_shift_cancel_result', 'get_shift_create_result', 'get_shift_update_result', 'get_shift_update_template', 'get_workspace_capabilities', 'list_approval_queue', 'list_billing_unrecorded_shifts', 'list_records', 'list_shifts', 'list_staff_availability', 'list_workspaces', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_change', 'propose_shift_create', 'review_billing_records', 'search_people', 'submit_record_candidate', 'submit_record_candidates_batch'];
+const toolNames = ['check_record_quality', 'find_import_shift_candidates', 'get_attendance_review', 'get_business_alert_status', 'get_master_edit_result', 'get_monthly_statistics', 'get_record', 'get_record_edit_result', 'get_record_edit_template', 'get_record_form', 'get_record_transition_batch_result', 'get_record_transition_result', 'get_shift', 'get_shift_cancel_result', 'get_shift_create_result', 'get_shift_update_result', 'get_shift_update_template', 'get_workspace_capabilities', 'list_approval_queue', 'list_billing_unrecorded_shifts', 'list_records', 'list_shifts', 'list_staff_availability', 'list_workspaces', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_change', 'propose_shift_create', 'review_billing_records', 'search_manual', 'search_people', 'submit_record_candidate', 'submit_record_candidates_batch'];
 
 export class McpContractError extends Error {
   constructor(code) { super(code); this.name = 'McpContractError'; }
@@ -111,6 +111,10 @@ export function validateToolContract(tools) {
     || !importBatch.properties.items.items?.required?.includes('request_id')) fail('import_batch_input_changed');
   if (importShifts.properties?.client_id?.format !== 'uuid' || !importShifts.required?.includes('client_id')
     || ['start_at', 'end_at'].some(key => importShifts.properties?.[key]?.format !== 'date-time' || !importShifts.required?.includes(key))) fail('import_shift_input_changed');
+  const manual = tools.find(tool => tool.name === 'search_manual').inputSchema;
+  if (manual.additionalProperties !== false || Object.keys(manual.properties ?? {}).sort().join(',') !== 'query,screen_id'
+    || manual.required?.join(',') !== 'query' || manual.properties.query?.type !== 'string' || manual.properties.query?.maxLength !== 200
+    || manual.properties.screen_id?.maxLength !== 80) fail('manual_input_changed');
   const capabilities = tools.find(tool => tool.name === 'get_workspace_capabilities').inputSchema;
   if (Object.keys(capabilities.properties ?? {}).sort().join(',') !== 'organization_id,purpose'
     || [...(capabilities.required ?? [])].sort().join(',') !== 'organization_id,purpose'

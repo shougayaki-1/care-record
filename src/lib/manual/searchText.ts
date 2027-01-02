@@ -1,5 +1,2 @@
-export function normalizeManualQuery(value: string): string {
-  return value.normalize('NFKC').toLowerCase()
-    .replace(/[ァ-ヶ]/g, character => String.fromCharCode(character.charCodeAt(0) - 0x60))
-    .replace(/\s+/g, '');
-}
+// Public manual source is shared with the Edge MCP implementation.
+export * from '../../../supabase/functions/_shared/manual/searchText';
