@@ -59,7 +59,16 @@ test.describe('実績一覧の絞り込み保存', () => {
     await expect(page.getByRole('heading', { name: '利用者を選択', exact: true })).toBeVisible();
     await openReports();
     await assertFilters(page);
-    await openFullReportOriginal(page, page.getByRole('button', { name: /の原本を確認$/ }).first());
+    const originalEntry = page.getByRole('button', { name: /の原本を確認$/ }).first();
+    if (await page.evaluate(() => window.matchMedia('(min-width: 88rem)').matches)) {
+      await originalEntry.click();
+      const original = page.getByRole('region', { name: '提供記録の原本', exact: true });
+      await expect(original.getByRole('button', { name: '承認', exact: true })).toBeVisible();
+      await expect(original.getByRole('button', { name: '差戻し', exact: true })).toHaveCount(0);
+      await original.getByRole('button', { name: '全画面で開く', exact: true }).click();
+    } else {
+      await openFullReportOriginal(page, originalEntry);
+    }
     await expect(page.getByText('記録の確認・承認')).toBeVisible();
     await openReports();
     await assertFilters(page);

@@ -169,3 +169,52 @@ it('searches only available staff options for a proxy record and keeps the chose
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-2' }));
 });
+
+it('does not save against the previous staff when search text was entered without selecting a candidate', async () => {
+  const onClose = vi.fn();
+  render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId="org-1"
+    staffOptions={[{ id: 'staff-1', name: '合成担当A' }, { id: 'staff-2', name: '合成担当B' }]}
+    onClose={onClose} /></ThemeProvider>);
+  const select = screen.getByRole('combobox', { name: /担当スタッフ/ });
+  await userEvent.click(select);
+  await userEvent.clear(select);
+  await userEvent.type(select, '担当B');
+  await userEvent.click(screen.getByRole('button', { name: '保存' }));
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByText('候補から担当スタッフを選択してください')).toBeTruthy();
+  await userEvent.click(select);
+  await userEvent.click(await screen.findByRole('option', { name: '合成担当B' }));
+  await userEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-2' }));
+});
+
+it('can explicitly reselect the originally selected staff after searching', async () => {
+  const onClose = vi.fn();
+  render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId="org-1"
+    staffOptions={[{ id: 'staff-1', name: '合成担当A' }, { id: 'staff-2', name: '合成担当B' }]}
+    onClose={onClose} /></ThemeProvider>);
+  const select = screen.getByRole('combobox', { name: /担当スタッフ/ });
+  await userEvent.click(select);
+  await userEvent.clear(select);
+  await userEvent.type(select, '合成担当A');
+  await userEvent.click(await screen.findByRole('option', { name: '合成担当A' }));
+  await userEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-1' }));
+});
+
+it('uses the explicitly chosen ID when staff names match', async () => {
+  const onClose = vi.fn();
+  render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId="org-1"
+    staffOptions={[{ id: 'staff-1', name: '同名職員' }, { id: 'staff-2', name: '同名職員' }]}
+    onClose={onClose} /></ThemeProvider>);
+  const select = screen.getByRole('combobox', { name: /担当スタッフ/ });
+  await userEvent.click(select);
+  await userEvent.clear(select);
+  await userEvent.type(select, '同名職員');
+  await userEvent.click(await screen.findByRole('option', { name: '同名職員（staff-2）' }));
+  await userEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-2' }));
+});

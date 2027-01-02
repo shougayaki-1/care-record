@@ -126,8 +126,6 @@ export default function RecordEditor({ review, onReviewBusy, onOpenFullRecord, o
                   <>
                     <AppButton loading={submitting} startIcon={<CheckCircleIcon />} onClick={() => void runReview(handleApprove)}
                       disabled={externalReviewBusy || submitting || requiresSegmentSelection || isDirty}>承認</AppButton>
-                    <AppButton loading={submitting} intent="secondary" variant="outlined" onClick={() => void runReview(handleRemand)}
-                      disabled={externalReviewBusy || submitting || requiresSegmentSelection || isDirty}>差戻し</AppButton>
                   </>
                 )}
                 {isAdmin && currentReportId && currentStatus === 'approved' && (
