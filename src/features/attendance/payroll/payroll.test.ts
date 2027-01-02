@@ -49,7 +49,7 @@ describe('normal payroll readback', () => {
 
   it('keeps only a single known status and leaves the period and list page independent', () => {
     const list = { month: '2027-01', staff: 'all', filter: 'all', page: 2 };
-    for (const status of ['missing', 'held', 'pending', 'candidate', 'reviewed', 'finalized', 'published'] as const) {
+    for (const status of ['missing', 'held', 'pending', 'candidate', 'reviewed', 'finalized', 'published', 'attention', 'closing', 'inspect', 'wait', 'future', 'archive'] as const) {
       const scope = { ...list, status };
       const params = new URLSearchParams(payrollReturnQuery(scope));
       expect(params.get('payrollStatus')).toBe(status);

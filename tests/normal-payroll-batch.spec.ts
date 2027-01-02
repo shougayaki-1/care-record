@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { acceptTerms, clickMenu, generateUser, login, logout, registerStaff, setupNewOrg, signUp } from './helpers';
 import { configurePayroll, exercisePayrollBatch, openPayroll } from './helpers/normal-payroll';
-import { openAttendanceSettings, openWork, setupWorkRules, sealWork } from './helpers/normal-work';
+import { openAttendanceSettings, openWork, setupWorkRules, sealWork, openWorkDisclosure, chooseWorkDay } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -81,6 +81,7 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
         await configurePayroll(admin, target);
         const days = { ...work, name: target.name };
         await openWork(admin, days);
+        await openWorkDisclosure(admin, '勤務の補完・訂正');
         await admin.getByLabel(/^開始時刻/).fill('09:00:00');
         await admin.getByLabel(/^終了時刻/).fill('10:00:00');
         await admin.getByLabel(/^補完・訂正の理由/).fill('合成試験　研修参加の1時間');
@@ -96,12 +97,16 @@ test('選択した2人のうち別担当の訂正が入った1人だけ確定を
       const range = admin.getByRole('combobox', { name: /^給与期間/ });
       await staff.click();
       await admin.getByRole('option', { name: '担当する全職員', exact: true }).click();
-      const open = admin.getByRole('button', { name: '詳細', exact: true });
+      const open = admin.getByTestId('payroll-open-detail').and(admin.getByRole('button', { name: /.+/ }));
       await expect(open).toHaveCount(2);
       await open.first().click();
       const selected = await admin.getByRole('heading', { name: /の給与$/ }).innerText();
       await admin.getByRole('link', { name: '勤怠・締めを確認' }).click();
-      await expect(admin.getByTestId('day-worked')).toBeVisible();
+      await expect(admin).toHaveURL(url => url.pathname === '/app/attendance-v2/work'
+        && url.searchParams.get('start') === period.effectiveFrom && url.searchParams.get('end') === period.end);
+      await expect(admin.getByText('締め済み（第1版）', { exact: true })).toBeVisible();
+      await chooseWorkDay(admin, period.effectiveFrom);
+      await expect(admin.getByTestId('day-worked')).toHaveText('実働 1時間');
       await admin.getByRole('link', { name: '給与管理へ戻る' }).click();
       const restored = admin.getByRole('region', { name: selected, exact: true });
       await expect(restored.getByText('給与期間　2026-11-16 ～ 2026-12-15')).toBeVisible();

@@ -126,18 +126,17 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
       <Stack spacing={2}>
         <SectionCard><Stack spacing={2}>
           <Typography variant="h6" component="h2">{person.name}の給与条件</Typography>
-          {known && <Alert severity="info">この期間の承認済み契約から、適用期間と算定元などを反映しました。
-            金額や規程が未設定の項目は、契約書に沿って入力してください。</Alert>}
-          {term && !interim && <Alert severity="info">
+          {known && <Typography variant="body2" color="text.secondary">この期間の承認済み契約の適用期間・算定元等を反映しました。未設定の金額や規程は契約書に沿って入力してください。</Typography>}
+          {term && !interim && <Typography variant="body2" color="text.secondary">
             {before ? firstDay + ' から ' + before + ' までの給与条件を追加します。'
               : firstDay > term.from ? firstDay + ' からの給与条件を追加します。'
               : '新しい単価は適用開始日を変更してください。同じ開始日で保存すると訂正になります。'}
-            確定済みの明細は変わりません。</Alert>}
-          {interim && <Alert severity="info">
+            確定済みの明細は変わりません。</Typography>}
+          {interim && <Typography variant="body2" color="text.secondary">
             {splitEnd ? firstDay + ' から ' + splitEnd + ' までの給与条件を変更します。'
               : '条件が未設定の期間です。確認した期間の開始日と最終適用日を入力してください。'}
             {next.from} からの給与条件と確定済みの明細は変わりません。
-          </Alert>}
+          </Typography>}
           <Typography component="h3" variant="subtitle1">適用期間</Typography>
           <Box sx={pair}>
             <DateTimeField kind="date" label="適用開始日" name="from" value={firstDay} onChange={e => setFirstDay(e.target.value)} required
@@ -151,6 +150,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
           </Box>
           <Divider />
           <Typography component="h3" variant="subtitle1">締日・計算方法</Typography>
+          <Typography variant="body2" color="text.secondary">給与期間は締日から決まります。外部の給与計算を利用する場合だけ外部照合を選択してください。</Typography>
           <Box sx={pair}>
             <SelectField label="給与の計算方法" value={source} onChange={setSource} required disabled={disabled} options={[
               { value: 'internal', label: 'CareRecordで算定' }, { value: 'external-confirmed', label: '外部の確定結果と照合' },
@@ -161,7 +161,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
             ]} />}
           </Box>
           <Divider />
-          <Typography component="h3" variant="subtitle1">基本賃金・端数処理</Typography>
+          <Typography component="h3" variant="subtitle1">基本賃金</Typography>
           <Box sx={pair}>
             <SelectField label="給与区分" value={unit} required disabled={disabled} onChange={value => {
               setUnit(value);
@@ -177,6 +177,11 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
               <Decimal name="internal" label="内勤時給（円）" initial={old?.internalYen} />
               <Decimal name="supplement" label="補完時給（円）" initial={old?.supplementYen} />
             </>}
+          </Box>
+          <Divider />
+          <Typography component="h3" variant="subtitle1">途中入退職・端数処理</Typography>
+          <Typography variant="body2" color="text.secondary">実際の規程に基づいて設定します。該当する規則が未確認なら、その期間の計算は保留されます。</Typography>
+          <Box sx={pair}>
             <SelectField label="途中入退職" value={partial} onChange={setPartial} disabled={disabled} options={[
               { value: 'hold', label: '該当期間を保留' }, { value: 'actual', label: '在籍中の実績で計算', disabled: fixedPay },
               { value: 'full', label: '固定額は満額、ほかは在籍中の実績' },
@@ -189,9 +194,9 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
           {(unit === 'day' || items.some(item => item.unit === 'day')) && <Typography variant="body2">
             日給と勤務日数に応じた手当は、勤務を開始した日で数えます。日付をまたいで継続する勤務は始業日の1日分です。
           </Typography>}
-          {source === 'external-confirmed' && <Alert severity="info">
+          {source === 'external-confirmed' && <Typography variant="body2" color="text.secondary">
             給与管理で外部の控除前総額・実働秒と照合します。一致するまで確定できません。
-          </Alert>}
+          </Typography>}
         </Stack></SectionCard>
 
         <SectionCard><Stack spacing={2}>
@@ -215,6 +220,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
 
         <SectionCard><Stack spacing={2}>
           <Typography variant="h6" component="h2">手当・経費</Typography>
+          {!items.length && <Typography variant="body2" color="text.secondary">該当する手当・経費がある場合だけ追加してください。</Typography>}
           {items.map((item, i) => <Stack key={i} spacing={1.5}>
             <Divider />
             <Box sx={pair}>

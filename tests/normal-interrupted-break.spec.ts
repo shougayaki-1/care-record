@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
 import { approveVisit, client } from './helpers/normal-sources';
-import { openWork, setupWorkRules } from './helpers/normal-work';
+import { openWork, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -92,6 +92,7 @@ test('承認後に休憩中の提供が判明し、内勤の訂正と締め直�
     await expect(returnLink).toHaveCount(0);
     await expect(rest).toBeVisible();
     await expect(page.getByTestId('day-worked')).toHaveText('実働 8時間15分');
+    await openWorkDisclosure(page, '時間外・深夜・休日・休暇の内訳');
     await expect(page.getByText(/日超 15分/)).toBeVisible();
     await page.getByLabel(/^締め直す理由/).fill('合成試験　休憩と実働を照合');
     await reseal.click();

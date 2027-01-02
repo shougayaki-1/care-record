@@ -23,18 +23,34 @@ export async function openDateRange(page: Page) {
   await expect(page.getByLabel('期間開始', { exact: true })).toBeVisible();
 }
 
+// Open optional operations through their visible disclosure, not hidden DOM.
+export async function openWorkDisclosure(page: Page, label: string | RegExp) {
+  const summary = page.locator('summary').filter({ hasText: typeof label === 'string' ? new RegExp('^' + label + '$') : label });
+  await expect(summary).toBeVisible();
+  const section = summary.locator('..');
+  if (await section.getAttribute('open') === null) await summary.click();
+  await expect(section).toHaveAttribute('open', '');
+  return section;
+}
+
 export async function setupWorkRules(page: Page, c: WorkCase) {
   await openAttendanceSettings(page, '勤務規則');
-  await page.getByLabel(/^適用開始日/).filter({ visible: true }).fill(c.start);
+  const start = page.getByLabel(/^適用開始日/).filter({ visible: true });
+  const edit = page.getByRole('button', { name: '勤務規則を改定・訂正', exact: true });
+  await expect(edit.or(start).first()).toBeVisible();
+  if (await edit.isVisible()) await edit.click();
+  await start.fill(c.start);
   for (const [field, option] of [['週の起算日','月曜日'],['週の上限','40時間'],['法定休日','日曜日']]) {
     await page.getByRole('combobox',{name:new RegExp('^'+field)}).click();
     await page.getByRole('option',{name:option,exact:true}).click();
   }
   await page.getByLabel(/^割増月の起算日/).fill('1');
   await page.getByRole('button',{name:'勤務規則を保存',exact:true}).click();
-  const saved = page.getByText(new RegExp(c.start+'から.*月曜起算・週40時間'));
+  const history = await openWorkDisclosure(page, /^勤務規則の登録履歴（/);
+  const saved = history.getByText(new RegExp(c.start+'から.*月曜起算・週40時間'));
   await expect(saved).toBeVisible();
   await page.reload();
+  await openWorkDisclosure(page, /^勤務規則の登録履歴（/);
   await expect(saved).toBeVisible();
 }
 
@@ -111,6 +127,7 @@ export async function correctAndResealWork(page: Page,c: WorkCase) {
   const total = page.getByTestId('work-total');
   await expect(total).toBeVisible();
   const first = await total.textContent();
+  await openWorkDisclosure(page, '勤務の補完・訂正');
   await page.getByLabel(/^開始時刻/).fill('18:00:00');
   await page.getByLabel(/^終了時刻/).fill('18:15:00');
   await page.getByLabel(/^補完・訂正の理由/).fill('合成試験　退勤前の申し送り15分を補完');
@@ -122,6 +139,7 @@ export async function correctAndResealWork(page: Page,c: WorkCase) {
   await page.reload();
   await expect(page.getByText(/^現在の締め/)).toBeVisible();
   await expect(page.getByText(/^過去の締め/)).toBeVisible();
+  await openWorkDisclosure(page, /^現在の締め/);
   await expect(page.getByText(/^差分.*＋15分/)).toBeVisible();
 }
 
@@ -138,6 +156,7 @@ export async function exerciseNonworkCorrection(admin: Page, employee: Page, c: 
   }
   await openWork(admin,c);
   await expect(day(admin,'未確認')).toBeVisible(wait);
+  await openWorkDisclosure(admin, '勤務がなかった日を確定');
   await admin.getByRole('button',{name:'この日を非勤務にする',exact:true}).click();
   await expect(day(admin,'非勤務')).toBeVisible(wait);
 
@@ -185,6 +204,7 @@ export async function exerciseNonworkCorrection(admin: Page, employee: Page, c: 
     await expect(day(page,'確認済み')).toBeVisible(wait);
     await expect(page.getByTestId('day-worked')).toHaveText('実働 1時間15分');
     await expect(page.getByText(/提供\s*0分\s+内勤\s*0分\s+補完\s*1時間15分/)).toBeVisible();
+    await openWorkDisclosure(page, '申請・打刻・訂正履歴');
     await expect(decision(page,'確認済み')).toContainText('10:00〜11:15');
     await expect(page.getByRole('group',{name:'非勤務 取消済み',exact:true})).toContainText(corrected);
     await expect(decision(page,'承認待ち')).toHaveCount(0);

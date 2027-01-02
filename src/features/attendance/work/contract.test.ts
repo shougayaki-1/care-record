@@ -63,6 +63,21 @@ describe('authorized work sources and their return coordinates', () => {
     expect(staffAttendanceHref(day, destinations.self)).toBeNull();
   });
 
+  it('preserves only validated work mode and the original closing coordinates when correcting an outside dependency', () => {
+    const href = destinations.work + '?' + range + '&staff=' + staff +
+      '&workMode=closing&closeStart=2027-02-01&closeEnd=2027-03-01';
+    const source = url(workSourceHref(visit, day, href));
+    const back = url(sourceReturnHref(source.searchParams));
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({
+      staff, day, workMode:'closing', closeStart:'2027-02-01', closeEnd:'2027-03-01',
+    });
+    for (const suffix of ['&closeEnd=2027-04-01', '&workMode=unknown', '&closeStart=2027-13-01']) {
+      const sanitized = url(sourceReturnHref(new URLSearchParams(source.searchParams.toString()+suffix)));
+      expect(sanitized.searchParams.has('closeStart')).toBe(false);
+      expect(sanitized.searchParams.has('closeEnd')).toBe(false);
+    }
+  });
+
   it('never substitutes an internal record for a visit, or a guessed route for an absent ID', () => {
     expect(workSourceHref({ ...visit, clientId: null }, day, destinations.self)).toBeNull();
     expect(workSourceHref({ ...visit, recordId: null }, day, destinations.self)).toBeNull();

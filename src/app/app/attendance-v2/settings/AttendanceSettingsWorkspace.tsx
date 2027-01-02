@@ -2,11 +2,16 @@
 
 import { useContext, useId, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { z } from 'zod';
 import { AppButton, PageBody, PageHeader, PageLayout } from '@/components/ui';
-import { Alert, Box, Stack, Tab, Tabs } from '@/components/ui/mui';
+import { Alert, Box, Stack, Tab, Tabs, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { AttendanceSettingsPanel } from '@/features/attendance/AttendanceSettingsPanel';
 import { OfficeChanged, useAttendancePermission } from '@/features/attendance/AttendanceNavigation';
+import { attendanceNavigation, destinations } from '@/features/attendance/navigation';
+import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
+import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
+import { validMonth } from '@/features/attendance/payroll/presentation';
 import { WorkSettingsEditor } from './work/WorkSettingsEditor';
 import { PayrollSettingsPage } from './payroll/PayrollSettingsPage';
 
@@ -21,12 +26,14 @@ type Props = {
   payrollTarget?: PayrollTarget;
   onStaffLoaded?: (staff: { id: string; name: string }[] | null) => void;
   persistChoice?: boolean;
+  ruleDate?: string;
+  targetStaff?: string;
 };
 
 // A single settings workspace for the normal office settings and the specialist
 // routes. Editors keep their existing server-side grants and save boundaries.
 export function AttendanceSettingsPanels({
-  org, canWork, canPayroll, owner, initialPane, payrollTarget, onStaffLoaded, persistChoice,
+  org, canWork, canPayroll, owner, initialPane, payrollTarget, onStaffLoaded, persistChoice, ruleDate, targetStaff,
 }: Props) {
   const changed = useContext(OfficeChanged);
   const tabs: { id: Pane; label: string }[] = [
@@ -40,8 +47,16 @@ export function AttendanceSettingsPanels({
   const prefix = useId();
   const fallback = canWork ? 'rules' : tabs[0]?.id;
   const [pane, setPane] = useState(initialPane ?? fallback);
+  const [requestedPane, setRequestedPane] = useState(initialPane);
+  if (requestedPane !== initialPane) {
+    setRequestedPane(initialPane);
+    // In-page changes preserve editors, while an explicit link or Back to a
+    // different settings pane must also select that destination.
+    setPane(initialPane ?? fallback);
+  }
   const [visited, setVisited] = useState<Pane[]>(pane ? [pane] : []);
   const active = tabs.some(tab => tab.id === pane) ? pane : fallback;
+  const denied = initialPane && !tabs.some(tab => tab.id === initialPane);
   const hasVisited = (id: Pane) => active === id || visited.includes(id);
   const workActive = active === 'rules' || active === 'individual';
   const [workSection, setWorkSection] = useState<'rules' | 'individual'>(active === 'individual' ? 'individual' : 'rules');
@@ -60,6 +75,7 @@ export function AttendanceSettingsPanels({
     }
   }
   return <Stack spacing={2} sx={{ minWidth: 0 }}>
+    {denied && <Typography color="text.secondary" role="status">指定された設定は現在の権限では編集できません。設定の担当者に確認してください。</Typography>}
     <Tabs value={active} onChange={(_, id: Pane) => select(id)} aria-label="勤怠・給与設定"
       variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider' }}>
       {tabs.map(tab => <Tab key={tab.id} value={tab.id} label={tab.label}
@@ -81,7 +97,8 @@ export function AttendanceSettingsPanels({
       {workSection !== 'individual' && <Box role="tabpanel" id={prefix + 'panel-individual'} aria-labelledby={prefix + 'individual'} hidden />}
       <Box role="tabpanel" id={prefix + 'panel-' + workSection} aria-labelledby={prefix + workSection} hidden={!workActive}>
         {(hasVisited('rules') || hasVisited('individual')) &&
-          <WorkSettingsEditor key={org} org={org} section={workSection} onStaffLoaded={onStaffLoaded} />}
+          <WorkSettingsEditor key={org} org={org} section={workSection} onStaffLoaded={onStaffLoaded}
+            ruleDate={ruleDate} targetStaff={targetStaff} />}
       </Box>
     </>}
     {canPayroll && <Box role="tabpanel" id={prefix + 'panel-payroll'} aria-labelledby={prefix + 'payroll'} hidden={active !== 'payroll'}>
@@ -99,10 +116,21 @@ export function AttendanceSettingsWorkspace({ initialPane, payrollTarget }: {
   if (!currentOrg) return null;
   const requested = params.get('settingsPane');
   const fromUrl = (['office', 'rules', 'individual', 'payroll'] as const).find(id => id === requested);
+  const ruleDateKey = params.has('ruleDate') ? 'ruleDate' : 'day';
+  const date = params.getAll(ruleDateKey).length === 1 ? params.get(ruleDateKey) : null;
+  const ruleDate = z.iso.date().safeParse(date).success && date ? date : undefined;
+  const id = params.getAll('staff').length === 1 ? params.get('staff') : null;
+  const targetStaff = z.uuid().safeParse(id).success && id ? id : params.has('staff') ? 'invalid' : undefined;
+  const paths = attendanceNavigation(a).paths;
+  const workBack = params.get('fromWork') === 'work' && paths.has(destinations.work) ? sourceReturnHref(params) : null;
+  const salaryBack = params.getAll('payrollMonth').length === 1 && validMonth(params.get('payrollMonth') ?? undefined)
+    && paths.has(destinations.payroll) ? payrollHref(payrollLocation(params)) : null;
+  const back = workBack || ((fromUrl ?? initialPane) !== 'payroll' ? salaryBack : null);
   return <PageLayout><PageBody maxWidth="md">
-    <PageHeader title="勤怠・給与設定" description={currentOrg.name} />
+    <PageHeader title="勤怠・給与設定" description={currentOrg.name} actions={back ?
+      <AppButton variant="text" href={back}>{workBack ? '勤務実績に戻る' : '給与管理に戻る'}</AppButton> : undefined} />
     <AttendanceSettingsPanels key={currentOrg.id} org={currentOrg.id} owner={a.owner}
       canWork={a.work_settings} canPayroll={a.payroll_manage || a.any_payroll_manage}
-      initialPane={fromUrl ?? initialPane} payrollTarget={payrollTarget} persistChoice />
+      initialPane={fromUrl ?? initialPane} payrollTarget={payrollTarget} persistChoice ruleDate={ruleDate} targetStaff={targetStaff} />
   </PageBody></PageLayout>;
 }

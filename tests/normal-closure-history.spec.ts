@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
-import { openAttendanceSettings, correctAndResealWork, openWork, sealWork, setupWorkRules } from './helpers/normal-work';
+import { openAttendanceSettings, correctAndResealWork, openWork, sealWork, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -38,6 +38,7 @@ test('通常停止中もマイ勤怠から本人の締め履歴と締め直し�
     await page.getByRole('link', { name: '勤怠・給与設定へ' }).click();
     await setupWorkRules(page, period);
     await openWork(page, period);
+    await openWorkDisclosure(page, '勤務の補完・訂正');
     await page.getByLabel(/^開始時刻/).fill('09:00:00');
     await page.getByLabel(/^終了時刻/).fill('10:00:00');
     await page.getByLabel(/^補完・訂正の理由/).fill('合成試験　研修に参加');

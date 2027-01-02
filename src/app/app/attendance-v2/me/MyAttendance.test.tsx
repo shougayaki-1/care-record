@@ -65,7 +65,7 @@ it('opens the JST month with one personal read and keeps the same date through d
   const metrics = screen.getByText('確認済み実働（一部）').closest('dl')!;
   expect(metrics.textContent).toContain('7時間');
   expect(metrics.textContent).toContain('実働のある暦日2日');
-  expect(metrics.textContent).toContain('要確認1日');
+  expect(metrics.textContent).toContain('要対応1日');
   fireEvent.click(dateButton('2027-01-07'));
   const detail = await screen.findByRole('region', { name: /01\/07.*内訳/ });
   expect(detail.textContent).toContain('09:00〜17:00');

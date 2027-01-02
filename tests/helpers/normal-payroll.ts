@@ -68,7 +68,7 @@ export async function openPayroll(page: Page, c: PayrollCase) {
   await choose(page, '職員', c.name, false);
   const range = c.start + ' ～ ' + lastDay(c);
   await choose(page, '給与期間', range);
-  await page.getByRole('button', { name: '詳細', exact: true }).click();
+  await page.getByTestId('payroll-open-detail').and(page.getByRole('button', { name: /.+/ })).click();
   const dialog = page.getByRole('region', { name: c.name + 'の給与' });
   await expect(dialog.getByText('給与期間　' + range)).toBeVisible(wait);
   if (c.effectiveFrom && c.effectiveFrom !== c.start) {
@@ -165,12 +165,17 @@ export async function exercisePayrollBatch(admin: Page, manager: Page, first: Pa
 
   async function selectBoth(label: string) {
     await choose(admin, '職員', '担当する全職員');
-    const choices = admin.getByRole('checkbox', { name: '選択', exact: true });
-    await expect(choices).toHaveCount(2, wait);
-    await choices.nth(0).click();
+    const choices = admin.getByRole('checkbox', { name: label === '確定対象' ? '一括確定に選択' : '一括公開に選択', exact: true });
+    const verify = admin.getByRole('button', { name: '一括対象を確認', exact: true });
+    // A cached pending row may require one explicit read before it can be
+    // selected. Both variants must pin the visible row, not submit the batch.
+    const targets = choices.or(verify);
+    await expect(targets).toHaveCount(2, wait);
+    await targets.nth(0).click();
     await expect(admin.getByText(new RegExp('^' + label))).toHaveCount(1, wait);
-    await choices.nth(1).click();
+    await targets.nth(1).click();
     await expect(admin.getByText(new RegExp('^' + label))).toHaveCount(2, wait);
+    await expect(choices).toHaveCount(2, wait);
     await expect(choices.nth(0)).toBeChecked();
     await expect(choices.nth(1)).toBeChecked();
   }

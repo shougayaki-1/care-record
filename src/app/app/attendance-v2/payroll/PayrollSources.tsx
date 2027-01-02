@@ -19,7 +19,7 @@ export function PayrollSources({ org, staffId, start, end, scope, disabled, expa
   expanded: boolean; setExpanded: (expanded: boolean) => void;
 }) {
   return <Stack spacing={1}>
-    <AppButton variant="outlined" disabled={disabled} aria-expanded={expanded}
+    <AppButton intent="secondary" variant="text" sx={{ alignSelf: 'flex-start' }} disabled={disabled} aria-expanded={expanded}
       onClick={() => {
         if (expanded && scope.day) window.history.replaceState(null, '', payrollHref({ ...scope, day: undefined }));
         setExpanded(!expanded);

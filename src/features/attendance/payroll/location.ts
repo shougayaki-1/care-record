@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { currentMonth, dateRange, rowKey, shiftDay, stateLabel, validMonth } from './presentation';
+import { currentMonth, dateRange, rowKey, shiftDay, validMonth } from './presentation';
+import { validRegisterStatus, type RegisterStatus } from './registerPresentation';
 import type { Row } from './schema';
 
 export type PayrollLocation = {
   month: string; staff: string; filter: string; page: number;
-  status?: Row['state'] | 'missing';
+  status?: RegisterStatus;
   row?: string; statement?: string; day?: string;
 };
 type Params = Pick<URLSearchParams, 'get'> & Partial<Pick<URLSearchParams, 'getAll'>>;
@@ -12,10 +13,6 @@ type Selection = Pick<PayrollLocation, 'row' | 'statement' | 'day'>;
 const id = z.uuid();
 const date = z.iso.date();
 const staffId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-function validStatus(value: string | null | undefined): value is NonNullable<PayrollLocation['status']> {
-  return value === 'missing' || (typeof value === 'string' && Object.hasOwn(stateLabel, value));
-}
 
 export function periodKey(row: Pick<Row, 'periodStart' | 'periodEnd'>) {
   return row.periodStart && row.periodEnd ? row.periodStart + '_' + row.periodEnd : 'missing';
@@ -67,7 +64,7 @@ export function payrollLocation(params: Params): PayrollLocation {
   const scope = {
     month, staff: staffId.test(staff) ? staff.toLowerCase() : 'all',
     filter: validPeriod(filter, month) ? filter : 'all',
-    ...(validStatus(status) && (params.getAll?.('payrollStatus').length ?? 1) === 1 && { status }),
+    ...(validRegisterStatus(status) && (params.getAll?.('payrollStatus').length ?? 1) === 1 && { status }),
     page: /^[1-9]\d{0,5}$/u.test(page) ? Number(page) - 1 : 0,
   };
   if (!validMonth(params.get('payrollMonth') ?? undefined)
@@ -83,7 +80,7 @@ export function payrollReturnQuery(scope: PayrollLocation) {
   const { month, staff, filter, page } = scope;
   const query = new URLSearchParams({ payrollMonth: month, payrollStaff: staff, payrollPage: String(page + 1) });
   if (filter !== 'all') query.set('payrollPeriod', filter);
-  if (validStatus(scope.status)) query.set('payrollStatus', scope.status);
+  if (validRegisterStatus(scope.status)) query.set('payrollStatus', scope.status);
   const { row, statement, day } = selection(scope);
   if (row) query.set('payrollRow', row);
   if (statement) query.set('payrollStatement', statement);

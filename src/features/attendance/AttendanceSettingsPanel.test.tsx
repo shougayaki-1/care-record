@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AttendanceSettingsPanel } from './AttendanceSettingsPanel';
 import StaffAttendance from '@/app/app/staff/attendance/page';
+import { payrollHref, payrollLocation, payrollReturnQuery } from './payroll/location';
 
 const state = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), role: 'owner' }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceSettings: state.read, saveAttendanceSetting: state.save }));
@@ -63,9 +64,43 @@ it('restores the fixed work day only after matching the authorized staff ID', as
   expect(screen.queryByRole('button', { name: '職員の設定を保存' })).toBeNull();
 });
 
+it('restores only a valid selected payroll record after authorized employment lookup', async () => {
+  const payroll = { month: '2027-01', staff: 'all', filter: '2026-12-16_2027-01-16', page: 2,
+    status: 'candidate' as const, row: staff + '/' + member + '/2026-12-16/2027-01-16',
+    statement: '60000000-0000-4000-8000-000000000003' };
+  const query = { staff, ...Object.fromEntries(new URLSearchParams(payrollReturnQuery(payroll))),
+    returnTo: 'https://example.invalid' };
+  const view = render(await StaffAttendance({ searchParams: Promise.resolve(query) }));
+  const back = await screen.findByRole('link', { name: '給与管理に戻る' });
+  expect(back.getAttribute('href')).toBe(payrollHref(payroll));
+  expect(payrollLocation(new URL(back.getAttribute('href')!, location.origin).searchParams)).toEqual(payroll);
+  view.rerender(await StaffAttendance({ searchParams: Promise.resolve({ ...query, staff: member }) }));
+  expect(screen.queryByRole('link', { name: '給与管理に戻る' })).toBeNull();
+  view.rerender(await StaffAttendance({ searchParams: Promise.resolve({ ...query, payrollRow: [payroll.row, payroll.row] }) }));
+  expect(screen.queryByRole('link', { name: '給与管理に戻る' })).toBeNull();
+  state.role = 'member';
+  view.rerender(await StaffAttendance({ searchParams: Promise.resolve(query) }));
+  expect(screen.queryByRole('link', { name: '給与管理に戻る' })).toBeNull();
+});
+
 it('does not request owner-only settings through an unauthorized direct URL', async () => {
   state.role = 'member';
   render(await StaffAttendance({ searchParams: Promise.resolve({ staff }) }));
   expect(screen.getByRole('alert').textContent).toContain('オーナー');
   expect(state.read).not.toHaveBeenCalled();
+});
+
+it('shows employer confirmation separately and does not save before the existing explicit operation', async () => {
+  const previous = {...snapshot, office:{...snapshot.office,employerConfirmed:false}};
+  state.read.mockResolvedValue({ok:true,data:previous});
+  render(<AttendanceSettingsPanel organizationId="office" section="office"/>);
+  expect(await screen.findByText('事業所の単独雇用主は未確認')).toBeTruthy();
+  fireEvent.click(screen.getByRole('switch',{name:'この事業所を単独の雇用主として給与を計算する'}));
+  expect(state.save).not.toHaveBeenCalled();
+  expect(screen.getByText(/変更は未保存/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'運用設定を保存'}));
+  await waitFor(()=>expect(state.save).toHaveBeenCalledExactlyOnceWith('office',{
+    kind:'office',...snapshot.office,
+  }));
+  expect(await screen.findByText('単独の雇用主として確認済み')).toBeTruthy();
 });

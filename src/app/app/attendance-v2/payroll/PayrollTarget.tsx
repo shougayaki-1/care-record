@@ -1,5 +1,4 @@
 import RefreshIcon from '@mui/icons-material/Refresh';
-import EditIcon from '@mui/icons-material/Edit';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import { AppButton, AppTextField } from '@/components/ui';
 import { Alert, Divider, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
@@ -12,9 +11,12 @@ import { PayrollSources } from './PayrollSources';
 import { StatementBreakdown } from '@/features/attendance/payroll/StatementBreakdown';
 import type { Adoption, Materials, PayrollOutcome, Revision, Row, Target } from '@/features/attendance/payroll/schema';
 import {
-  dateRange, difference, heldMessage, periodOf, resultNotice, rowKey, stateLabel, timeLabel, unknownNotice, yen, type Notice,
+  dateRange, difference, heldMessage, payrollResolution, periodOf, resultNotice, rowKey, stateLabel, timeLabel, unknownNotice, yen, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError } from '@/features/attendance/payroll/workspace';
+import { useWorkspace } from '@/context/WorkspaceContext';
+import { useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
+import { destinations } from '@/features/attendance/navigation';
 
 type Props = {
   org: string; row: Row; viewerReload?: number; label: string; contractLabel: string; scope: PayrollLocation; receipt?: string;
@@ -36,6 +38,11 @@ function saveFile(csv: string, recordId: string) {
 
 export function PayrollTarget({ org, row, viewerReload, label, contractLabel, scope, receipt, locked: registerLocked, setBusy, close, onChanged }: Props) {
   const { month } = scope;
+  const { currentOrg } = useWorkspace();
+  const menu = useAttendanceMenu();
+  const owner = currentOrg?.id === org && currentOrg.role === 'owner';
+  const canSetRules = owner || Boolean(menu?.paths.has(destinations.workSettings));
+  const historyHeading = useRef<HTMLHeadingElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -106,6 +113,23 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   const recalculate = '/app/attendance-v2/recalculation?staff=' + staffId + '&day=' + start + '&kind=payroll&month=' + month + '&' + back;
   const stage = target?.state === 'candidate' ? 'review' : target?.state === 'reviewed' ? 'finalize'
     : target?.canPublish ? 'release' : null;
+  // Select guidance only from the fresh authorized target. A query reason is
+  // not a new workflow state, and never gives a caller a permission.
+  const reason = target?.reason ?? (target?.state === 'finalized' && !target.canPublish && canManage ? 'recipient' : null);
+  const issue = reason === 'attendance' && target?.dependency === 'rules' ? 'rules' : reason;
+  const resolution = payrollResolution(issue);
+  const waitLabel = reason === 'future' ? '締め日前' : reason === 'paused' ? '利用停止中'
+    : reason === 'archive' ? '以前の確定履歴' : !reason && target?.state === 'pending'
+      ? row.queue === 'queued' ? '再計算待ち' : row.queue === 'retry' ? '再試行中' : null : null;
+  const ruleLink = destinations.workSettings + '?settingsPane=rules&ruleDate=' + (target?.checkDate ?? start) + '&' + back;
+  const employerLink = destinations.settings + '?settingsPane=office&' + back;
+  const employmentLink = '/app/staff/attendance?staff=' + staffId + '&' + back;
+  const canEditOffice = !!(canManage && owner);
+  const hasMaterials = !!(canManage && (target?.requests?.length || target?.external));
+  const materialsPrimary = !stage && resolution === 'materials' && hasMaterials;
+  const primaryConditions = !stage && resolution === 'conditions' && canManage;
+  const primaryWork = !stage && (resolution === 'work' || (resolution === 'rules' && !canSetRules)) && canOpenWork;
+  const primaryRecalculate = !stage && resolution === 'recalculate' && canManage;
 
   async function mutate(action: () => Promise<Result>, success: string, finalize = false) {
     if (locked || !canManage) return;
@@ -156,71 +180,116 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
       ...period, basis, facts, previous: target.previousInput ?? null, request: crypto.randomUUID(),
     })), '根拠を保存し、給与を再計算しました。');
   }
+  const stageAction = canManage && stage && <Stack spacing={0.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
+    <Typography variant="body2" color="text.secondary">
+      {stage === 'review' ? '対象期間、金額と内訳を確認してから進めてください。'
+        : stage === 'finalize' ? '確定すると非公開の明細を作成します。'
+        : '必要な場合に公開すると、本人がこの版を閲覧できます。'}
+    </Typography>
+    <AppButton disabled={locked || !target?.pin} onClick={() => apply(stage)}>{verbs[stage]}</AppButton>
+    {!target?.pin && <Typography variant="body2" color="text.secondary">最新の計算根拠を確認してください。</Typography>}
+  </Stack>;
   return <Stack id="payroll-detail" component="section" aria-label={label + 'の給与'} spacing={1.5}
-    sx={{ minWidth: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+    sx={{ minWidth: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums', bgcolor: 'background.paper' }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
         <Typography component="h2" variant="h6" tabIndex={-1} ref={heading}>{label}の給与</Typography>
-        <AppButton variant="text" disabled={registerLocked} onClick={close}>一覧へ戻る</AppButton>
+        <AppButton variant="text" intent="secondary" disabled={registerLocked} onClick={close}>一覧へ戻る</AppButton>
       </Stack>
-      {contractLabel && <Typography>{contractLabel}</Typography>}
       <Typography>給与期間　{dateRange(period.periodStart, period.periodEnd)}</Typography>
-      {(start !== period.periodStart || end !== period.periodEnd) &&
-        <Typography>在籍・適用期間　{dateRange(start, end)}</Typography>}
+      <Stack spacing={0.25}>
+        {contractLabel && <Typography variant="body2" color="text.secondary">{contractLabel}</Typography>}
+        {(start !== period.periodStart || end !== period.periodEnd) &&
+          <Typography variant="body2" color="text.secondary">在籍・適用期間　{dateRange(start, end)}</Typography>}
+      </Stack>
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
       {stale && !registerLocked ? <Alert severity="warning">一覧と確定版が変わりました。一覧を再読して対象を選び直してください。</Alert>
         : !target ? <LoadState error={query.error} retry={query.refresh} /> : <>
-        <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
-          <Typography>{stateLabel[target.state]}</Typography>
-          {latest && <Typography>第{latest.revision}版
+        <Stack direction="row" alignItems="center" gap={1} useFlexGap flexWrap="wrap">
+          <Typography fontWeight={500}>{waitLabel ?? stateLabel[target.state]}</Typography>
+          {latest && <Typography variant="body2">第{latest.revision}版
             {!['finalized', 'published'].includes(target.state) && (latest.publishedAt ? ' 公開済み' : ' 非公開')}
           </Typography>}
           <Tooltip title="この給与を更新"><span><IconButton aria-label="この給与を更新" disabled={locked} onClick={query.refresh}><RefreshIcon /></IconButton></span></Tooltip>
         </Stack>
-        {target.reason && <Alert severity={target.reason === 'archive' ? 'info' : 'warning'}>
-          {heldMessage(target.reason)}
-          {target.dependency && target.checkDate && '　' + target.checkDate + ' ' + heldMessage(target.dependency)}
-        </Alert>}
-        {target.detail && <>
-          {latest && ['candidate', 'reviewed'].includes(target.state) && <Alert severity="info">
-            訂正候補です。第{latest.revision}版との差額　{difference(target.detail.gross - latest.detail.gross)}
-          </Alert>}
-          <StatementBreakdown detail={target.detail} disclosure={disclosure} />
+        {reason && <Stack spacing={1}>
+          {(['wait', 'history'].includes(resolution) && reason !== 'history')
+            ? <Typography variant="body2" role="status" color="text.secondary">{heldMessage(reason)}</Typography>
+            : <Alert severity="warning">
+              {heldMessage(reason)}
+              {target.dependency && target.checkDate && '　' + target.checkDate + ' ' + heldMessage(target.dependency)}
+            </Alert>}
+          {/* Keep the reason beside its available, existing remedy. Do not
+              infer a permission or make payment/publishing prerequisites. */}
+          <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} gap={1} useFlexGap flexWrap="wrap">
+            {primaryConditions && <AppButton disabled={locked} href={conditions}>給与条件</AppButton>}
+            {primaryWork && <AppButton disabled={locked} href={workLink}>勤怠・締めを確認</AppButton>}
+            {!stage && resolution === 'rules' && canSetRules
+              && <AppButton disabled={locked} href={ruleLink}>勤務規則を確認</AppButton>}
+            {!stage && resolution === 'employer' && canEditOffice
+              && <AppButton disabled={locked} href={employerLink}>雇用主を確認</AppButton>}
+            {!stage && (resolution === 'employment' || resolution === 'recipient') && canEditOffice
+              && <AppButton disabled={locked} href={employmentLink}>職員の所属・在籍を確認</AppButton>}
+            {primaryRecalculate && <AppButton disabled={locked} href={recalculate}>再計算・処理状況</AppButton>}
+            {!stage && resolution === 'reload' && <AppButton intent="secondary" disabled={locked} onClick={query.refresh}>最新の内容を確認</AppButton>}
+            {resolution === 'history' && target.history.length > 0 && <AppButton intent="secondary" onClick={() => {
+              historyHeading.current?.focus({ preventScroll: true });
+              historyHeading.current?.scrollIntoView?.({ block: 'nearest' });
+            }}>履歴を確認</AppButton>}
+          </Stack>
+          {resolution === 'conditions' && !canManage && <Typography variant="body2" color="text.secondary">給与条件を編集できる担当者に確認してください。</Typography>}
+          {resolution === 'work' && !canOpenWork && <Typography variant="body2" color="text.secondary">勤怠担当者にこの期間の勤務を確認してもらってください。</Typography>}
+          {resolution === 'rules' && !canSetRules && <Typography variant="body2" color="text.secondary">勤務規則の設定担当者に確認してください。</Typography>}
+          {['employer', 'employment', 'recipient'].includes(resolution) && !canEditOffice &&
+            <Typography variant="body2" color="text.secondary">事業所オーナーに確認してください。</Typography>}
+          {resolution === 'materials' && !hasMaterials && <Typography variant="body2" color="text.secondary">給与管理の担当者に算定根拠を確認してください。</Typography>}
+        </Stack>}
+        {!reason && target.state === 'pending' &&
+          <Typography variant="body2" color="text.secondary">計算結果を待っています。通常は自動で更新されます。</Typography>}
+        {materialsPrimary && <MaterialsForm key={target.basisPin + '/' + target.previousInput}
+          target={target} disabled={locked || !target.basisPin} save={saveMaterials} priority />}
+        {target.detail ? <>
+          {latest && ['candidate', 'reviewed'].includes(target.state) &&
+            <Typography variant="body2">訂正候補　前回確定額 {yen(latest.detail.gross)}（第{latest.revision}版）
+              ／差額 {difference(target.detail.gross - latest.detail.gross)}</Typography>}
+          <StatementBreakdown detail={target.detail} disclosure={disclosure} summaryAction={stageAction} />
+        </> : <>
+          <Typography variant="body2" color="text.secondary">現在の計算額：未計算
+            {latest && '　前回確定額 ' + yen(latest.detail.gross)}</Typography>
+          {stageAction}
         </>}
-        {canOpenWork && target.actualStart && target.actualEnd
-          && period.periodStart <= target.actualStart && target.actualStart < target.actualEnd
-          && target.actualEnd <= period.periodEnd && <PayrollSources
-            key={target.actualStart + '/' + target.actualEnd} org={org} staffId={staffId}
-            expanded={!!view.open.work} setExpanded={open => expand('work', open)}
-            start={target.actualStart} end={target.actualEnd} scope={location} disabled={locked} />}
-        <Stack direction="row" gap={1} flexWrap="wrap">
-          {canOpenWork && <AppButton disabled={locked} variant="outlined" href={workLink}>勤怠・締めを確認</AppButton>}
-          {canManage && <AppButton disabled={locked} variant="outlined" href={conditions} startIcon={<EditIcon />}>給与条件</AppButton>}
-          {canManage && <AppButton disabled={locked} variant="text" href={recalculate}>再計算・処理状況</AppButton>}
-        </Stack>
-        {canManage && <>
-          {target.state === 'finalized' && !target.canPublish && <Alert severity="warning">{heldMessage('recipient')}</Alert>}
-          {target.state === 'reviewed' && <Typography>確定すると非公開の明細を作成します。</Typography>}
-          {target.canPublish && <Typography>公開すると本人がこの版を閲覧できます。</Typography>}
-          {stage && <AppButton disabled={locked} onClick={() => apply(stage)}>{verbs[stage]}</AppButton>}
-          {canIssue && <Stack spacing={1}>
-            <Typography variant="body2">{baseline
-              ? '最終発行の第' + baseline.revision + '版との差額　' + difference(latest.detail.gross - baseline.detail.gross)
-              : '初回の発行には総額を記載します。'}支払い・振込は行いません。</Typography>
-            <AppButton variant="outlined" disabled={locked}
-              onClick={() => download(latest, true)}>{baseline ? '差額CSVを取得' : '確定CSVを取得'}</AppButton>
-          </Stack>}
-          {(target.requests?.length || target.external) ? <MaterialsForm key={target.basisPin + '/' + target.previousInput}
-            target={target} disabled={locked} save={saveMaterials} /> : null}
-        </>}
+        {canManage && canIssue && <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+          <Typography component="h3" variant="subtitle1">CSVを取得（必要な場合）</Typography>
+          <Typography variant="body2" color="text.secondary">{baseline
+            ? '最終発行の第' + baseline.revision + '版との差額　' + difference(latest.detail.gross - baseline.detail.gross)
+            : '初回の発行には総額を記載します。'}支払い・振込は行いません。</Typography>
+          <AppButton variant="outlined" intent="secondary" disabled={locked} sx={{ alignSelf: 'flex-start' }}
+            onClick={() => download(latest, true)}>{baseline ? '差額CSVを取得' : '確定CSVを取得'}</AppButton>
+        </Stack>}
+        {hasMaterials && !materialsPrimary && <MaterialsForm key={target.basisPin + '/' + target.previousInput}
+          target={target} disabled={locked || !target.basisPin} save={saveMaterials} />}
+        {(canOpenWork || canManage) && <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+          <Typography component="h3" variant="subtitle1">関連情報・設定</Typography>
+          <Stack direction="row" useFlexGap gap={1} flexWrap="wrap">
+            {canOpenWork && !primaryWork && <AppButton disabled={locked} variant="text" intent="secondary" href={workLink}>勤怠・締めを確認</AppButton>}
+            {canManage && !primaryConditions && <AppButton disabled={locked} variant="text" intent="secondary" href={conditions}>給与条件</AppButton>}
+            {canManage && !primaryRecalculate && <AppButton disabled={locked} variant="text" intent="secondary" href={recalculate}>再計算・処理状況</AppButton>}
+          </Stack>
+          {canOpenWork && target.actualStart && target.actualEnd
+            && period.periodStart <= target.actualStart && target.actualStart < target.actualEnd
+            && target.actualEnd <= period.periodEnd && <PayrollSources
+              key={target.actualStart + '/' + target.actualEnd} org={org} staffId={staffId}
+              expanded={!!view.open.work} setExpanded={open => expand('work', open)}
+              start={target.actualStart} end={target.actualEnd} scope={location} disabled={locked} />}
+        </Stack>}
         {!!target.history.length && <>
           <Divider />
-          <Typography variant="h6" component="h3">確定・公開・発行履歴</Typography>
+          <Typography variant="h6" component="h3" tabIndex={-1} ref={historyHeading}>確定・公開・発行履歴</Typography>
           {target.history.map(doc => <Stack key={doc.id} spacing={1} data-testid={'salary-version-' + doc.revision}>
             <Typography fontWeight={500}>第{doc.revision}版　{yen(doc.detail.gross)}
               {doc.difference !== null && '（前版比 ' + difference(doc.difference) + '）'}</Typography>
             <Typography variant="body2">確定　{timeLabel(doc.at)}　{doc.publishedAt ? '公開　' + timeLabel(doc.publishedAt) : '非公開'}</Typography>
             {doc.issuedAt && <Typography variant="body2">CSV発行　{timeLabel(doc.issuedAt)}</Typography>}
-            {doc.issueId && canManage && <AppButton disabled={locked} variant="outlined" onClick={() => download(doc, false)}>
+            {doc.issueId && canManage && <AppButton disabled={locked} variant="outlined" intent="secondary" sx={{ alignSelf: 'flex-start' }} onClick={() => download(doc, false)}>
               第{doc.revision}版のCSVを再取得
             </AppButton>}
             <details {...disclosure(doc.id)}>
@@ -235,8 +304,8 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   </Stack>;
 }
 
-function MaterialsForm({ target, disabled, save }: {
-  target: Target; disabled: boolean; save: (facts: Materials['facts']) => void;
+function MaterialsForm({ target, disabled, save, priority = false }: {
+  target: Target; disabled: boolean; save: (facts: Materials['facts']) => void; priority?: boolean;
 }) {
   const facts = target.facts;
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -250,9 +319,7 @@ function MaterialsForm({ target, disabled, save }: {
     });
   }
   const numeric = { htmlInput: { inputMode: 'numeric' as const, pattern: '[0-9]+', maxLength: 16 } };
-  return <details open={!facts}>
-    <summary>期間ごとの算定根拠</summary>
-    <form onSubmit={submit}><Stack spacing={2} mt={2}>
+  const form = <form onSubmit={submit}><Stack spacing={1.5} sx={{ pt: 1 }}>
       {(target.requests ?? []).map(r => <AppTextField key={r.key} name={r.key} required disabled={disabled}
         label={r.label + (r.unit === 'km' ? '（m）' : r.unit === 'actual' ? '（円）' : '（回）')}
         helperText={r.from + ' 適用分'} defaultValue={facts?.quantities[r.key] ?? ''} slotProps={numeric} />)}
@@ -264,7 +331,15 @@ function MaterialsForm({ target, disabled, save }: {
       </>}
       <AppTextField name="reference" label="確認した根拠の参照番号" required disabled={disabled}
         defaultValue={facts?.reference ?? ''} slotProps={{ htmlInput: { maxLength: 120 } }} />
-      <AppButton type="submit" disabled={disabled}>根拠を保存して計算</AppButton>
-    </Stack></form>
+      <AppButton type="submit" disabled={disabled} variant={priority ? 'contained' : 'outlined'}
+        intent={priority ? 'primary' : 'secondary'} sx={{ alignSelf: { sm: 'flex-start' } }}>根拠を保存して計算</AppButton>
+      {!target.basisPin && <Typography variant="body2" color="text.secondary">算定根拠を確認できません。最新の給与を読み直してください。</Typography>}
+    </Stack></form>;
+  return priority ? <Stack component="section" spacing={0.5} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+    <Typography component="h3" variant="subtitle1">期間ごとの算定根拠</Typography>
+    {form}
+  </Stack> : <details>
+    <summary>期間ごとの算定根拠</summary>
+    {form}
   </details>;
 }

@@ -90,6 +90,29 @@ const reasons: Record<string, string> = {
 export const heldMessage = (reason?: string | null) =>
   (reason && Object.hasOwn(reasons, reason) && reasons[reason]) || '計算の根拠と処理状況を確認してください。';
 
+// Display-only guidance. A reason describes what needs attention, not a
+// permission, a new workflow stage or evidence that an action is eligible.
+export type PayrollResolution =
+  | 'conditions' | 'employer' | 'employment' | 'work' | 'rules' | 'materials'
+  | 'recalculate' | 'recipient' | 'wait' | 'reload' | 'history' | 'unknown';
+const resolutions: Record<string, PayrollResolution> = {
+  terms: 'conditions', allocation: 'conditions', partial: 'conditions',
+  period: 'conditions', transition: 'conditions', gap: 'conditions',
+  'fixed-period': 'conditions', rate: 'conditions', premium: 'conditions',
+  leave: 'conditions', rounding: 'conditions', precision: 'conditions',
+  employer: 'employer', excluded: 'employment', outside: 'employment',
+  unsealed: 'work', attendance: 'work', week_boundary: 'work', prior_week: 'work',
+  interrupted_break: 'work', prior_month: 'work', continuation: 'work',
+  rules: 'rules', materials: 'materials', reconcile: 'materials',
+  failed: 'recalculate', recipient: 'recipient',
+  future: 'wait', paused: 'wait', frequency: 'wait',
+  stale: 'reload', review: 'reload', invalid: 'reload',
+  history: 'history', archive: 'history',
+};
+export function payrollResolution(reason?: string | null): PayrollResolution {
+  return reason && Object.hasOwn(resolutions, reason) ? resolutions[reason] : 'unknown';
+}
+
 export type Notice = { severity: 'warning' | 'success' | 'info'; text: string };
 export function resultNotice(result: PayrollOutcome, success: string): Notice {
   if (result.status === 'held') return { severity: 'warning', text: heldMessage(result.reason) };

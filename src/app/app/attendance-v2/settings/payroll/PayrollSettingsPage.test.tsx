@@ -6,11 +6,11 @@ import theme from '@/theme';
 import { PayrollSettingsPage } from './PayrollSettingsPage';
 
 const state = vi.hoisted(() => ({
-  params: new URLSearchParams(), read: vi.fn(), register: vi.fn(), save: vi.fn(), org: 'office',
+  params: new URLSearchParams(), read: vi.fn(), register: vi.fn(), save: vi.fn(), org: 'office', role:'owner',
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => state.params }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ currentOrg: { id: state.org }, userId: 'actor', status: 'ready' }),
+  useWorkspace: () => ({ currentOrg: { id: state.org, role:state.role }, userId: 'actor', status: 'ready' }),
 }));
 vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollTerms: state.read, getPayrollRegister: state.register, savePayrollTerms: state.save }));
 const person = '60000000-0000-4000-8000-000000000001';
@@ -39,6 +39,7 @@ const page = (props: Parameters<typeof PayrollSettingsPage>[0]) =>
 beforeEach(() => {
   vi.resetAllMocks();
   state.org = 'office';
+  state.role = 'owner';
   state.params = new URLSearchParams();
   state.read.mockResolvedValue(snapshot());
   state.register.mockResolvedValue(register(row));
@@ -222,5 +223,28 @@ it('selects an authorized staff from the settings workspace without an extra dro
   await screen.findByDisplayValue('1900');
   expect(screen.queryByRole('combobox', { name: '職員' })).toBeNull();
   expect(state.register).not.toHaveBeenCalled();
+  expect(state.save).not.toHaveBeenCalled();
+});
+
+it.each(['owner','member'])('surfaces an unconfirmed employer without assuming a historical contract is invalid (%s)', async role => {
+  state.role=role;
+  state.params=new URLSearchParams({payrollMonth:'2027-01',payrollRow:period,payrollPage:'3'});
+  const result=snapshot([second]);
+  result.data.staff[0].employerKnown=false;
+  state.read.mockResolvedValue(result);
+  render(page({staff:person,contract,month:'2027-01',inSettings:true}));
+  expect(await screen.findByText(/現在の雇用主を確認できません/)).toBeTruthy();
+  expect(await screen.findByDisplayValue('1600')).toBeTruthy();
+  const link=screen.queryByRole('link',{name:'雇用主を確認'});
+  if(role==='owner') {
+    const url=new URL(link!.getAttribute('href')!, 'https://care-record.invalid');
+    expect(url.pathname).toBe('/app/attendance-v2/settings');
+    expect(url.searchParams.get('settingsPane')).toBe('office');
+    expect(url.searchParams.get('payrollRow')).toBe(period);
+    expect(url.searchParams.get('payrollPage')).toBe('3');
+  } else {
+    expect(link).toBeNull();
+    expect(screen.getByText(/事業所オーナーに雇用主の確認を依頼/)).toBeTruthy();
+  }
   expect(state.save).not.toHaveBeenCalled();
 });

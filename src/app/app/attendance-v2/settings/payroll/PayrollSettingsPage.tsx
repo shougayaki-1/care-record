@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useWorkspace } from '@/context/WorkspaceContext';
 import { AppButton, AppTextField, EmptyState, PageBody, PageHeader, PageLayout, SectionCard, SelectField } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { getPayrollRegister, getPayrollTerms, savePayrollTerms } from '@/app/actions/normalPayroll';
@@ -13,7 +14,7 @@ import {
   approvedForMonth, currentMonth, dateRange, personLabel, resultNotice, rowKey, shiftDay, timeLabel, unknownNotice, validMonth, type Notice,
 } from '@/features/attendance/payroll/presentation';
 import { LoadState, renderQueryError, usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
-import { payrollHref, payrollLocation, payrollRowMatches, periodKey, type PayrollLocation } from '@/features/attendance/payroll/location';
+import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, periodKey, type PayrollLocation } from '@/features/attendance/payroll/location';
 import { TermsForm } from './TermsForm';
 import { FormerWindow } from './FormerWindow';
 
@@ -58,6 +59,7 @@ function matchingRow(rows: Row[], origin?: PayrollLocation) {
 }
 
 function Settings({ org, staff, month, contract, embedded, inSettings, origin, linked, registerMonth }: Initial & RegisterLink & { org: string }) {
+  const { currentOrg } = useWorkspace();
   const [selected, setSelected] = useState<string>();
   const [choosingStaff, setChoosingStaff] = useState(false);
   const [staffSearch, setStaffSearch] = useState('');
@@ -112,8 +114,10 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   const selectedMonth = month && validMonth(month) ? month : registerMonth ?? currentMonth();
   const known = !chosen && !person?.terms.length ? approvedForMonth(person?.known, selectedMonth) : undefined;
   const back = origin ?? { month: selectedMonth, staff: person?.staffId ?? 'all', page: 0, filter: 'all' };
-  const destination = payrollHref(!origin?.row && initialTerm?.row
-    ? { ...back, row: initialTerm.row, statement: initialTerm.statement } : back);
+  const backScope = !origin?.row && initialTerm?.row
+    ? { ...back, row: initialTerm.row, statement: initialTerm.statement } : back;
+  const destination = payrollHref(backScope);
+  const employerHref = '/app/attendance-v2/settings?settingsPane=office&' + payrollReturnQuery(backScope);
 
   async function save(input: TermsInput) {
     if (disabled || busy.current || unavailable) return;
@@ -144,6 +148,8 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
   }
   const labelFor = (p: typeof people[number]) => personLabel(p, people)
     + (p.groupName ? ' ・ ' + p.groupName : '') + (p.archived ? '（名簿アーカイブ）' : '');
+  const conditionStatus = (p: typeof people[number]) => p.terms.some(t=>t.active)
+    ? '条件の登録あり' : p.terms.length ? '条件の登録履歴あり' : p.known?.length ? '承認済み条件あり' : '給与条件未登録';
   const editor = !query.data ? <LoadState error={query.error} retry={query.refresh} /> :
       people.length === 0 ? <EmptyState title="担当する職員がいません" description="職員名簿と給与管理の担当範囲をご確認ください。" /> :
       <Stack spacing={2}>
@@ -151,7 +157,10 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
         {(!embedded || !person || unavailable || active.length > 0 || !person.employerKnown) && <SectionCard><Stack spacing={2}>
           {!embedded && (inSettings ? <Stack spacing={1.5}>
             {person && !choosingStaff ? <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between">
-              <Typography>{labelFor(person)}</Typography>
+              <Box>
+                <Typography>{labelFor(person)}</Typography>
+                <Typography variant="body2" color="text.secondary">{conditionStatus(person)}</Typography>
+              </Box>
               <AppButton variant="text" disabled={saving} onClick={() => setChoosingStaff(true)}>職員を変更</AppButton>
             </Stack> : <>
               <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center">
@@ -162,11 +171,12 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
               <Stack component="ul" aria-label="給与条件を設定する職員" spacing={0}
                 sx={{ p: 0, m: 0, listStyle: 'none', maxHeight: '22rem', overflowY: 'auto' }}>
                 {people.filter(p => labelFor(p).toLowerCase().includes(staffSearch.trim().toLowerCase())).map(p =>
-                  <Box key={p.staffId} component="li" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-                    <AppButton fullWidth variant="text" disabled={saving} aria-pressed={person?.staffId === p.staffId}
-                      onClick={() => selectStaff(p.staffId)} sx={{ justifyContent: 'flex-start', textAlign: 'left', borderRadius: 0 }}>
+                  <Box key={p.staffId} component="li" sx={{ display:'flex', alignItems:'center', flexWrap:'wrap', borderBottom: 1, borderColor: 'divider' }}>
+                    <AppButton variant="text" disabled={saving} aria-pressed={person?.staffId === p.staffId}
+                      onClick={() => selectStaff(p.staffId)} sx={{ flex:'1 1 11rem', minWidth:0, justifyContent: 'flex-start', textAlign: 'left', borderRadius: 0 }}>
                       {labelFor(p)}
                     </AppButton>
+                    <Typography variant="body2" color="text.secondary" sx={{ px: 1.5, py:0.5 }}>{conditionStatus(p)}</Typography>
                   </Box>)}
               </Stack>
               {!people.some(p => labelFor(p).toLowerCase().includes(staffSearch.trim().toLowerCase())) &&
@@ -182,13 +192,20 @@ function Settings({ org, staff, month, contract, embedded, inSettings, origin, l
             指定した契約と適用期間を確認できません。契約を選び直してください。
           </Alert>}
           {person && fromLink && !inconsistent && start && end && <Typography>給与期間　{dateRange(start, end)}</Typography>}
+          {person && !person.employerKnown && <Alert severity="warning">
+            現在の雇用主を確認できません。対象期間に正しい雇用関係が必要です。
+            {currentOrg?.role === 'owner'
+              ? <AppButton variant="text" href={employerHref}>雇用主を確認</AppButton>
+              : <Typography variant="body2">事業所オーナーに雇用主の確認を依頼してください。</Typography>}
+          </Alert>}
           {person && (active.length > 0 || unavailable) && <SelectField label="契約と適用期間" value={unavailable ? '' : chosen?.id ?? 'new'} disabled={saving}
             options={[...active.map(t => ({ value: t.id, label: t.from + ' ～ ' + (t.effectiveUntil ? shiftDay(t.effectiveUntil, -1) : '継続中')
               + ' ・ ' + (t.policy.closingDay ? t.policy.closingDay + '日締め' : '月末締め') })), { value: 'new', label: '別の契約を追加' }]}
             onChange={v => { setChoice(v); setNotice(undefined); }} />}
-          {person && !person.employerKnown && <Alert severity="warning">
-            雇用主を確認できません。事業所管理者が勤怠・給与設定で所属先を確認してください。
-          </Alert>}
+          {!unavailable && chosen && <Stack spacing={0.5}>
+            <Typography variant="body2">選択中の給与条件　{chosen.from} ～ {chosen.effectiveUntil ? shiftDay(chosen.effectiveUntil,-1) : '継続中'}</Typography>
+            <Typography color="text.secondary" variant="body2">登録　{timeLabel(chosen.at)}　{chosen.policy.closingDay ? chosen.policy.closingDay+'日' : '月末'}締め</Typography>
+          </Stack>}
         </Stack></SectionCard>}
         {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
         {!unavailable && person?.former && person.until && <FormerWindow key={person.staffId} org={org} former={person.former}

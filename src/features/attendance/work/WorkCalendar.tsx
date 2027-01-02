@@ -6,12 +6,12 @@ import { Box, Stack, Typography } from '@/components/ui/mui';
 import { designTokens } from '@/theme';
 import type { DayPickerProps } from '@/app/app/attendance-v2/work/WorkExplorer';
 import type { WorkDay } from './contract';
-import { clock, dateShift, dayLabel, duration, hasPendingApproval, monthOf, monthRange, shortDate, weekLabels } from './format';
+import { clock, dateShift, dayLabel, duration, workDayPresentation, monthOf, monthRange, shortDate, weekLabels } from './format';
 
 const compact = '@container (max-width: 38rem)';
 const labels = {
   予: '予定', 実: '実働', 休: '休日', 暇: '休暇', 待: '承認待ち', 非: '非勤務',
-  要: '要確認', 外: '対象外', 欠: '未取得', 未: '未確認',
+  要: '要確認', 外: '対象外', 欠: '未取得', 未: '未確認', 進: '進行中',
 };
 type Mark = keyof typeof labels;
 type Cell = { date: string; day?: WorkDay };
@@ -22,7 +22,8 @@ function plan(day: WorkDay) {
   return day.plannedSeconds ? duration(day.plannedSeconds) : 'なし';
 }
 
-function actual(day: WorkDay) {
+function actual(day: WorkDay, today: string) {
+  if (workDayPresentation(day,today).routine) return '—';
   return duration(day.workedSeconds) + (day.status === 'held' && day.workedSeconds !== null ? '（反映済み）' : '');
 }
 
@@ -40,31 +41,35 @@ function dayNotes(day: WorkDay) {
   return notes;
 }
 
-function describe(day?: WorkDay) {
+function describe(day: WorkDay | undefined, today: string) {
   if (!day || day.status === 'excluded') return undefined;
-  return ['予定 ' + plan(day), '実働 ' + actual(day), ...dayNotes(day)].join('、');
+  return ['予定 ' + plan(day), '実働 ' + actual(day,today), ...dayNotes(day)].join('、');
 }
 
-function marks(day: WorkDay | undefined): [Mark, string][] {
+function marks(day: WorkDay | undefined, today: string): [Mark, string][] {
   if (!day) return [['欠', '未取得']];
   if (day.status === 'excluded') return [['外', '対象外']];
   const result: [Mark, string][] = [];
+  const label = dayLabel(day,today);
+  const presentation = workDayPresentation(day,today);
   if (day.plans.length || day.plannedSeconds) result.push(['予', '予定 ' + plan(day)]);
   if (day.holiday) result.push(['休', '休日']);
   if (day.workedSeconds !== null && (!day.nonwork && !day.fullLeave || day.workedSeconds > 0)) {
-    result.push(['実', '実働 ' + actual(day)]);
+    result.push(['実', '実働 ' + actual(day,today)]);
   }
   if (hasLeave(day)) result.push(['暇', '休暇']);
   if (day.nonwork) result.push(['非', '非勤務']);
-  if (hasPendingApproval(day)) {
+  if (presentation.pending) {
     result.push(['待', '承認待ち']);
   }
-  if (dayLabel(day) === '要確認') result.push(['要', '要確認']);
-  if (dayLabel(day) === '未確認') result.push(['未', '未確認']);
+  if (label === '要確認') result.push(['要', '要確認']);
+  if (label === '未確認' || label === '予定のみ') result.push(['未', label]);
+  if (presentation.routine === 'today') result.push(['進', '進行中']);
+  if (presentation.routine === 'future' && !day.plans.length && !day.plannedSeconds) result.push(['予', '予定なし']);
   return result;
 }
 
-function Summary({ cells }: { cells: Cell[] }) {
+function Summary({ cells, today }: { cells: Cell[]; today: string }) {
   const active = cells.flatMap(({ day }) => day && day.status !== 'excluded' ? [day] : []);
   const missing = cells.some(cell => !cell.day);
   if (!active.length) return <Typography>{missing ? '勤務は未取得です。' : 'この期間は全日が対象外です。'}</Typography>;
@@ -79,7 +84,7 @@ function Summary({ cells }: { cells: Cell[] }) {
     ['実働のある暦日', measured.length
       ? measured.filter(n => n > 0).length + '日' + (missing || measured.length < active.length ? '（一部）' : '')
       : '未確認'],
-    ['要確認', active.filter(d => d.status === 'held').length + '日'],
+    ['要対応', active.filter(d => workDayPresentation(d,today).attention).length + '日'],
   ];
   return <Box>
     <Stack component="dl" direction="row" useFlexGap flexWrap="wrap" spacing={1.5}
@@ -121,13 +126,13 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
   const tabStop = cells.some(c => c.date === current && c.day && c.day.status !== 'excluded') ? current : first?.date;
   const used = new Set<Mark>();
   const dates = cells.map(({ date, day }, index) => {
-    const hints = marks(day);
+    const hints = marks(day,today);
     hints.forEach(([key]) => used.add(key));
     const selected = focus === date;
     const disabled = !day || day.status === 'excluded';
     const description = gridId + date;
     return <AppButton key={date} variant="text" disabled={disabled} data-work-date={date}
-      aria-label={'勤務日 ' + date + ' ' + (day ? dayLabel(day) : '未取得')}
+      aria-label={'勤務日 ' + date + ' ' + (day ? dayLabel(day,today) : '未取得')}
       aria-describedby={description} aria-current={today === date ? 'date' : undefined}
       aria-pressed={selected} tabIndex={date === tabStop ? 0 : -1}
       onFocus={() => setCursor(date)}
@@ -141,7 +146,7 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         color: 'text.primary', bgcolor: 'background.paper',
         '&:hover': { bgcolor: 'action.hover' },
         '&[aria-pressed=true]': {
-          bgcolor: 'action.selected', outline: '2px solid', outlineOffset: -2, outlineColor: 'primary.main',
+          bgcolor: 'action.selected', '& time': { fontWeight: 700, textDecoration: 'underline' },
         },
         '&:focus-visible': { outline: '3px solid', outlineOffset: -4, outlineColor: 'primary.dark' },
         '&.Mui-disabled': { color: 'text.secondary', bgcolor: 'background.subtle' },
@@ -151,7 +156,7 @@ function CalendarGrid({ cells, today, focus, onDay }: DaysProps) {
         ...(today === date && { textDecoration: 'underline', textUnderlineOffset: '0.15em', color: 'primary.dark' }) }}>
         {index > 0 && date.endsWith('-01') ? Number(date.slice(5, 7)) + '/' : ''}{Number(date.slice(-2))}
       </Box>
-      <span id={description} hidden>{describe(day)}</span>
+      <span id={description} hidden>{describe(day,today)}</span>
       <Box component="span" aria-hidden sx={theme => ({
         fontSize: theme.typography.caption.fontSize, display: 'flex', flexWrap: 'wrap', columnGap: 0.5,
         [compact]: { fontSize: '0.75rem' },
@@ -186,17 +191,18 @@ function DayList({ cells, focus, today, onDay }: DaysProps) {
   const listId = useId();
   const choose = ({ date, day }: Cell) => <AppButton variant="text" onClick={() => onDay(date)}
     disabled={!day || day.status === 'excluded'} data-work-date={date} aria-pressed={focus === date}
-    aria-current={date === today ? 'date' : undefined} aria-label={'勤務日 ' + date + ' ' + (day ? dayLabel(day) : '未取得')}
+    aria-current={date === today ? 'date' : undefined} aria-label={'勤務日 ' + date + ' ' + (day ? dayLabel(day,today) : '未取得')}
     aria-describedby={listId + date}
-    sx={{ minHeight: designTokens.touch.button, borderLeft: 3, borderColor: date === focus ? 'primary.main' : 'transparent',
-      color: 'primary.dark', bgcolor: date === focus ? 'action.selected' : undefined }}>
-    {shortDate(date)}<span id={listId + date} hidden>{describe(day)}</span>
+    sx={{ minHeight: designTokens.touch.button, color: 'primary.dark',
+      bgcolor: date === focus ? 'action.selected' : undefined,
+      fontWeight: date === focus ? 600 : undefined }}>
+    {shortDate(date)}<span id={listId + date} hidden>{describe(day,today)}</span>
   </AppButton>;
   const columns: DataTableColumn<Cell>[] = [
     { key: 'date', header: '日付', render: choose },
     { key: 'plan', header: '予定', render: ({ day }) => day && day.status !== 'excluded' ? plan(day) : '—' },
-    { key: 'actual', header: '実働', render: ({ day }) => day && day.status !== 'excluded' ? actual(day) : '—' },
-    { key: 'state', header: '確認', render: ({ day }) => day ? [...dayNotes(day), dayLabel(day)].join('　') : '未取得' },
+    { key: 'actual', header: '実働', render: ({ day }) => day && day.status !== 'excluded' ? actual(day,today) : '—' },
+    { key: 'state', header: '勤務の状態', render: ({ day }) => day ? [...dayNotes(day), dayLabel(day,today)].join('　') : '未取得' },
   ];
   return <DataTable rows={cells} columns={columns} getRowKey={c => c.date} minWidth={420}
     getRowSx={cell => ({ bgcolor: cell.date === focus ? 'action.selected' : undefined })}
@@ -221,7 +227,7 @@ export function WorkCalendar({ days, start, end, focus, today, view, onDay, onVi
     : start + '〜' + dateShift(end, -1) + 'の勤務';
   const Display = view === 'list' ? DayList : CalendarGrid;
   return <Stack spacing={1.5} sx={{ minWidth: 0 }}>
-    <Summary cells={cells} />
+    <Summary cells={cells} today={today} />
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap spacing={1}
       sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
       <Typography component="h2" variant="h6">{title}</Typography>

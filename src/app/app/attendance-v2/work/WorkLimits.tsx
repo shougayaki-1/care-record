@@ -16,8 +16,10 @@ export function WorkLimits({limits}:{limits:WorkStaff['limits']}) {
   if (!limits.length) return null;
   return <Stack spacing={1}>
     <Typography variant="subtitle1">勤務上限と予定</Typography>
-    {limits.map(l=><Alert key={l.start+l.end} severity={l.alerts.length || l.reached?'warning':'info'}>
-      <Stack spacing={0.5}>
+    {limits.map(l=>{
+      const key=l.start+l.end;
+      const caution=l.alerts.length>0 || Boolean(l.reached) || l.holdExcess;
+      const content=<Stack spacing={0.5}>
         <Typography variant="subtitle2">{l.start}〜{dateShift(l.end,-1)}</Typography>
         {l.reached!=null && <Typography variant="body2">勤務予定を含めて目標の{l.reached}%に達しています。</Typography>}
         {l.holdExcess && <Typography variant="body2">上限超過を増やすシフトの確定は保留します。</Typography>}
@@ -33,7 +35,11 @@ export function WorkLimits({limits}:{limits:WorkStaff['limits']}) {
           {l.missing>0 && ' 実績未確認 '+l.missing+'日'}
           {l.missingPlan>0 && ' 予定未確認 '+l.missingPlan+'日'}
         </Typography>}
-      </Stack>
-    </Alert>)}
+      </Stack>;
+      // Ordinary status is part of the working surface, not a blue alert.
+      // Keep the actual warnings immediately visible.
+      return caution ? <Alert key={key} severity="warning">{content}</Alert>
+        : <Stack key={key} sx={{borderTop:1,borderColor:'divider',pt:1}}>{content}</Stack>;
+    })}
   </Stack>;
 }
