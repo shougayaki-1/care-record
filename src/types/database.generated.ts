@@ -3569,6 +3569,10 @@ export type Database = {
         Returns: undefined
       }
       mcp_access_token_hook: { Args: { event: Json }; Returns: Json }
+      mcp_personal_overview_choices: {
+        Args: { p_choice: string; p_org: string; p_purpose: string; p_session: string }
+        Returns: Json
+      }
       mcp_reauth_prepared: {
         Args: { p_authorization_id: string }
         Returns: boolean
@@ -4055,6 +4059,10 @@ export type Database = {
           p_purpose: string
           p_resource_id: string
         }
+        Returns: Json
+      }
+      read_mcp_my_overview: {
+        Args: { p_end: string; p_org: string; p_section: string; p_start: string }
         Returns: Json
       }
       read_payroll_register: {

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { recordConnectorChoice } from './choices';
 import ConnectorChoices from './page';
 
-const session = vi.hoisted(() => ({ rpc: vi.fn(), current: vi.fn() }));
+const session = vi.hoisted(() => ({ rpc: vi.fn(), current: vi.fn(), overview: vi.fn() }));
 vi.mock('server-only', () => ({}));
+vi.mock('./overviewChoices', () => ({ readMyOverviewChoices: session.overview, recordMyOverviewChoice: vi.fn() }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not available'); } }));
 vi.mock('../readSelfAttendanceWorkspace', () => ({ readSelfAttendanceActiveWorkspace: session.current }));
 vi.mock('@/utils/supabase/auth', () => ({ createSessionClient: async () => session }));
@@ -24,6 +25,7 @@ describe('personal connector permissions', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     session.current.mockResolvedValue({ organizationId: office });
+    session.overview.mockResolvedValue(null);
   });
 
   it('keeps a confirmed decision reachable when the office or OAuth connection is suspended', async () => {
@@ -52,6 +54,19 @@ describe('personal connector permissions', () => {
     expect(html).toContain('許可しない');
     expect(await recordConnectorChoice({ id: invitation.id, choice: 'confirm', office })).toBe(false);
     expect(session.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders separate explicit session choices without widening an exact material permit', async () => {
+    session.rpc.mockResolvedValueOnce({ data: [] });
+    session.overview.mockResolvedValueOnce([{ session: invitation.id, client: invitation.connector,
+      name: 'Synthetic AI', created: invitation.expires, attendance: true, statements: false }]);
+    const html = await page();
+    expect(html).toContain('本人の勤怠・公開明細一覧');
+    expect(html).toContain('給与金額・内訳・支給情報はこの許可には含まれません');
+    expect(html).toContain('name="purpose" value="attendance"');
+    expect(html).toContain('name="purpose" value="statements"');
+    expect(html).toContain('この接続に照会を許可する');
+    expect(html).toContain('照会を停止する');
   });
 
   it('never renders a response with a value outside the invitation contract', async () => {

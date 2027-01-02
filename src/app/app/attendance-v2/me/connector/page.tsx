@@ -3,6 +3,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { PageBody, PageHeader, PageLayout, SectionCard } from '@/components/ui/Layout';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
 import { readConnectorChoices, recordConnectorChoice } from './choices';
+import { readMyOverviewChoices, recordMyOverviewChoice } from './overviewChoices';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,9 +23,18 @@ async function decide(form: FormData) {
   redirect(ok ? path : path + '?retry=1');
 }
 
+async function decideOverview(form: FormData) {
+  'use server';
+  const ok = await recordMyOverviewChoice({
+    session: form.get('session'), purpose: form.get('purpose'), choice: form.get('choice'),
+  }).catch(() => false);
+  redirect(ok ? path : path + '?retry=1');
+}
+
 export default async function ConnectorChoices({ searchParams }: { searchParams: Promise<{ retry?: string }> }) {
   const choices = await readConnectorChoices().catch(() => null);
   if (!choices) notFound();
+  const overview = await readMyOverviewChoices().catch(() => null);
   const retry = (await searchParams).retry === '1';
   return (
     <PageLayout>
@@ -41,6 +51,29 @@ export default async function ConnectorChoices({ searchParams }: { searchParams:
               停止後に再開するには新しい許可が必要です。
             </Alert>
           )}
+          {overview !== null && <SectionCard component="section">
+            <Stack spacing={1}>
+              <Typography component="h2" variant="h6">本人の勤怠・公開明細一覧</Typography>
+              <Typography variant="body2">選んだAI接続に限り、本人の情報を最大7日間提供します。勤務時間・休暇・勤怠入力の更新状態と、公開済み給与明細の日付・版は別々に許可できます。給与金額・内訳・支給情報はこの許可には含まれません。</Typography>
+              {overview.length === 0 && <Typography>許可の対象となる接続はありません。</Typography>}
+              {overview.map(connection => (
+                <Stack key={connection.session} spacing={1} sx={{ overflowWrap: 'anywhere' }}>
+                  <Typography fontWeight={500}>{connection.name}　接続日 {jst.format(new Date(connection.created))}</Typography>
+                  <Typography variant="body2">接続ID　{connection.client}　セッションID　{connection.session}</Typography>
+                  {(['attendance', 'statements'] as const).map(purpose => (
+                    <Stack key={purpose} component="form" action={decideOverview} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+                      <Typography>{purpose === 'attendance' ? '勤務・休暇・勤怠入力の更新状態' : '公開明細の日付・版'}　{connection[purpose] ? '許可済み' : '未許可'}</Typography>
+                      <input type="hidden" name="session" value={connection.session} />
+                      <input type="hidden" name="purpose" value={purpose} />
+                      <AppButton type="submit" name="choice" value={connection[purpose] ? 'stop' : 'allow'} variant={connection[purpose] ? 'outlined' : 'contained'}>
+                        {connection[purpose] ? '照会を停止する' : 'この接続に照会を許可する'}
+                      </AppButton>
+                    </Stack>
+                  ))}
+                </Stack>
+              ))}
+            </Stack>
+          </SectionCard>}
           {choices.map(row => (
             <SectionCard key={row.id} component="section">
               <Stack component="form" action={decide} spacing={1} sx={{ overflowWrap: 'anywhere' }}>

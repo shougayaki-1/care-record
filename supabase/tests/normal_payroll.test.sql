@@ -543,6 +543,40 @@ select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,revisio
   'the first public edition keeps its actual statement revision after two private revisions');
 select is(public.read_payroll_statements(pg_temp.org(),null,false)#>>'{0,difference}',null,
   'a private predecessor is not used to calculate a public difference');
+
+-- #856: reuse the actual published and two private editions above. No
+-- artificial statement fixtures or monetary scope expansion.
+reset role;
+grant usage on schema extensions to mcp_import;
+grant execute on all functions in schema extensions to mcp_import;
+grant execute on function pg_temp.org() to mcp_import;
+update public.profiles set last_organization_id=pg_temp.org() where id=pg_temp.who(5);
+insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method)
+ values('85600000-0000-4000-8000-000000000053','dynamic','http://localhost/callback','authorization_code','public','none');
+insert into auth.oauth_consents(id,user_id,client_id,scopes)
+ values('85600000-0000-4000-8000-000000000054',pg_temp.who(5),'85600000-0000-4000-8000-000000000053','openid');
+insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verified_at)
+ select user_id,client_id,granted_at,clock_timestamp() from auth.oauth_consents where id='85600000-0000-4000-8000-000000000054';
+insert into auth.sessions(id,user_id,oauth_client_id,created_at)
+ values('85600000-0000-4000-8000-000000000055',pg_temp.who(5),'85600000-0000-4000-8000-000000000053',clock_timestamp());
+select jsonb_build_object('sub',pg_temp.who(5),'role','mcp_import','exp',4102444800,
+ 'client_id','85600000-0000-4000-8000-000000000053','session_id','85600000-0000-4000-8000-000000000055') as mcp_context \gset
+set local role authenticated;
+select pg_temp.actor(5);
+select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000055','statements','allow')->>'state','allowed','explicit current recipient metadata consent');
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'mcp_context',true);
+select is(jsonb_array_length(public.read_mcp_my_overview(pg_temp.org(),'2026-12-01','2027-01-01','statements')->'rows'),1,
+ 'MCP metadata contains the actual released statement only');
+select is(public.read_mcp_my_overview(pg_temp.org(),'2026-12-01','2027-01-01','statements')#>>'{rows,0,revision}','3',
+ 'MCP released edition matches Web edition');
+select is((select count(*)::int from jsonb_object_keys(public.read_mcp_my_overview(pg_temp.org(),'2026-12-01','2027-01-01','statements')#>'{rows,0}')),5,
+ 'metadata excludes amounts, private editions, and detail');
+reset role;
+set local role authenticated;
+select pg_temp.actor(5);
+select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000055','statements','stop')->>'state','stopped','withdraw metadata consent');
 select pg_temp.actor(1);
 
 -- One hour of actual work across two dates and two rates. The verified
