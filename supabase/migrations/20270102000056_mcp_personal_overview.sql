@@ -143,7 +143,7 @@ revoke all on function private.mcp_personal_allowed(uuid,uuid,text) from public,
 
 create function public.read_mcp_my_overview(p_org uuid,p_start date,p_end date,p_section text)
 returns jsonb language plpgsql volatile security definer set search_path='' set timezone='UTC' as $$
-declare staff uuid; rows jsonb:='[]'; d date; fact jsonb;
+declare staff uuid; rows jsonb:='[]'::jsonb; d date; fact jsonb;
 begin
  if p_section is null or p_section not in ('schedule','records','attendance','statements')
    or not coalesce(isfinite(p_start) and isfinite(p_end) and p_end-p_start between 1 and 31,false)

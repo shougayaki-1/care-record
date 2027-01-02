@@ -65,8 +65,7 @@ test('record workflow entry uses existing RPCs and truthful state receipts', asy
   const custom = { id: 'note', label: '合成備考', type: 'text', required: true, hasDetail: true, detailLabel: '合成補足', internal: 'not exposed' };
   const selected = { organization_id: org, client_id: client };
   const customResult = await call('get_record_form', selected, { data: { client_id: client, schema: [custom, {id:'travel_time', label:'時間',type:'time',required:false}] } });
-  const { internal: _internal, ...visible } = custom;
-  assert.deepEqual(customResult.form, [visible]);
+  assert.deepEqual(customResult.form, [{ id: 'note', label: '合成備考', type: 'text', required: true, hasDetail: true, detailLabel: '合成補足' }]);
   assert.equal(customResult.source, 'client');
   assert.equal(customResult.formal_write_supported, false);
   assert.equal(customResult.web_url, origin + '/app/record/' + client);
