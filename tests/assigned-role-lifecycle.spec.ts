@@ -95,7 +95,8 @@ test('同じ合成事業所で担当・全体・権限なしと退会後の通�
     });
 
     await clickMenu(admin, 'アカウント・権限管理');
-    await admin.getByRole('tab', { name: 'アカウント' }).click();
+    await expect(admin.getByRole('navigation', { name: '職員・アカウント管理', exact: true })
+      .getByRole('link', { name: 'アカウント', exact: true })).toHaveAttribute('aria-current', 'page');
     // The invite dialog uses the roles from the same account overview load
     // that renders the signed-in owner's row.
     const accountContent = admin.getByRole('main');

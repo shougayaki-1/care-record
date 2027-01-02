@@ -25,6 +25,7 @@ export const Unconnected: Story = { play: async ({ canvasElement, args }) => {
 export const Connected: Story = { args: { googleFolderId: 'synthetic-folder', googleCalendarId: 'synthetic-calendar', syncStatus: { total: 2, unsynced: 0 } }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await expect(canvas.getByText('すべての予定（2 件）がGoogleカレンダーと同期済みです。')).toBeVisible();
+  await userEvent.click(canvas.getByText('カレンダーの詳細・その他の操作'));
   await expect(canvas.getByRole('button', { name: 'Googleを再認証' })).toHaveClass('MuiButton-colorSecondary');
 } };
 
@@ -55,6 +56,7 @@ export const UpdatingExportFolder: Story = {
   args: { googleFolderId: 'synthetic-folder', connecting: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText('保存先の詳細・その他の操作'));
     await expect(canvas.getByRole('button', { name: '連携を解除' })).toBeDisabled();
     await expect(canvas.getByRole('button', { name: 'フォルダを再作成/修復' })).toBeDisabled();
   },

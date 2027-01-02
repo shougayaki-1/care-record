@@ -46,7 +46,7 @@ describe('fixed attendance totals', () => {
     expect(session.rpc).toHaveBeenLastCalledWith('read_attendance_group_total', {
       p_org: office, p_release: release, p_operation: 'web',
     });
-    fireEvent.click(screen.getByRole('button', { name: '作成済みの集計を確認' }));
+    fireEvent.click(screen.getByRole('button', { name: '作成済み版を見る' }));
     await screen.findByText(/集計を表示できません/);
     expect(session.rpc).toHaveBeenLastCalledWith('read_attendance_group_total', {
       p_org: office, p_release: release, p_operation: 'cache',
@@ -67,6 +67,27 @@ describe('fixed attendance totals', () => {
     const response = await post({ release, operation: 'api' });
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ state: 'unavailable' });
+  });
+
+  it('distinguishes an authorized zero from a missing session or a failed read', async () => {
+    session.rpc.mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: { totalSeconds: 0 } })
+      .mockResolvedValueOnce({ data: { totalSeconds: 0 } }).mockResolvedValueOnce({ data: { totalSeconds: 0 } });
+    render(await GroupTotalPage());
+    fireEvent.change(screen.getByRole('textbox', { name: '集計ID' }), { target: { value: release } });
+    const read = screen.getByRole('button', { name: '集計を照会' });
+    fireEvent.click(read);
+    await screen.findByText(/0時間0分0秒/);
+    expect(await (await post({ release, operation: 'api' })).json()).toEqual({ totalSeconds: 0 });
+    expect(await (await post({ release, operation: 'export' })).text()).toBe('total_seconds\r\n0\r\n');
+    session.current.mockResolvedValueOnce(null);
+    fireEvent.click(read);
+    await screen.findByText(/集計を表示できません/);
+    expect(screen.queryByText(/0時間0分0秒/)).toBeNull();
+    expect(session.rpc).toHaveBeenCalledTimes(4);
+    session.rpc.mockRejectedValueOnce(new Error('synthetic failure'));
+    const failed = await post({ release, operation: 'cache' });
+    expect(failed.status).toBe(404);
+    expect(await failed.json()).toEqual({ state: 'unavailable' });
   });
 
   it('rejects arbitrary filters, mismatched origins and connector channels before querying', async () => {

@@ -1,0 +1,75 @@
+source_path	screen_id	classification	evidence	auditor	prior_operation_groups
+audit-writer/app/api/cron/archive-audit-v2/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+public/googlefd94a66b26f91ec2.html		non_screen	verification document, no user UI	G	0
+public/home.html	H55	screen	public home	G	7
+public/privacy.html	H57	screen	privacy document	G	3
+public/terms.html	H56	screen	terms document	G	2
+src/app/api/ai/extract/route.ts		non_screen	SSE and error API; B05/B36	B	0
+src/app/api/attendance-v2/group-total/route.ts		non_screen	JSON/CSV API; C ID6	C	0
+src/app/api/auth/recover/route.ts	H58	screen	standalone HTML GET/POST; recoveryHtml.ts	G	2
+src/app/api/auth/recovery-error/route.ts		non_screen	recovery telemetry POST; G24	G	0
+src/app/api/cron/archive-audit-v2/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+src/app/api/cron/archive-audit/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+src/app/api/cron/backup-daily/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+src/app/api/cron/backup-monthly/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+src/app/api/cron/purge/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+src/app/api/cron/verify-audit/route.ts		non_screen	server scheduler/operational endpoint (no HTML user UI)	G	0
+src/app/api/google/callback/route.ts		non_screen	redirect to settings/auth; D39	D	0
+src/app/api/health/route.ts		non_screen	operational health response	G	0
+src/app/app/accounts/attendance/page.tsx	1	screen	route 1	A	7
+src/app/app/accounts/page.tsx	2	screen	route 2	A	21
+src/app/app/ai-candidates/page.tsx	3	screen	route 3	B	8
+src/app/app/ai-connections/page.tsx	4	screen	route 4	D	5
+src/app/app/ai-import/page.tsx	5	screen	route 5	B	18
+src/app/app/attendance-v2/group-total/page.tsx	6	screen	route 6	C	5
+src/app/app/attendance-v2/me/connector/page.tsx	7	screen	route 7	C	5
+src/app/app/attendance-v2/me/page.tsx	8	screen	route 8	C	22
+src/app/app/attendance-v2/me/statements/page.tsx	9	screen	route 9	C	5
+src/app/app/attendance-v2/me/work/page.tsx	10	screen	route 10	C	22
+src/app/app/attendance-v2/page.tsx	11	screen	route 11	C	2
+src/app/app/attendance-v2/payroll/page.tsx	12	screen	route 12	C	26
+src/app/app/attendance-v2/recalculation/page.tsx	13	screen	route 13	C	8
+src/app/app/attendance-v2/settings/page.tsx	14	screen	route 14	D	9
+src/app/app/attendance-v2/settings/payroll/page.tsx	15	screen	route 15	D	13
+src/app/app/attendance-v2/settings/work/page.tsx	16	screen	route 16	D	11
+src/app/app/attendance-v2/work/page.tsx	17	screen	route 17	C	38
+src/app/app/backup/page.tsx	18	screen	route 18	E	11
+src/app/app/clients/[id]/page.tsx	19	screen	route 19	A	20
+src/app/app/clients/page.tsx	20	screen	route 20	A	13
+src/app/app/history/page.tsx	21	screen	route 21	B	8
+src/app/app/internal-work/page.tsx	22	screen	route 22	B	18
+src/app/app/logs/page.tsx	23	screen	route 23	E	8
+src/app/app/mcp-master-edit/[id]/page.tsx	24	screen	route 24	F	4
+src/app/app/mcp-record-corrections/page.tsx	25	screen	route 25	B	5
+src/app/app/mcp-record-edit/[id]/page.tsx	26	screen	route 26	F	7
+src/app/app/mcp-record-transition-batch/[id]/page.tsx	27	screen	route 27	F	6
+src/app/app/mcp-record-transition/[id]/page.tsx	28	screen	route 28	F	7
+src/app/app/mcp-shift-cancel/[id]/page.tsx	29	screen	route 29	F	6
+src/app/app/mcp-shift-confirmation/[id]/page.tsx	30	screen	route 30	F	4
+src/app/app/mcp-shift-update-batch/[id]/page.tsx	31	screen	route 31	F	4
+src/app/app/mcp-shift-update/[id]/page.tsx	32	screen	route 32	F	4
+src/app/app/page.tsx	33	screen	route 33	F	2
+src/app/app/profile/page.tsx	34	screen	route 34	D	11
+src/app/app/record/(entry)/page.tsx	35	screen	route 35	B	8
+src/app/app/record/[clientId]/page.tsx	36	screen	route 36	B	29
+src/app/app/reports/deletion-requests/page.tsx	37	screen	route 37	B	7
+src/app/app/reports/page.tsx	38	screen	route 38	B	27
+src/app/app/settings/page.tsx	39	screen	route 39	D	29
+src/app/app/settings/roles/page.tsx	40	screen	route 40	A	15
+src/app/app/shifts/manage/page.tsx	41	screen	route 41	E	30
+src/app/app/shifts/my/page.tsx	42	screen	route 42	E	7
+src/app/app/staff/attendance/page.tsx	43	screen	route 43	A	10
+src/app/app/staff/page.tsx	44	screen	route 44	A	34
+src/app/app/statistics/page.tsx	45	screen	route 45	E	13
+src/app/attendance-v2/former/page.tsx	46	screen	route 46	C	5
+src/app/auth/callback/route.ts		non_screen	auth redirect to application/entry; F52	F	0
+src/app/auth/forgot-password/page.tsx	47	screen	route 47	F	3
+src/app/auth/reauth-callback/route.ts		non_screen	reauth redirect and callback; F51/G17	F	0
+src/app/auth/recovery-callback/route.ts		non_screen	redirect to reset-password; F48	F	0
+src/app/auth/reset-password/page.tsx	48	screen	route 48	F	4
+src/app/join/page.tsx	49	screen	route 49	F	4
+src/app/manual/page.tsx	50	screen	route 50	E	22
+src/app/oauth/consent/page.tsx	51	screen	route 51	F	9
+src/app/page.tsx	52	screen	route 52	F	9
+src/app/setup/page.tsx	53	screen	route 53	F	14
+src/app/super-admin/page.tsx	54	screen	route 54	E	4

@@ -113,6 +113,15 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
   const reviewingSubmissions = workflow === 'review_submissions';
   const [reviewId, setReviewId] = useState<string | null>(null);
   const reviewRow = rows.find((row) => row.id === reviewId);
+  const visibleSources = reviewRow
+    ? (reviewRow.sourceFiles ?? [{ fileName: reviewRow.fileName, fileType: reviewRow.fileType, previewUrl: reviewRow.previewUrl }])
+      .filter(source => Boolean(source.previewUrl))
+    : [];
+  const nextReviewId = () => {
+    const index = rows.findIndex(row => row.id === reviewId);
+    const candidate = rows.slice(index + 1).find(row => row.result && row.status === 'pending' && row.saveStatus !== 'saved');
+    return candidate?.id ?? null;
+  };
   const validInterval = reviewRow && (reviewingSubmissions
     ? reviewedInterval(reviewRow) !== null
     : hasDraftInterval(reviewRow));
@@ -142,7 +151,7 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
 
   const renderActions = (row: ReviewRow) => <ScrollableActions aria-label="AI記録の操作" role="group" tabIndex={0}>
     {row.result && row.status !== 'skipped' && row.saveStatus !== 'saved' && (
-      <AppButton intent="secondary" size="small" variant="outlined" disabled={saving} onClick={() => setReviewId(row.id)}>内容を確認・修正</AppButton>
+      <AppButton intent="secondary" size="small" variant="text" disabled={saving} onClick={() => setReviewId(row.id)}>確認・修正</AppButton>
     )}
     {row.saveStatus !== 'saved' && row.status !== 'skipped' && (
       <AppButton size="small" variant="text" intent={reviewingSubmissions ? 'danger' : 'secondary'} disabled={saving} onClick={() => onRowChange(row.id, { status: 'skipped' })}>
@@ -162,6 +171,7 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
     client: clients.find((item) => item.id === row.clientId)?.name ?? '利用者未選択',
     helper: helpers.find((item) => item.id === row.helperId)?.name ?? 'スタッフ未選択',
     detail: <>
+      {row.fileName && <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>{row.fileName}</Typography>}
       {row.sourceKind === 'ai_chat' && <Typography variant="caption" color="warning.main" display="block">AI取込・原本要確認</Typography>}
       {row.result?.confidence && <Typography variant="caption" color="text.secondary" display="block">AI自己評価: {{ high: '高', medium: '中', low: '低' }[row.result.confidence]}</Typography>}
       {row.fileCount > 1 && <Typography variant="caption" color="text.secondary" display="block">{row.fileCount}枚</Typography>}
@@ -175,21 +185,22 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={1} sx={{ mb: 2 }}>
       <Typography variant="body2" color="text.secondary">{reviewingSubmissions ? `${rows.length} 件のAI送信が確認待ちです` : `${rows.length} 件（確認済み: ${confirmedIds.length} 件）`}</Typography>
       {!reviewingSubmissions && <ScrollableActions aria-label="下書き保存操作" role="group" tabIndex={0}><AppButton variant="contained" size="small" startIcon={<SaveIcon />} loading={saving} disabled={confirmedIds.length === 0} onClick={() => void onSaveSelected(confirmedIds)}>
-        選択した記録を下書き保存
+        確認済み{confirmedIds.length}件を下書き保存
       </AppButton></ScrollableActions>}
     </Stack>
 
     <RecordListTable rows={listRows} emptyMessage="確認待ちのAI送信がありません" />
 
-    <RecordFormDialog open={Boolean(reviewRow)} onClose={() => { if (!saving) setReviewId(null); }} title="提供記録の確認・修正" loading={saving} actions={<>
+    <RecordFormDialog open={Boolean(reviewRow)} maxWidth={visibleSources.length ? 'lg' : 'md'} onClose={() => { if (!saving) setReviewId(null); }} title="提供記録の確認・修正" loading={saving} actions={<>
       <AppButton intent="secondary" variant="text" size="small" onClick={() => setReviewId(null)} disabled={saving}>閉じる</AppButton>
         <AppButton size="small" loading={saving} disabled={!canConfirm} onClick={() => {
           if (!reviewRow) return;
+          const next = nextReviewId();
           if (reviewingSubmissions && onApproveRow) {
-            void onApproveRow(reviewRow.id).then((approved) => { if (approved) setReviewId(null); });
+            void onApproveRow(reviewRow.id).then((approved) => { if (approved) setReviewId(next); });
           } else {
             onRowChange(reviewRow.id, { status: 'confirmed' });
-            setReviewId(null);
+            setReviewId(next);
           }
         }}>{reviewingSubmissions ? '内容を確認して承認' : '原本と照合して確認済みにする'}</AppButton>
     </>}>
@@ -201,13 +212,21 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
               : `利用者・スタッフ・日時・移動時間${reviewingSubmissions ? '・交通費' : ''}を確認してください`}
           </Alert>}
           {reviewRow.sourceKind === 'ai_chat' && <Alert severity="warning">AIチャットで読み取った候補です。原本PDFはこの画面に保存されていません。AIチャット側の原本と、日付・丸印・特記事項を照合してください。</Alert>}
-          {(reviewRow.sourceFiles ?? [{ fileName: reviewRow.fileName, fileType: reviewRow.fileType, previewUrl: reviewRow.previewUrl }]).map((source, index) => source.previewUrl &&
-            <Box key={`${source.fileName}-${index}`}>
-              <Typography variant="subtitle2" gutterBottom sx={{ overflowWrap: 'anywhere' }}>{source.fileName}</Typography>
-              {source.fileType === 'application/pdf'
-                ? <Box component="iframe" src={source.previewUrl} title={source.fileName} sx={{ width: '100%', height: 400, border: 1, borderColor: 'divider' }} />
-                : <Box component="img" src={source.previewUrl} alt={source.fileName} sx={{ maxWidth: '100%', maxHeight: 400, objectFit: 'contain' }} />}
-            </Box>)}
+          <Box sx={{ display: 'grid', gap: 2, alignItems: 'start',
+            gridTemplateColumns: visibleSources.length ? { xs: 'minmax(0,1fr)', lg: 'minmax(0, 2fr) minmax(0, 3fr)' } : 'minmax(0,1fr)' }}>
+            {visibleSources.length > 0 && <Box component="section" aria-label="照合する原本" sx={{
+              minWidth: 0, position: { lg: 'sticky' }, top: 0, maxHeight: { lg: 'calc(100dvh - 12rem)' }, overflowY: { lg: 'auto' },
+            }}>
+              <Stack spacing={1.5}>
+                {visibleSources.map((source, index) => <Box key={`${source.fileName}-${index}`}>
+                  <Typography variant="subtitle2" gutterBottom sx={{ overflowWrap: 'anywhere' }}>{source.fileName}</Typography>
+                  {source.fileType === 'application/pdf'
+                    ? <Box component="iframe" src={source.previewUrl ?? undefined} title={source.fileName} sx={{ width: '100%', height: 400, border: 1, borderColor: 'divider' }} />
+                    : <Box component="img" src={source.previewUrl ?? undefined} alt={source.fileName} sx={{ maxWidth: '100%', maxHeight: 400, objectFit: 'contain' }} />}
+                </Box>)}
+              </Stack>
+            </Box>}
+            <Stack spacing={2} sx={{ minWidth: 0 }}>
           <Box sx={{ p: { xs: 2, sm: 3 }, borderRadius: 1, bgcolor: 'background.paper' }}>
             <Typography component="h3" variant="h6" fontWeight="bold" gutterBottom>基本情報</Typography>
             <Stack spacing={2}>
@@ -229,6 +248,8 @@ export function AiImportReviewTable({ rows, clients, helpers, formTemplate, temp
           </Box>
           {unmatched.map((warning, index) => <Alert key={`${warning}-${index}`} severity="warning">{warning}</Alert>)}
           <RecordDynamicSections sections={sections} answers={reviewRow.result.values} errors={{}} warnings={fields} aiFilledFields={new Set()} headingComponent="h3" disabled={saving} onAnswerChange={changeAnswer} />
+            </Stack>
+          </Box>
         </>}
     </RecordFormDialog>
   </Box>;

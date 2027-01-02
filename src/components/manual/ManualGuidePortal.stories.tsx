@@ -12,7 +12,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const SearchEntry: Story = {};
+export const SearchEntry: Story = {
+  play: async ({ canvas }) => {
+    const heading = canvas.getByRole('heading', { level: 1, name: '操作ガイド' });
+    const style = getComputedStyle(heading);
+    const rootSize = parseFloat(getComputedStyle(heading.ownerDocument.documentElement).fontSize);
+    await expect(parseFloat(style.fontSize)).toBeCloseTo(rootSize * 1.125);
+    await expect(style.fontWeight).toBe('500');
+  },
+};
 export const DirectStep: Story = { args: { hash: '#past/2' } };
 export const UnknownGuide: Story = { args: { hash: '#unknown-guide/1' } };
 
@@ -82,6 +90,6 @@ export const ArticleWithoutAnExercise: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(canvas.getByRole('searchbox'), '職種');
     const articles = within(canvas.getByRole('region', { name: '関連する資料' }));
-    await expect(articles.getByRole('link', { name: /スタッフ管理/ })).toHaveAttribute('href', '#article-staff');
+    await expect(articles.getByRole('link', { name: /職員・アカウント管理：職員/ })).toHaveAttribute('href', '#article-staff');
   },
 };

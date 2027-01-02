@@ -1,0 +1,3 @@
+# Canonical byte-comparison artifacts use LF on every checkout.
+*.tsv text eol=lf
+*.json text eol=lf

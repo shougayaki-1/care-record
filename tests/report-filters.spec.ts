@@ -1,3 +1,4 @@
+import { openFullReportOriginal } from './helpers/report-original';
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
 
@@ -36,29 +37,41 @@ test.describe('実績一覧の絞り込み保存', () => {
       } else {
         await page.getByRole('link', { name: '全件表示', exact: true }).click();
       }
-      await expect(page.getByRole('button', { name: '絞り込みをリセット' })).toBeVisible();
+      await expect(page.getByRole('button', { name: '絞り込みを解除' })).toBeVisible();
     };
     await openReports();
     await page.getByRole('combobox', { name: /^利用者 / }).click();
     await page.getByRole('option', { name: clientName, exact: true }).click();
     await page.getByLabel('開始日', { exact: true }).fill('');
     await page.getByLabel('終了日', { exact: true }).fill('2026-10-20');
-    await page.getByRole('combobox', { name: /^ステータス / }).click();
+    await page.getByRole('combobox', { name: /^状態 / }).click();
     await page.getByRole('option', { name: '承認待ち', exact: true }).click();
     const assertFilters = async (target: typeof page) => {
       await expect(target.getByRole('combobox', { name: /^利用者 / })).toHaveText(clientName);
       await expect(target.getByLabel('開始日', { exact: true })).toHaveValue('');
       await expect(target.getByLabel('終了日', { exact: true })).toHaveValue('2026-10-20');
-      await expect(target.getByRole('combobox', { name: /^ステータス / })).toHaveText('承認待ち');
+      await expect(target.getByRole('combobox', { name: /^状態 / })).toHaveText('承認待ち');
       await expect(target.getByText('検索結果: 1 件', { exact: true })).toBeVisible();
     };
     await assertFilters(page);
     await expect(page).toHaveURL(/recordStatus=pending/);
+    await page.getByRole('button', { name: '帳票・出力', exact: true }).click();
+    await expect(page).toHaveURL(/view=export/);
+    await assertFilters(page);
+    await expect(page.getByText('出力対象：検索結果のすべての記録')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'CSV', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: '記録一覧へ戻る', exact: true }).click();
+    await expect(page).not.toHaveURL(/view=export/);
+    await assertFilters(page);
     await clickMenu(page, '記録を作成');
     await expect(page.getByRole('heading', { name: '利用者を選択', exact: true })).toBeVisible();
     await openReports();
     await assertFilters(page);
-    await page.getByRole('button', { name: '詳細', exact: true }).first().click();
+    const originalEntry = page.getByRole('button', { name: /の原本を確認$/ }).first();
+    await openFullReportOriginal(page, originalEntry, async original => {
+      await expect(original.getByRole('button', { name: '承認', exact: true })).toBeVisible();
+      await expect(original.getByRole('button', { name: '差戻し', exact: true })).toHaveCount(0);
+    });
     await expect(page.getByText('記録の確認・承認')).toBeVisible();
     await openReports();
     await assertFilters(page);
@@ -77,11 +90,12 @@ test.describe('実績一覧の絞り込み保存', () => {
     await expect(page.getByText('一括承認しました', { exact: true })).toBeVisible();
     await expect(page.getByText('検索結果: 0 件', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '一括承認', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: /^ステータス / })).toHaveText('承認待ち');
+    await expect(page.getByRole('combobox', { name: /^状態 / })).toHaveText('承認待ち');
     await expect(page.getByLabel('終了日', { exact: true })).toHaveValue('2026-10-20');
 
-    await page.getByRole('combobox', { name: /^ステータス / }).click();
-    await page.getByRole('option', { name: '承認済', exact: true }).click();
+    await page.getByRole('combobox', { name: /^状態 / }).click();
+    await page.getByRole('option', { name: '承認済み', exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get('status') === 'all' && url.searchParams.get('recordStatus') === 'approved');
     await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible();
     await page.getByRole('checkbox', { name: `${clientName}の記録を選択`, exact: true }).check();
     await page.getByRole('button', { name: '一括差戻し', exact: true }).click();
@@ -89,9 +103,9 @@ test.describe('実績一覧の絞り込み保存', () => {
     await expect(page.getByText('差し戻しました', { exact: true })).toBeVisible();
     await expect(page.getByText('検索結果: 0 件', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '一括差戻し', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: /^ステータス / })).toHaveText('承認済');
+    await expect(page.getByRole('combobox', { name: /^状態 / })).toHaveText('承認済み');
 
-    await page.getByRole('button', { name: '絞り込みをリセット' }).click();
+    await page.getByRole('button', { name: '絞り込みを解除' }).click();
     await expect(page.getByRole('combobox', { name: /^利用者 / })).toHaveText('全員');
     await expect(page.getByLabel('終了日', { exact: true })).toHaveValue('');
     await expect(page).toHaveURL(/clientId=all/);

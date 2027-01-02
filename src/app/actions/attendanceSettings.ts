@@ -7,9 +7,12 @@ import { assertOwner, createSessionClient } from '@/utils/supabase/auth';
 import { attendanceError, readAttendanceAccess } from '@/features/attendance/access';
 import { attendanceSettings, settingChange, type SettingChange } from '@/features/attendance/settings';
 
-export async function getAttendanceAccess(organizationId: string) {
+export async function getAttendanceAccess(organizationId: string, staffId: string | null = null) {
   return withActionResult('getAttendanceAccess', async () => {
-    const access = await readAttendanceAccess(organizationId);
+    const access = await readAttendanceAccess(organizationId, staffId);
+    // A selected person's management controls need only the scoped result.
+    // The published-total menu hint is unrelated to that subject.
+    if (staffId !== null) return { ...access, publishedTotal: false };
     // A published aggregate can have a different audience from the roster.
     // An unavailable historical release never disables ordinary attendance.
     const client = await createSessionClient();

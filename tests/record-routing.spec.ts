@@ -1,3 +1,4 @@
+import { openFullReportOriginal } from './helpers/report-original';
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
 
@@ -82,22 +83,23 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
     await expect(page).toHaveURL(/\/app\/record$/);
   }
 
-  // The report is an accessible table row on desktop and a card on mobile.
-  const detailButton = (client: string) => page.getByRole('checkbox', { name: `${client}の記録を選択`, exact: true })
-    .locator('xpath=ancestor::*[.//button[normalize-space(.)="詳細"]][1]')
-    .getByRole('button', { name: '詳細', exact: true });
+  // Both responsive list branches expose the exact original in the
+  // client/date button's accessible name; bulk selection is independent.
+  const detailButton = (client: string) => page.getByRole('button', {
+    name: new RegExp('^' + client + ' .*の原本を確認$'),
+  });
   const body = page.getByLabel('サービス提供');
   const approve = page.getByRole('button', { name: '承認', exact: true });
   const [first, second] = records;
   await openMenu('未承認・差戻し');
-  await detailButton(first.client).click();
+  await openFullReportOriginal(page, detailButton(first.client));
   await expect(body).toHaveValue(first.serviceTime);
   const firstPath = new URL(page.url());
   const firstReportId = firstPath.searchParams.get('reportId');
   expect(firstReportId).not.toBeNull();
   await expect(approve).toBeEnabled();
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
-  await detailButton(second.client).click();
+  await openFullReportOriginal(page, detailButton(second.client));
   await expect(body).toHaveValue(second.serviceTime);
   await expect(approve).toBeEnabled();
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
@@ -117,7 +119,7 @@ test('未承認の一覧から再訪しても、閲覧監査前に本文や承�
   });
 
   try {
-    await detailButton(first.client).click();
+    await openFullReportOriginal(page, detailButton(first.client));
     await expect.poll(() => requestWaiting).toBe(true);
     await expect(body).toBeHidden();
     await expect(approve).toBeHidden();

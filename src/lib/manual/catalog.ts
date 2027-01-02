@@ -34,11 +34,11 @@ export const guides: readonly Guide[] = [
   },
   {
     schemaVersion: 1, id: 'shift', title: '自分のシフトから記録を開く',
-    summary: 'リスト表示の勤務予定から、関連する記録の詳細を確認します。',
+    summary: '一覧の勤務予定から、関連する記録の詳細を確認します。',
     audience: 'スタッフ', category: 'シフト', screenIds: ['shifts.my'], availability: 'public-guide',
     keywords: ['シフトを見たい', '予定表', '一覧にしたい', '自分の予定', 'シフトから実績', '記録を確認'],
     steps: [
-      { id: 1, title: 'リスト表示に切り替える', description: '「自分のシフト」の表示をリストへ切り替えます。', keywords: ['リスト表示'] },
+      { id: 1, title: '一覧に切り替える', description: '自分のシフトで「一覧」を選びます。', keywords: ['一覧', 'リスト表示'] },
       { id: 2, title: '記録のある予定を探す', description: '利用者と時刻を照合して、「記録を確認」を開きます。', keywords: ['記録を確認'] },
       { id: 3, title: '詳細を開く', description: '「シフト内の記録」で該当する記録の詳細を開きます。', keywords: ['シフト内の記録'] },
     ],
@@ -47,11 +47,11 @@ export const guides: readonly Guide[] = [
   },
   {
     schemaVersion: 1, id: 'shift-month', title: '自分のシフトの表示月を切り替える',
-    summary: 'リスト表示で、見たい年月の勤務予定を探します。',
+    summary: '一覧で、見たい年月の勤務予定を探します。',
     audience: 'スタッフ', category: 'シフト', screenIds: ['shifts.my'], availability: 'public-guide',
     keywords: ['先月のシフトを見たい', '来月の予定を確認したい', '自分のシフトの月を変更'],
     steps: [
-      { id: 1, title: 'リスト表示と年月を確認する', description: '「自分のシフト」をリスト表示にし、一覧の上にある年月を確認します。', keywords: ['シフトの表示月'] },
+      { id: 1, title: '一覧と年月を確認する', description: '「自分のシフト」の「一覧」で対象月を確認します。', keywords: ['シフトの表示月'] },
       { id: 2, title: '前の月または次の月へ移動する', description: '年月の左右にある「前の月」「次の月」で、見たい年月へ移動します。年をまたぐときは年も確認します。', keywords: ['前の月', '次の月', 'シフトの月送り'] },
       { id: 3, title: '選んだ月の予定を確認する', description: '見たい年月になったら、一覧を確認します。読み込み中は完了を待ちます。', keywords: ['対象月の予定'] },
     ],
@@ -64,10 +64,10 @@ export const guides: readonly Guide[] = [
     audience: 'スタッフ', category: 'シフト', screenIds: ['shifts.my'], availability: 'public-guide',
     keywords: ['シフトをカレンダーで見たい', 'シフトの表示を変えたい', '勤務予定の表示形式'],
     steps: [
-      { id: 1, title: 'シフトのカレンダー表示を開く', description: '「自分のシフト」の見出し横にある「カレンダー表示」を選びます。月全体の予定を見るときに使えます。', keywords: ['カレンダー表示', '月間表示'] },
-      { id: 2, title: 'シフトのリスト表示へ戻る', description: '同じ見出しの「リスト表示」を選び、予定を行ごとに確認します。切り替えるのは表示だけです。', keywords: ['シフトのリスト表示に戻りたい'] },
+      { id: 1, title: 'シフトのカレンダー表示を開く', description: '「自分のシフト」の表示切替で「カレンダー」を選びます。月全体の予定を見るときに使えます。', keywords: ['カレンダー表示', '月間表示'] },
+      { id: 2, title: 'シフトの一覧へ戻る', description: '同じ切替で「一覧」を選び、予定を行ごとに確認します。切り替えるのは表示だけです。', keywords: ['シフトのリスト表示に戻りたい'] },
     ],
-    faq: [{ question: 'アイコンだけで見分けにくいときは？', answer: '「リスト表示」「カレンダー表示」という操作名を確認します。見当たらなければ「自分のシフト」の見出しに戻ります。' }],
+    faq: [{ question: 'アイコンだけで見分けにくいときは？', answer: '「一覧」「カレンダー」という操作名を確認します。見当たらなければ「自分のシフト」の見出しに戻ります。' }],
     relatedIds: ['shift', 'shift-month'],
   },
   historyDayDrill,
@@ -78,7 +78,7 @@ export const guides: readonly Guide[] = [
     keywords: ['スマホでメニューが見つからない', '左メニューが見えない', 'サイドバーはどこ'],
     steps: [
       { id: 1, title: 'メニューの入口を見つける', description: '上部に「メニューを開く」がある場合は選びます。PCで左メニューが細い場合は「サイドバーを展開」を確認します。', keywords: ['メニューを開く', 'サイドバーを展開'] },
-      { id: 2, title: '移動先の名前を確認する', description: '「記録」「シフト」などの見出しから、探している画面名を確認します。見当たらない場合はマニュアルの目次から説明を探せます。', keywords: ['メニューの見方'] },
+      { id: 2, title: '移動先の名前を確認する', description: '「記録」「勤怠・シフト」「勤怠・給与管理」「事業所管理」などの見出しから、探している画面名を確認します。見当たらない場合はマニュアルの目次から説明を探せます。', keywords: ['メニューの見方'] },
     ],
     faq: [{ question: '一覧の見え方がPCと違います', answer: 'スマホでは一覧がカード形式になる画面があります。行やアイコンの並びだけでなく、項目名を目印にしてください。' }],
     relatedIds: ['manual-index'],

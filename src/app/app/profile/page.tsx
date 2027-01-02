@@ -4,13 +4,12 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Box, Typography, TextField, Button, Alert, Stack, Divider,
-    Chip, CircularProgress, Avatar, IconButton
+    CircularProgress, Avatar, IconButton
 } from '@/components/ui/mui';
 import SaveIcon from '@mui/icons-material/Save';
 import LockIcon from '@mui/icons-material/Lock';
 import PersonIcon from '@mui/icons-material/Person';
 import LinkIcon from '@mui/icons-material/Link';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever';
 import PhotoCamera from '@mui/icons-material/PhotoCamera';
@@ -20,7 +19,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { deleteUserAccount, updateOwnProfile, uploadOwnAvatar } from '@/app/actions/user';
-import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
+import { AppButton, InnerPageHeader, PageBody, PageLayout, PageSection } from '@/components/ui';
 import { BusinessAlertSettings } from '@/components/profile/BusinessAlertSettings';
 import { logoutCurrentUser } from '@/utils/clientLogout';
 import Link from 'next/link';
@@ -204,109 +203,120 @@ export default function ProfilePage() {
                     {message && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
 
                     <Stack spacing={3}>
-                        {currentOrg && (
-                            <AppButton variant="outlined" href="/app/attendance-v2">勤怠・給与を開く</AppButton>
-                        )}
-                        <AppButton variant="text" href="/attendance-v2/former">退職後の給与明細を確認</AppButton>
-                        <Box sx={{ p: { xs: 2, sm: 3 }, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
-                            <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリとの接続</Typography>
-                            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>このアカウントで許可したAIアプリを確認・解除できます。</Typography>
-                            <Button component={Link} href="/app/ai-connections" variant="outlined" startIcon={<LinkIcon />}>接続を管理</Button>
-                            {currentOrg && <AppButton variant="text" href="/app/attendance-v2/me/connector">勤怠・給与の外部連携を確認・停止</AppButton>}
-                        </Box>
-                        <Box sx={{ p: { xs: 2, sm: 4 }, borderRadius: 1, textAlign: 'center' }}>
-                            <Box position="relative" display="inline-block" mb={2}>
-                                <Avatar 
-                                    src={avatarUrl || undefined} 
-                                    sx={{ width: 100, height: 100, mx: 'auto', fontSize: 40, bgcolor: 'primary.main' }}
-                                >
-                                    {name[0] || '?'}
-                                </Avatar>
-                                <IconButton 
-                                    color="primary" 
-                                    component="label" 
-                                    sx={{ position: 'absolute', bottom: 0, right: -10, bgcolor: 'background.paper', boxShadow: 2, '&:hover': { bgcolor: 'background.muted' } }}
-                                >
-                                    <input hidden accept="image/*" type="file" onChange={handleAvatarUpload} />
-                                    {uploading ? <CircularProgress size={24} /> : <PhotoCamera />}
-                                </IconButton>
+                        <PageSection component="section">
+                            <Box sx={{ textAlign: 'center' }}>
+                                <Box position="relative" display="inline-block" mb={2}>
+                                    <Avatar
+                                        src={avatarUrl || undefined}
+                                        sx={{ width: 100, height: 100, mx: 'auto', fontSize: 40, bgcolor: 'primary.main' }}
+                                    >
+                                        {name[0] || '?'}
+                                    </Avatar>
+                                    <IconButton
+                                        color="primary"
+                                        component="label"
+                                        aria-label="プロフィール画像を変更"
+                                        sx={{ position: 'absolute', bottom: 0, right: -10, bgcolor: 'background.paper', boxShadow: 2, '&:hover': { bgcolor: 'background.muted' } }}
+                                    >
+                                        <input hidden accept="image/*" type="file" onChange={handleAvatarUpload} />
+                                        {uploading ? <CircularProgress size={24} /> : <PhotoCamera />}
+                                    </IconButton>
+                                </Box>
                             </Box>
 
                             <Box>
-                                <Typography variant="subtitle1" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={1}>
+                                <Typography component="h2" variant="h6" gutterBottom display="flex" alignItems="center" gap={1}>
                                     <PersonIcon color="primary" /> 基本情報
                                 </Typography>
                                 <Stack spacing={2} mt={1}>
                                     <TextField label="氏名" value={name} onChange={(e) => setName(e.target.value)} fullWidth required />
                                     {currentOrg && (
-                                        <TextField label="現在の事業所での権限" value={currentOrg.role} disabled fullWidth size="small" helperText={`事業所: ${currentOrg.name}`} />
+                                        <Typography variant="body2" color="text.secondary">所属事業所：{currentOrg.name}／アカウント：{currentOrg.role === 'owner' ? 'オーナー' : 'メンバー'}</Typography>
                                     )}
                                 </Stack>
                             </Box>
-                        </Box>
+                        </PageSection>
 
-                        <Box sx={{ p: 4, borderRadius: 1 }}>
-                            <Typography variant="subtitle1" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={1}>
-                                <LockIcon color="primary" /> セキュリティ設定
+                        <PageSection component="section">
+                            <Typography component="h2" variant="h6" gutterBottom display="flex" alignItems="center" gap={1}>
+                                <LockIcon color="primary" /> ログインとセキュリティ
                             </Typography>
                             
                             <Stack spacing={3} mt={2}>
                                 <Box>
-                                    <Typography variant="caption" color="text.secondary" gutterBottom>メールアドレス変更</Typography>
+                                    <Typography component="h3" variant="subtitle1" gutterBottom>メールアドレス変更</Typography>
                                     <Typography variant="body2" mb={1}>現在のメール: {email}</Typography>
-                                    <Stack direction="row" spacing={1}>
+                                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
                                         <TextField label="新しいメールアドレス" fullWidth size="small" value={newEmail} onChange={e => setNewEmail(e.target.value)} />
-                                        <Button variant="outlined" disabled={saving} onClick={handleUpdateEmail}>変更確認を送信</Button>
+                                        <Button variant="outlined" disabled={saving} onClick={handleUpdateEmail} sx={{ flexShrink: 0 }}>変更確認を送信</Button>
                                     </Stack>
                                 </Box>
 
                                 <Divider />
 
                                 <Box>
-                                    <Typography variant="caption" color="text.secondary" gutterBottom>パスワード変更</Typography>
+                                    <Typography component="h3" variant="subtitle1" gutterBottom>パスワード変更</Typography>
                                     <Stack spacing={2}>
                                         <TextField label="新しいパスワード" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} fullWidth size="small" helperText={newPassword ? PASSWORD_POLICY_HINT : ''} />
                                         <TextField label="確認" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} fullWidth size="small" />
                                     </Stack>
                                 </Box>
+                                <Box>
+                                    <Button variant="contained" startIcon={<SaveIcon />} onClick={handleUpdateProfile} disabled={saving}>
+                                        {saving ? '保存中...' : '基本情報・パスワードを保存'}
+                                    </Button>
+                                </Box>
                             </Stack>
-                        </Box>
+                        </PageSection>
 
-                        <Box sx={{ p: 4, borderRadius: 1 }}>
+                        <PageSection component="section">
                             <Box>
-                                <Typography variant="subtitle1" fontWeight="bold" gutterBottom display="flex" alignItems="center" gap={1}>
-                                    <LinkIcon color="primary" /> 外部アカウント連携
+                                <Typography component="h2" variant="h6" gutterBottom display="flex" alignItems="center" gap={1}>
+                                    <LinkIcon color="primary" /> ログイン方法
                                 </Typography>
-                                <Stack spacing={2} mt={1}>
+                                <Stack divider={<Divider />} mt={1}>
                                     {['google', 'azure'].map(p => (
-                                        <Box key={p} display="flex" justifyContent="space-between" alignItems="center" p={2} border="1px solid" borderColor="divider" borderRadius={2}>
+                                        <Box key={p} display="flex" justifyContent="space-between" alignItems="center" py={1.5} gap={1} flexWrap="wrap">
                                             <Box display="flex" alignItems="center" gap={2}>
                                                 {p === 'google' ? <GoogleLogo /> : <MicrosoftLogo />}
-                                                <Typography fontWeight="bold" textTransform="capitalize">{p === 'azure' ? 'Microsoft' : 'Google'}</Typography>
+                                                <Typography textTransform="capitalize">{p === 'azure' ? 'Microsoft' : 'Google'}</Typography>
                                             </Box>
-                                            {linkedProviders.includes(p) ? <Chip label="連携済" color="success" size="small" icon={<CheckCircleIcon />} /> : 
+                                            {linkedProviders.includes(p) ? <Typography variant="body2" color="text.secondary">連携済</Typography> :
                                             <Button variant="outlined" size="small" onClick={() => handleLinkIdentity(p as 'google' | 'azure')}>連携</Button>}
                                         </Box>
                                     ))}
                                 </Stack>
                             </Box>
-                        </Box>
+                        </PageSection>
 
+                        <PageSection component="section">
+                            <Typography component="h2" variant="h6" gutterBottom>外部サービスへのアクセス許可</Typography>
+                            <Stack spacing={1} alignItems="flex-start">
+                                <Typography variant="body2" color="text.secondary">このアカウントで許可したAIアプリを確認・解除できます。</Typography>
+                                <Button component={Link} href="/app/ai-connections" variant="outlined" startIcon={<LinkIcon />}>接続済みAIアプリ</Button>
+                                {currentOrg && <AppButton variant="text" href="/app/attendance-v2/me/connector">勤怠・給与データの照会許可</AppButton>}
+                            </Stack>
+                        </PageSection>
+                        <PageSection component="section">
+                            <Typography component="h2" variant="h6" gutterBottom>勤怠・給与</Typography>
+                            <Stack spacing={1} alignItems="flex-start">
+                                {currentOrg && <AppButton variant="text" href="/app/attendance-v2">勤怠・給与を開く</AppButton>}
+                                <AppButton variant="text" href="/attendance-v2/former">退職後の給与明細を確認</AppButton>
+                            </Stack>
+                        </PageSection>
                         {currentOrg && <BusinessAlertSettings organizationId={currentOrg.id} organizationName={currentOrg.name} />}
 
-                        <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={handleUpdateProfile} disabled={saving} sx={{ py: 1.5 }}>
-                            {saving ? '保存中...' : '設定を保存'}
-                        </Button>
 
-                        <Box sx={{ p: 4, borderRadius: 1, borderColor: 'error.main', bgcolor: 'background.danger' }}>
-                            <Typography variant="h6" color="error" gutterBottom fontWeight="bold" display="flex" alignItems="center" gap={1}>
-                                <DeleteForeverIcon /> 退会エリア
+
+                        <PageSection component="section">
+                            <Typography component="h2" variant="h6" color="error" gutterBottom display="flex" alignItems="center" gap={1}>
+                                <DeleteForeverIcon /> アカウントの退会
                             </Typography>
                             <Typography variant="body2" mb={2}>
                                 {withdrawalNotice}
                             </Typography>
                             <Button color="error" variant="contained" onClick={handleDeleteAccount}>退会する</Button>
-                        </Box>
+                        </PageSection>
                     </Stack>
             </PageBody>
         </PageLayout>

@@ -4,7 +4,7 @@ import { use } from 'react';
 import { ProposalScope, useProposalReview } from '@/features/mcp/useProposalReview';
 import Link from 'next/link';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
-import { AppButton } from '@/components/ui';
+import { AppButton, PageBody, PageLayout } from '@/components/ui';
 import { getMcpShiftCreateProposal, confirmMcpShiftCreate } from '@/app/actions/mcpShiftCreate';
 import { readActionResult } from '@/utils/actionResult';
 
@@ -35,12 +35,12 @@ function matches(original: Proposal, response: Proposal | Result) {
 
 function ReviewContent({ id }: { id: string }) {
   const { review: proposal, result, loading, saving, notice, submit } = useProposalReview(id, readProposal, confirm, matches);
-  return <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AIからのシフト作成を確認</Typography>
+  return <PageLayout><PageBody maxWidth={false}><Stack spacing={2} sx={{ maxWidth: 760, mx: 'auto', minWidth: 0 }}>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIからのシフト作成を確認</Typography>
     <Typography>表示された内容を確認し、登録する場合だけボタンを押してください。勤務予定、移動時間、資格やサービス要件も確認してください。サービス種別は未設定で、登録後に Google カレンダーとの同期を試みます。</Typography>
     {notice}
-    {loading ? <CircularProgress /> : proposal && <>
-      <Box component="dl"><Typography component="dt">事業所</Typography><Typography component="dd">{proposal.organization_name}</Typography>
+    {loading ? <CircularProgress aria-label="読み込み中" /> : proposal && <>
+      <Box component="dl" sx={{ display: 'grid', rowGap: 1.25, columnGap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(7rem, max-content) minmax(0, 1fr)' }, m: 0, p: 2, border: 1, borderColor: 'divider', '& dt': { color: 'text.secondary' }, '& dd': { m: 0, minWidth: 0, overflowWrap: 'anywhere' } }}><Typography component="dt">事業所</Typography><Typography component="dd">{proposal.organization_name}</Typography>
         <Typography component="dt">利用者</Typography><Typography component="dd">{proposal.client_name}</Typography>
         <Typography component="dt">担当スタッフ</Typography><Typography component="dd">{proposal.staff_name}</Typography>
         <Typography component="dt">開始（日本時間）</Typography><Typography component="dd">{dateTime(proposal.start_at)}</Typography>
@@ -51,6 +51,6 @@ function ReviewContent({ id }: { id: string }) {
         : proposal.status === 'expired' ? <Alert severity="warning">確認期限が切れています。AIアプリで新しい案を作成してください。</Alert>
         : <AppButton onClick={() => void submit()} loading={saving}>この内容でシフトを登録</AppButton>}
     </>}
-    <AppButton component={Link} href="/app" variant="outlined">戻る</AppButton>
-  </Stack></Box>;
+    <AppButton component={Link} href="/app" variant="text" intent="secondary">アプリのホームへ</AppButton>
+  </Stack></PageBody></PageLayout>;
 }

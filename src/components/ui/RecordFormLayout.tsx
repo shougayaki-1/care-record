@@ -90,10 +90,10 @@ function InvalidSummary({ bodyRef, attempt }: { attempt: number; bodyRef: RefObj
 }
 
 /** The same content width, section spacing and scrolling as the normal record. */
-export function RecordFormBody({ children, invalidSubmission = 0 }: { children: ReactNode; invalidSubmission?: number }) {
+export function RecordFormBody({ children, invalidSubmission = 0, maxWidth = 'md' }: { children: ReactNode; invalidSubmission?: number; maxWidth?: 'md' | 'lg' }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   return <Box ref={bodyRef} sx={{ flexGrow: 1, minHeight: 0, minWidth: 0, overflowY: 'auto', p: { xs: 2, sm: 3 } }}>
-    <Container maxWidth="md" disableGutters sx={{ width: '100%' }}>
+    <Container maxWidth={maxWidth} disableGutters sx={{ width: '100%' }}>
       <Stack spacing={{ xs: 2.5, sm: 4 }}>
         {invalidSubmission > 0 && <InvalidSummary attempt={invalidSubmission} bodyRef={bodyRef} />}
         {children}
@@ -102,7 +102,7 @@ export function RecordFormBody({ children, invalidSubmission = 0 }: { children: 
   </Box>;
 }
 
-export function RecordFormDialog({ title, actions, children, onClose, loading = false, ...props }: Omit<AppDialogProps, 'title' | 'onClose' | 'header'> & {
+export function RecordFormDialog({ title, actions, children, onClose, loading = false, maxWidth = 'md', ...props }: Omit<AppDialogProps, 'title' | 'onClose' | 'header'> & {
   title: string;
   onClose: () => void;
 }) {
@@ -111,12 +111,12 @@ export function RecordFormDialog({ title, actions, children, onClose, loading = 
     {...props}
     title={title}
     aria-labelledby={titleId}
-    maxWidth="md"
+    maxWidth={maxWidth}
     loading={loading}
     onClose={onClose}
     header={<RecordFormHeader titleComponent="h2" title={<span id={titleId}>{title}</span>} onClose={onClose} disabled={loading} actions={actions} />}
     contentSx={{ p: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}
   >
-    <RecordFormBody>{children}</RecordFormBody>
+    <RecordFormBody maxWidth={maxWidth === 'lg' || maxWidth === 'xl' || maxWidth === false ? 'lg' : 'md'}>{children}</RecordFormBody>
   </AppDialog>;
 }

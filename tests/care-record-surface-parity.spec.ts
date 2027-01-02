@@ -1,3 +1,4 @@
+import { openFullReportOriginal } from './helpers/report-original';
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createServerClient } from '@supabase/ssr';
@@ -100,11 +101,11 @@ test('同じ合成記録の送信・承認を画面と認証済みREST/RPCで照
   expect(approved.data).toEqual({ id: reportId, status: 'approved' });
 
   await clickMenu(page, '未承認・差戻し');
-  const pendingOnly = page.getByRole('switch', { name: '未承認・差戻しのみ' });
-  await expect(pendingOnly).toBeChecked();
-  await pendingOnly.uncheck();
-  await page.getByRole('combobox', { name: /^ステータス / }).click();
-  await page.getByRole('option', { name: '承認済', exact: true }).click();
+  const pendingOnly = page.getByRole('combobox', { name: /^状態 / });
+  await expect(pendingOnly).toHaveText('未承認・差戻し');
+  await pendingOnly.click();
+  await page.getByRole('option', { name: '承認済み', exact: true }).click();
+  await expect(page).toHaveURL(url => url.searchParams.get('status') === 'all' && url.searchParams.get('recordStatus') === 'approved');
   await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(clientName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });
@@ -170,7 +171,7 @@ test('実績一覧の2ページ目に進み、1ページ目に戻っても記録
   await page.goto('/app/reports?clientId=all&recordStatus=all&from=&to=&status=all&order=desc&orderBy=start_at');
   expect((await firstResponse).ok()).toBe(true);
   const endTimes = page.getByText(/^2026\/\d{2}\/\d{2} 10:(00|30)$/).filter({ visible: true });
-  const details = page.getByRole('button', { name: '詳細', exact: true });
+  const details = page.getByRole('button', { name: /の原本を確認$/ });
   const previous = page.getByRole('button', { name: '前へ', exact: true });
   const next = page.getByRole('button', { name: '次へ', exact: true });
   const assertPage = async (number: number, expected: string[]) => {
@@ -240,9 +241,9 @@ test('個別承認と承認取消の後、3ページ目へ復帰し、末尾消�
   reports.reverse();
   test.info().annotations.push({ type: 'fixture-duration', description: `102 authenticated saves: ${Math.round(performance.now() - fixtureStarted)}ms` });
   const [first, last] = reports.slice(100);
-  const details = page.getByRole('button', { name: '詳細', exact: true }).filter({ visible: true });
+  const details = page.getByRole('button', { name: /の原本を確認$/ }).filter({ visible: true });
   const next = page.getByRole('button', { name: '次へ', exact: true });
-  const statusFilter = page.getByRole('combobox', { name: /^ステータス / });
+  const statusFilter = page.getByRole('combobox', { name: /^状態 / });
   const from = '2026-08-01', to = '2026-11-30';
   const params = new URLSearchParams({ clientId, recordStatus: 'pending', from, to, status: 'all', order: 'desc', orderBy: 'start_at' });
 
@@ -258,7 +259,6 @@ test('個別承認と承認取消の後、3ページ目へ復帰し、末尾消�
     await expect(statusFilter).toHaveText(status === 'pending' ? '承認待ち' : '全て');
     await expect(page.getByLabel('開始日', { exact: true })).toHaveValue(from);
     await expect(page.getByLabel('終了日', { exact: true })).toHaveValue(to);
-    await expect(page.getByRole('switch', { name: '未承認・差戻しのみ' })).not.toBeChecked();
   };
   const assertPage = async (number: number, pages: number, total: number, rows: typeof reports) => {
     await expect(page.getByText(`検索結果: ${total} 件`, { exact: true })).toBeVisible();
@@ -280,7 +280,7 @@ test('個別承認と承認取消の後、3ページ目へ復帰し、末尾消�
     await expect(next).toBeDisabled();
   };
   const transition = async (index: number, reportId: string, operation: 'approve' | 'remand') => {
-    await details.nth(index).click();
+    await openFullReportOriginal(page, details.nth(index));
     await expect(page).toHaveURL(url => url.pathname === `/app/record/${clientId}` && url.searchParams.get('reportId') === reportId);
     const approve = operation === 'approve';
     const action = page.getByRole('button', { name: approve ? '承認' : '承認取消', exact: true });

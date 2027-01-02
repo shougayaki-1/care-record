@@ -1,22 +1,19 @@
 'use client';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
-    Box, Button, Typography, Paper, Stack,
-    IconButton, Alert, CircularProgress, Divider,
+    Box, Typography, Stack,
+    IconButton, Tooltip, Alert, CircularProgress, Divider,
     Tabs, Tab, List, ListItem, ListItemButton, ListItemText, ListItemIcon,
 } from '@/components/ui/mui';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import SaveIcon from '@mui/icons-material/Save';
-import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
-import DescriptionIcon from '@mui/icons-material/Description';
-import FolderIcon from '@mui/icons-material/Folder';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import PersonIcon from '@mui/icons-material/Person';
 
 import Link from 'next/link';
+import { checkManagementPermission } from '@/utils/permissions';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -25,7 +22,7 @@ import { STANDARD_TEMPLATES, FormItem } from '@/constants/formTemplates';
 import { convertSchemaToReadable, FormItem as HelperFormItem } from '../../../../utils/templateHelper';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import { AppButton, AppDialog, PageLayout } from '@/components/ui';
+import { AppButton, AppDialog, PageLayout, PageBody } from '@/components/ui';
 import { useFetchData } from '@/hooks/useFetchData';
 import {
     getClientAssignmentPermissionHints,
@@ -39,13 +36,16 @@ import { IntegrationsTab } from '@/components/clients/IntegrationsTab';
 import { StaffAssignmentTab } from '@/components/clients/StaffAssignmentTab';
 
 import { assignmentKey, isFormSchema, loadSettings } from './clientSettings';
+import { RecordMenuGuardContext, type RecordMenuTarget } from '@/context/RecordMenuGuard';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 export default function ClientSettingsPage() {
     const { id: clientId } = useParams<{ id: string }>();
-    const { currentOrg, userId, loading } = useWorkspace();
-    if (loading) return <Box p={4}><CircularProgress /></Box>;
+    const { currentOrg, userId, loading, workspaceSelectionPending } = useWorkspace();
+    if (loading || workspaceSelectionPending) return <Box p={4}><CircularProgress /></Box>;
     if (!currentOrg || !clientId || !userId) return <Alert severity="error">事業所と利用者を確認してください。</Alert>;
-    return <SettingsLoader key={JSON.stringify([userId, currentOrg.id, clientId])} orgId={currentOrg.id} clientId={clientId} />;
+    if (!checkManagementPermission(currentOrg.effectivePermissions, 'clients')) return <Alert severity="warning">利用者設定を表示できません。</Alert>;
+    return <SettingsLoader key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions, clientId])} orgId={currentOrg.id} clientId={clientId} />;
 }
 
 type Scope = { orgId: string; clientId: string };
@@ -77,8 +77,13 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
     const [savedForm, setSavedForm] = useState(initial.newForm ? null : JSON.stringify(initial.schema));
     const [savedAssignments, setSavedAssignments] = useState(assignmentKey(initial.ids, initial.costs));
     const [savedTemplate, setSavedTemplate] = useState(initial.templateId.trim());
-    const changed = [savedForm !== JSON.stringify(formItems),
-        savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()][tabIndex];
+    const changedTabs = [savedForm !== JSON.stringify(formItems),
+        savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()];
+    const changed = changedTabs[tabIndex];
+    // A displayed but unregistered default schema can be saved. It is not an
+    // actual edit until changed, so simply viewing a new client does not warn.
+    const unsaved = (savedForm ?? JSON.stringify(initial.schema)) !== JSON.stringify(formItems)
+        || changedTabs[1] || changedTabs[2];
     const [message, setMessage] = useState<{ type: 'success' | 'error', text: string, preview?: boolean } | null>(null);
     useEffect(() => {
         if (message?.type !== 'success') return;
@@ -94,6 +99,32 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
         active.current = true;
         return () => { active.current = false; };
     }, []);
+
+    const menuGuard = useContext(RecordMenuGuardContext);
+    const leaving = useRef(false);
+    const blockLeave = useCallback((target: RecordMenuTarget) => {
+        if (locked.current || leaving.current) return true;
+        if (!unsaved) return false;
+        leaving.current = true;
+        const session = captureWorkspaceSession();
+        void (async () => {
+            try {
+                const discard = await confirm({ title: '保存されていない設定があります',
+                    message: '変更した設定を保存せずに移動しますか？', confirmText: '保存せず移動する', confirmColor: 'warning' });
+                if (!discard || !active.current || session.aborted) return;
+                if (typeof target === 'function') target();
+                else router.push(target);
+            } finally { leaving.current = false; }
+        })();
+        return true;
+    }, [confirm, router, unsaved]);
+    useLayoutEffect(() => menuGuard?.register(blockLeave, () => locked.current || leaving.current || unsaved), [menuGuard, blockLeave, unsaved]);
+    useEffect(() => {
+        if (!unsaved && !busy) return;
+        const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', beforeUnload);
+        return () => window.removeEventListener('beforeunload', beforeUnload);
+    }, [unsaved, busy]);
 
     const run = async (kind: NonNullable<typeof busy>, operation: () => Promise<void>) => {
         if (!active.current || locked.current) return;
@@ -333,35 +364,38 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
 
     return (
         <PageLayout>
-            <Box sx={{ p: { xs: 1.5, sm: 2 }, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
-                <Stack direction="row" alignItems="center" spacing={2} mb={2}>
-                    <IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る">
+            <PageBody maxWidth={false}>
+                <Stack direction="row" alignItems="center" spacing={1} mb={1}>
+                    <Tooltip title="利用者一覧に戻る"><span><IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る" disabled={!!busy}
+                        onClick={event => {
+                            if (event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && blockLeave('/app/clients')) event.preventDefault();
+                        }}>
                         <ArrowBackIcon />
-                    </IconButton>
+                    </IconButton></span></Tooltip>
                     <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="caption" color="text.secondary">利用者設定</Typography>
-                        <Typography variant="h5" fontWeight="bold" sx={{ overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
+                        <Typography variant="body2" color="text.secondary">利用者設定</Typography>
+                        <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500, overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
                     </Box>
                 </Stack>
-                <Tabs value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }} variant="scrollable" allowScrollButtonsMobile>
-                    <Tab icon={<DescriptionIcon />} label="記録フォーム" />
-                    <Tab icon={<AssignmentIndIcon />} label="担当スタッフ" />
-                    <Tab icon={<FolderIcon />} label="帳票・連携" />
+                <Tabs aria-label="利用者設定" value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }}
+                    variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+                    <Tab label="記録フォーム" id="client-settings-tab-0" aria-controls="client-settings-panel-0" />
+                    <Tab label="担当スタッフ" id="client-settings-tab-1" aria-controls="client-settings-panel-1" />
+                    <Tab label="帳票・連携" id="client-settings-tab-2" aria-controls="client-settings-panel-2" />
                 </Tabs>
-            </Box>
-
-            <Box inert={!!busy} sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, bgcolor: 'background.default' }}>
+                <Box inert={!!busy} sx={{ minWidth: 0, maxWidth: tabIndex === 0 ? '72rem' : '58rem' }}>
                 {message && (message.type === 'error' || !changed || message.preview) && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
                 {showSetupWizard && (
                     <Alert
                         severity="info"
                         sx={{ mb: 3 }}
-                        action={<Button color="inherit" size="small" onClick={() => router.replace(`/app/clients/${clientId}`)}>完了</Button>}
+                        action={<AppButton variant="text" size="small" onClick={() => router.replace(`/app/clients/${clientId}`)}>完了</AppButton>}
                     >
-                        利用者を追加しました。記録フォーム、担当スタッフ、帳票・連携の順に設定してください。
+                        利用者を追加しました。利用する機能に合わせて必要な設定を行ってください。
                     </Alert>
                 )}
 
+                <Box role="tabpanel" id="client-settings-panel-0" aria-labelledby="client-settings-tab-0" hidden={tabIndex !== 0}>
                 {tabIndex === 0 && (
                     <FormBuilderTab
                         formItems={formItems}
@@ -378,6 +412,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         onMoveOption={moveOption}
                     />
                 )}
+                </Box>
+                <Box role="tabpanel" id="client-settings-panel-1" aria-labelledby="client-settings-tab-1" hidden={tabIndex !== 1}>
                 {tabIndex === 1 && (assignmentsBlocked ? (
                     <Alert severity="warning">現在の担当者一覧では確認できない割当があります。既存の割当を保護するため、担当スタッフの変更・保存を保留しています。記録フォームと帳票・連携は設定できます。</Alert>
                 ) : (
@@ -390,6 +426,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         permissionHints={permissionHints}
                     />
                 ))}
+                </Box>
+                <Box role="tabpanel" id="client-settings-panel-2" aria-labelledby="client-settings-tab-2" hidden={tabIndex !== 2}>
                 {tabIndex === 2 && (
                     <IntegrationsTab
                         templateId={templateId}
@@ -402,20 +440,24 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         tagGroups={renderTagList()}
                     />
                 )}
+                </Box>
             </Box>
 
-            <Paper elevation={3} sx={{ p: { xs: 1.5, sm: 2 }, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'center', bgcolor: 'background.paper', flexShrink: 0, zIndex: 10 }}>
-                <Button variant="contained" size="large" startIcon={<SaveIcon />} onClick={save} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)} sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 300 }, fontWeight: 'bold', height: 48 }}>
+            </PageBody>
+            <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, py: 1.5, borderTop: 1, borderColor: 'divider', display: 'flex', justifyContent: 'flex-start',
+                bgcolor: 'background.paper', flexShrink: 0 }}>
+                <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)}
+                    sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: '12rem' } }}>
                     {busy === 'save' ? '保存中...' : '設定を保存'}
-                </Button>
-            </Paper>
+                </AppButton>
+            </Box>
 
             <AppDialog open={openCopyDialog} onClose={() => { if (!busy) setOpenCopyDialog(false); }} maxWidth="sm" title="記録項目の設定を読み込む" contentSx={{ p: 0 }} actions={<AppButton variant="text" intent="secondary" disabled={!!busy} onClick={() => setOpenCopyDialog(false)}>キャンセル</AppButton>}>
                     <Tabs 
                         value={copyTab} 
                         onChange={(_, v) => setCopyTab(v)} 
                         variant="fullWidth" 
-                        sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.muted' }}
+                        sx={{ borderBottom: 1, borderColor: 'divider' }}
                     >
                         <Tab icon={<LibraryBooksIcon />} label="標準テンプレート" />
                         <Tab icon={<PersonIcon />} label="他の利用者からコピー" />
@@ -428,16 +470,16 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                                     用途に合わせて標準的な記録項目セットを一括反映します。<br/>
                                     反映後、自由に項目の追加・削除が可能です。
                                 </Typography>
-                                <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+                                <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
                                     {STANDARD_TEMPLATES.map((tmpl, index) => (
                                         <div key={tmpl.key}>
                                             <ListItem disablePadding>
-                                                <ListItemButton onClick={() => handleCopy('standard', tmpl.key)}>
+                                                <ListItemButton sx={{ minHeight: 56, '&.Mui-focusVisible': { outlineOffset: -3 } }} onClick={() => handleCopy('standard', tmpl.key)}>
                                                     <ListItemIcon>
                                                         <ContentPasteIcon color="primary" />
                                                     </ListItemIcon>
                                                     <ListItemText 
-                                                        primary={<Typography fontWeight="bold">{tmpl.name}</Typography>} 
+                                                        primary={<Typography>{tmpl.name}</Typography>}
                                                         secondary={tmpl.description} 
                                                     />
                                                 </ListItemButton>
@@ -457,11 +499,11 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                                 {otherClients.length === 0 ? (
                                     <Alert severity="info">他に登録されている利用者がいません</Alert>
                                 ) : (
-                                    <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+                                    <List sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
                                         {otherClients.map((client, index) => (
                                             <div key={client.id}>
                                                 <ListItem disablePadding>
-                                                    <ListItemButton onClick={() => handleCopy('client', client.id)}>
+                                                    <ListItemButton sx={{ minHeight: 56, '&.Mui-focusVisible': { outlineOffset: -3 } }} onClick={() => handleCopy('client', client.id)}>
                                                         <ListItemIcon>
                                                             <PersonIcon color="secondary" />
                                                         </ListItemIcon>

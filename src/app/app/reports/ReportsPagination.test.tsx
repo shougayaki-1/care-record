@@ -8,6 +8,7 @@ import { FULL_PERMISSIONS } from '@/utils/permissions';
 import type { Report } from '@/utils/reportExportData';
 import { clearReportListRecordReturn, completeReportListReturn, rememberReportListReturn } from '@/utils/reportListRecordReturn';
 import type { RecordListRow } from '@/components/record/RecordListTable';
+import { completeReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
 
 const state = vi.hoisted(() => ({
   loadPage: vi.fn(),
@@ -18,7 +19,7 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
   orgId: 'org', actor: 'user', ready: true,
-  isExportView: false, push: vi.fn(), returnToken: null as string | null,
+  isExportView: false, push: vi.fn(), returnToken: null as string | null, shiftId: null as string | null,
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
@@ -58,20 +59,20 @@ vi.mock('@/utils/reportListData', async (original) => ({
 }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
-  filterShiftId: null, order: 'asc', orderBy: 'start_at', isCurrentMonth: false, ready: state.ready, isExportView: state.isExportView, reportReturnToken: state.returnToken,
+  filterShiftId: state.shiftId, order: 'asc', orderBy: 'start_at', isCurrentMonth: false, ready: state.ready, isExportView: state.isExportView, reportReturnToken: state.returnToken,
   setFilterClientId: vi.fn(), setFilterStatus: vi.fn(), setStartDate: vi.fn(), setEndDate: vi.fn(),
-  setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
+  setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(), cancelCanonicalReplace: vi.fn(),
 }) }));
 vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll }: {
-  rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void;
+vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll, onPreview }: {
+  rows: RecordListRow[]; selectedIds: string[]; onToggle: (id: string) => void; onSelectAll: (checked: boolean) => void; onPreview?: (id: string) => void;
 }) => (<>
-  {state.renderActions && rows.map(row => <div key={row.id} data-testid={row.id}>{row.actions}</div>)}
+  {state.renderActions && rows.map(row => <div key={row.id} data-testid={row.id}>{row.actions ?? <button data-record-preview={row.id} onClick={() => onPreview?.(row.id)}>詳細</button>}</div>)}
   <button onClick={() => onSelectAll(true)}>select all</button>
   {rows.map(({ id, dateWarning, actions }) => <div key={id}>
     <button aria-pressed={selectedIds.includes(id)} onClick={() => onToggle(id)}>{id}</button>
     {dateWarning && <span>{dateWarning}</span>}
-    {dateWarning && actions}
+    {dateWarning && (actions ?? <button {...{ 'aria-description': dateWarning }} onClick={() => onPreview?.(id)}>確認・修正</button>)}
   </div>)}
 </>) }));
 
@@ -100,7 +101,7 @@ beforeEach(() => {
   state.realWorkspace=false;state.authEvent=null;
   state.scope = 'all';
   state.orgId = 'org'; state.actor = 'user'; state.ready = true;
-  state.isExportView = false; state.returnToken = null; clearReportListRecordReturn();
+  state.isExportView = false; state.returnToken = null; state.shiftId=null; clearReportListRecordReturn();
   state.listeners.clear(); state.revalidate.mockResolvedValue(undefined);
   state.loadCount.mockResolvedValue(0);
   state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: reports.slice(page * 50, page * 50 + 50), total: reports.length }));
@@ -143,12 +144,23 @@ describe('report pagination integration', () => {
     }
   });
 
-  it('opens only the fixed Drive settings route without transferring selections or filters', async () => {
+  it('opens only the fixed Drive settings route with an opaque scope-bound receipt, preserving the shift and no selection', async () => {
     state.isExportView = true;
+    state.shiftId='00000000-0000-4000-8000-000000000002';
     await start();
     click('report-1');
     click('出力先の設定');
-    expect(state.push).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=google&from=report-export');
+    expect(state.push).toHaveBeenCalledOnce();
+    const settings=new URL(state.push.mock.lastCall![0],'https://example.test');
+    expect(settings.pathname).toBe('/app/settings');
+    expect([...settings.searchParams.keys()].sort()).toEqual(['exportReturn','from','tab']);
+    expect(settings.searchParams.get('tab')).toBe('google');
+    expect(settings.searchParams.get('from')).toBe('report-export');
+    const href=completeReportExportSettingsReturn({userId:state.actor,organizationId:state.orgId},settings.searchParams.get('exportReturn')!)!;
+    const dest=new URL(href,'https://example.test');
+    expect(dest.pathname).toBe('/app/reports');
+    expect(Object.fromEntries(dest.searchParams)).toMatchObject({shiftId:state.shiftId,recordStatus:'all',view:'export',exportScope:'restored'});
+    expect(href).not.toContain('report-1');
     expect(state.loadAll).not.toHaveBeenCalled();
   });
 
@@ -161,8 +173,8 @@ describe('report pagination integration', () => {
     expect(screen.queryByText('検索結果: 0 件')).toBeNull();
     expect(screen.queryByText('synthetic network details')).toBeNull();
     expect(screen.getByLabelText('開始日')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '検索' })).toBeTruthy();
-    for (const name of ['CSV', '交通費精算CSV', 'PDF', '全件帳票作成']) {
+    expect(screen.getByRole('button', { name: '一覧を更新' })).toBeTruthy();
+    for (const name of ['CSV', '交通費精算CSV', 'PDF', '検索結果の帳票を作成（Google Drive）']) {
       const button = screen.getByRole<HTMLButtonElement>('button', { name });
       expect(button.disabled).toBe(true);
       fireEvent.click(button);
@@ -179,7 +191,7 @@ describe('report pagination integration', () => {
     state.loadPage.mockRejectedValueOnce(new ActionResultError('SESSION_EXPIRED', '再ログインが必要です'));
     render(<ReportsClientPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('再ログインが必要です');
-    expect(screen.queryByRole('button', { name: '検索' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '一覧を更新' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'CSV' })).toBeNull();
   });
 
@@ -190,7 +202,7 @@ describe('report pagination integration', () => {
     click('report-2');
     const next = mode === 'empty' ? [] : [reports[0], reports[2]];
     state.loadPage.mockResolvedValueOnce({ reports: next, total: next.length });
-    const search = screen.getByRole('button', { name: '検索' });
+    const search = screen.getByRole('button', { name: '一覧を更新' });
     state.transition.mockImplementationOnce(async () => {
       await Promise.all([...state.listeners].map(refresh => refresh()));
       if (mode === 'elsewhere') search.focus();
@@ -267,6 +279,10 @@ describe('report pagination integration', () => {
     expect(screen.getByText('11 / 11 ページ')).toBeTruthy();
     click('report-501');
     expect(screen.getByText('2 件選択中')).toBeTruthy();
+    fireEvent.click(screen.getByText('別ページを含む選択対象を確認'));
+    const chosen = within(screen.getByRole('list', { name: '一括操作の対象' })).getAllByRole('listitem');
+    expect(chosen.map(item => item.textContent?.slice(-8))).toEqual(['report-1', 'report-501'.slice(-8)]);
+    expect(state.loadAll).not.toHaveBeenCalled();
     click('一括承認');
     await waitFor(() => expect(state.transition).toHaveBeenCalledWith('org', ['report-1', 'report-501'], 'approve'));
     await waitFor(() => expect(state.toast).toHaveBeenCalledWith('一括承認しました'));
@@ -500,10 +516,10 @@ describe('bulk recovery handoff', () => {
     const read = await screen.findByRole('button', { name: '現在の状態を確認' });
     await waitFor(() => expect(document.activeElement === read.closest('[role="alert"]')).toBe(true));
     fireEvent.click(read);
-    const search = screen.getByRole('button', { name: '検索' });
+    const search = screen.getByRole('button', { name: '一覧を更新' });
     search.focus();
     await act(async () => finish());
-    await screen.findByText(/差し戻し 1 件/);
+    await screen.findByText(/差戻し 1 件/);
     expect(document.activeElement).toBe(search);
     expect(state.transition).toHaveBeenCalledOnce();
   });

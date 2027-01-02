@@ -42,18 +42,18 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
 
     if (loading || !isSuperAdmin) {
         return (
-            <Box height="100vh" display="flex" justifyContent="center" alignItems="center" bgcolor="background.default">
+            <Box height="100dvh" display="flex" justifyContent="center" alignItems="center" bgcolor="background.paper">
                 <CircularProgress />
             </Box>
         );
     }
 
     return (
-        <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+        <Box sx={{ height: '100dvh', overflowY: 'auto', bgcolor: 'background.paper' }}>
             {/* --- ヘッダー --- */}
-            <AppBar position="sticky" sx={{ bgcolor: 'text.primary', color: 'primary.contrastText' }}>
-                <Toolbar>
-                    <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 'bold', letterSpacing: 1 }}>
+            <AppBar position="sticky" elevation={0} sx={{ bgcolor: 'background.paper', color: 'text.primary', borderBottom: 1, borderColor: 'divider' }}>
+                <Toolbar sx={{ flexWrap: 'wrap', gap: 1, py: 1 }}>
+                    <Typography variant="h6" sx={{ flex: '1 1 12rem', minWidth: 0, overflowWrap: 'anywhere', fontSize: '1.125rem', fontWeight: 500 }}>
                         SUPER ADMIN CONSOLE
                     </Typography>
                     <Button color="inherit" onClick={handleLogout} startIcon={<LogoutIcon />}>

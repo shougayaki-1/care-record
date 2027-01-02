@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ManualPortalPage from './page';
+import { manualArticles } from '@/lib/manual/articles';
 
 function goToHash(hash: string) {
   act(() => {
@@ -41,13 +42,26 @@ describe('/manual public guides', () => {
     render(<ManualPortalPage />);
     await screen.findByText(/リンク先の手順を開けません/);
     const nav = screen.getByRole('navigation');
-    expect(within(nav).getAllByRole('link')).toHaveLength(20);
+    expect(within(nav).getAllByRole('link')).toHaveLength(manualArticles.length + 1);
     goToHash('#article-glossary');
     await screen.findByRole('heading', { name: '用語集', level: 1 });
     expect(screen.queryByRole('searchbox')).toBeNull();
     goToHash('#glossary-basics/2');
     await screen.findByRole('heading', { name: /利用者とスタッフを読み分ける/ });
     expect(screen.queryByRole('button', { name: 'この手順を練習する' })).toBeNull();
+  });
+
+  it('finds the current attendance and payroll guidance while keeping the old staff anchor', async () => {
+    goToHash('');
+    render(<ManualPortalPage />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '給与明細' } });
+    const result = within(screen.getByRole('region', { name: '関連する資料' })).getByRole('link', { name: /マイ勤怠・勤怠管理・給与管理/ });
+    expect(result.getAttribute('href')).toBe('#article-attendance');
+    goToHash('#article-attendance');
+    expect(await screen.findByRole('heading', { name: 'マイ勤怠・勤怠管理・給与管理', level: 1 })).toBeTruthy();
+    expect(screen.getByText(/従来の統計・予実管理は業務の参考集計/)).toBeTruthy();
+    goToHash('#article-staff');
+    expect(await screen.findByRole('heading', { name: '職員・アカウント管理：職員', level: 1 })).toBeTruthy();
   });
 
   it('visits a direct synthetic practice step and does not call fetch', async () => {

@@ -2,6 +2,7 @@ import { responsive } from '@/test/responsive';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import RolePermissionsMatrix from './RolePermissionsMatrix';
+import { designTokens } from '@/theme';
 import { EMPTY_PERMISSIONS } from '@/utils/permissions';
 
 const meta = {
@@ -38,7 +39,7 @@ export const NonOwner: Story = {
       await userEvent.click(checkbox, { pointerEventsCheck: 0 });
     }
     await expect(args.onChange).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole('checkbox', { name: 'スタッフ管理' }));
+    await userEvent.click(canvas.getByRole('checkbox', { name: '職員名簿管理' }));
     await expect(args.onChange).toHaveBeenCalled();
   },
 };
@@ -46,7 +47,16 @@ export const Owner: Story = {
   args: { isOwner: true },
   play: async ({ canvasElement }) => {
     checkScroll(canvasElement);
-    await expect(within(canvasElement).getByRole('checkbox', { name: 'ロール管理' })).toBeEnabled();
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('checkbox', { name: 'ロール管理' })).toBeEnabled();
+    const group = within(canvas.getByRole('group', { name: '記録の閲覧' }));
+    const first = group.getByRole('button', { name: '全体' });
+    const last = group.getByRole('button', { name: '×' });
+    await expect(first).toHaveStyle({ borderTopLeftRadius: designTokens.radius.capsule });
+    await expect(last).toHaveStyle({ borderTopRightRadius: designTokens.radius.capsule });
+    await expect(last).toHaveStyle({ backgroundColor: designTokens.brand.light });
+    await expect(first.getBoundingClientRect().height).toBeGreaterThanOrEqual(designTokens.desktop.button);
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
   },
 };
 export const Disabled: Story = {

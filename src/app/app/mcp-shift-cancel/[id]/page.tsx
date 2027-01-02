@@ -32,8 +32,8 @@ function ReviewContent({ id }: { id: string }) {
     await submit(() => ask({ title: `シフトを${operation}`, message: `表示されたシフトを${operation}します。よろしいですか？`, confirmText: operation, confirmColor: 'error' }));
   }
   const identitiesKnown = review?.status === 'confirmation_required' && Boolean(review.references.organization.name && review.references.client.name && review.references.staffs.every(person => person.name));
-  return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AI からのシフト取消・削除案を確認</Typography>
+  return <PageLayout><PageBody maxWidth={false}><Stack spacing={2} sx={{ maxWidth: 760, mx: 'auto', minWidth: 0 }}>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からのシフト取消・削除案を確認</Typography>
     {notice}
     {loading ? <CircularProgress aria-label="読み込み中" /> : review?.status === 'confirmation_required' ? <>
       <Typography>操作: {verb(review.operation)}</Typography>
@@ -52,7 +52,7 @@ function ReviewContent({ id }: { id: string }) {
     </> : review?.status === 'expired' ? <Alert severity="warning">確認期限が切れました。新しい案を作成してください。</Alert>
       : review?.status === 'changed' ? <Alert severity="warning">対象が変更されました。新しい案を作成してください。</Alert>
       : review?.status === 'updated' ? <Alert severity="success">{verb(review.operation)}済みです。Google 同期状態: {syncLabel(review.google_sync_status)}。</Alert> : null}
-    <AppButton component={Link} href="/app" variant="outlined" intent="secondary">戻る</AppButton>
+    <AppButton component={Link} href="/app" variant="text" intent="secondary">アプリのホームへ</AppButton>
   </Stack></PageBody></PageLayout>;
 }
 

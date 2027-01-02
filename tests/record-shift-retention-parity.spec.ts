@@ -1,3 +1,4 @@
+import { openFullReportOriginal } from './helpers/report-original';
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
@@ -136,7 +137,7 @@ test('承認待ちの同じ記録の編集と論理削除を認証済みRESTで�
   }
   await expect(page).toHaveURL(url => url.pathname === '/app/reports'
     && url.searchParams.get('status') === 'unapproved');
-  await page.getByRole('button', { name: '詳細', exact: true }).filter({ visible: true }).click();
+  await openFullReportOriginal(page, page.getByRole('button', { name: /の原本を確認$/ }).filter({ visible: true }));
   await expect(page).toHaveURL(url => url.searchParams.get('reportId') === reportId);
   await page.getByLabel('終了日時', { exact: true }).fill(`${date}T09:30`);
   await page.getByRole('button', { name: '変更を保存', exact: true }).click();

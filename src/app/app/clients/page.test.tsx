@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import ClientsPage from './page';
 
+const clientScope = vi.hoisted(() => ({ org: 'org', clients: true, push: vi.fn() }));
 const updateClientName = vi.hoisted(() => vi.fn());
 const retention = vi.hoisted(() => ({ confirm: vi.fn(), archive: vi.fn(), remove: vi.fn(), toast: vi.fn() }));
 const read = vi.hoisted(() => vi.fn());
@@ -17,15 +18,15 @@ vi.mock('@/lib/supabase', () => ({
     },
   },
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: clientScope.push }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
-  currentOrg: { id: 'org' }, userId: 'user', loading: false,
+  currentOrg: { id: clientScope.org, effectivePermissions: { management: { clients: clientScope.clients } } }, userId: 'user', loading: false,
 }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: retention.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => retention.confirm }));
 vi.mock('@/app/actions/clients', () => ({ updateClientName, setClientArchived: retention.archive, softDeleteClient: retention.remove }));
 
-afterEach(() => { cleanup(); read.mockReset(); vi.clearAllMocks(); });
+afterEach(() => { clientScope.org = 'org'; clientScope.clients = true; cleanup(); read.mockReset(); vi.clearAllMocks(); });
 
 it('distinguishes an initial failure from a successful empty retry', async () => {
   read.mockResolvedValueOnce({ error: new Error('internal') }).mockResolvedValueOnce({ data: [] });
@@ -44,10 +45,10 @@ it('removes stale actions while waiting and ignores late archived rows after swi
   read.mockResolvedValueOnce({ data: [row] }).mockReturnValueOnce(previous.promise).mockReturnValueOnce(latest.promise);
   render(<ClientsPage />);
   await screen.findByText('初回');
-  const toggle = screen.getByLabelText('アーカイブを表示');
+  const toggle = screen.getByLabelText('非表示の利用者も表示');
   fireEvent.click(toggle);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  expect(screen.queryByLabelText('氏名を編集')).toBeNull();
+  expect(screen.queryByLabelText(/氏名を編集/)).toBeNull();
   fireEvent.click(toggle);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   expect(screen.getByText(/読み込み中/)).toBeTruthy();
@@ -66,10 +67,10 @@ it('does not restore an archived row when a rename finishes after the filter cha
     .mockResolvedValueOnce({ data: [row] });
   render(<ClientsPage />);
   await screen.findByText('合成氏名');
-  const toggle = screen.getByLabelText('アーカイブを表示');
+  const toggle = screen.getByLabelText('非表示の利用者も表示');
   fireEvent.click(toggle);
   await screen.findByText('終了');
-  fireEvent.click(screen.getByRole('button', { name: '氏名を編集' }));
+  fireEvent.click(screen.getByRole('button', { name: '合成氏名の氏名を編集' }));
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '変更後' } });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
@@ -89,9 +90,9 @@ it('distinguishes hiding from deletion and preserves records on confirmation', a
   retention.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   retention.remove.mockResolvedValue({ ok: true, data: { success: true } });
   render(<ClientsPage />);
-  await screen.findByRole('button', { name: '通常の一覧から非表示にする' });
-  expect(screen.getByRole('button', { name: '通常の一覧に再表示する' })).toBeTruthy();
-  const remove = screen.getByRole('button', { name: '削除状態にする' });
+  await screen.findByRole('button', { name: '通常を一覧から非表示にする' });
+  expect(screen.getByRole('button', { name: '非表示中を一覧に再表示する' })).toBeTruthy();
+  const remove = screen.getByRole('button', { name: /削除状態にする$/ });
   await act(async () => fireEvent.click(remove));
   expect(retention.confirm).toHaveBeenCalledWith(expect.objectContaining({
     message: expect.stringContaining('介護記録は保持期間中'), confirmText: '削除状態にする',
@@ -110,7 +111,7 @@ it('keeps the archive prerequisite accurate after a stale delete attempt', async
     code: 'VALIDATION_ERROR', message: '完全削除の前に利用者をアーカイブしてください',
   } });
   render(<ClientsPage />);
-  fireEvent.click(await screen.findByRole('button', { name: '削除状態にする' }));
+  fireEvent.click(await screen.findByRole('button', { name: /削除状態にする$/ }));
   await waitFor(() => expect(retention.toast).toHaveBeenCalledWith('削除状態にする前に利用者をアーカイブしてください', 'error'));
   expect(retention.remove).toHaveBeenCalledOnce();
 });
@@ -125,7 +126,7 @@ it('paginates the loaded roster without another read and keeps identical names d
   const seen: string[] = [];
   for (let i = 0; i < 25; i++) {
     seen.push(...Array.from(document.querySelectorAll('[data-client-row]'), row => row.getAttribute('data-client-row')!));
-    if (i !== 24) fireEvent.click(screen.getByRole('button', { name: '次へ' }));
+    if (i !== 24) fireEvent.click(screen.getByRole('button', { name: '次のページ' }));
   }
   expect(seen).toEqual(rows.map(row => row.id));
   const search = screen.getByRole('searchbox');
@@ -143,11 +144,48 @@ it('restores a search and the nearest row after the chosen client disappears', a
   read.mockResolvedValueOnce({ data: rows }).mockResolvedValueOnce({ data: rows.slice(0, 20) });
   const page = render(<ClientsPage />);
   fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '合成' } });
-  fireEvent.click(await screen.findByRole('button', { name: '次へ' }));
-  fireEvent.click(screen.getByRole('button', { name: '詳細設定' }));
+  fireEvent.click(await screen.findByRole('button', { name: '次のページ' }));
+  expect(screen.queryByRole('button', { name: '詳細設定' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '合成20' }));
   page.unmount();
   render(<ClientsPage />);
   expect((await screen.findByRole('searchbox') as HTMLInputElement).value).toBe('合成');
   await waitFor(() => expect(document.activeElement?.getAttribute('data-client-row')).toBe('row-19'));
   expect(window.location.search).toBe('');
+});
+
+it('restores the exact page, scroll position and focus after opening a client by name', async () => {
+  const rows = Array.from({ length: 24 }, (_, i) => ({ id: 'row-' + i, name: '合成' + i, assignments: [], archived_at: null }));
+  read.mockResolvedValue({ data: rows });
+  const view = render(<ClientsPage />);
+  const search = await screen.findByRole('searchbox');
+  fireEvent.change(search, { target: { value: '合成' } });
+  fireEvent.click(await screen.findByRole('button', { name: '次のページ' }));
+  search.closest<HTMLElement>('[data-client-scroll]')!.scrollTop = 112;
+  fireEvent.click(screen.getByRole('button', { name: '合成22' }));
+  expect(clientScope.push).toHaveBeenCalledExactlyOnceWith('/app/clients/row-22');
+  view.unmount();
+  render(<ClientsPage />);
+  const selected = await screen.findByRole('button', { name: '合成22' });
+  expect(document.activeElement).toBe(selected);
+  expect(selected.closest('[data-client-scroll]')?.scrollTop).toBe(112);
+  expect(screen.getByText('全24件中 21〜24件')).toBeTruthy();
+});
+
+it('drops the return hint and does not reload a client list after a permission loss', async () => {
+  read.mockResolvedValue({ data: [{ id: 'client', name: '旧事業所', assignments: [], archived_at: null }] });
+  const view = render(<ClientsPage />);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '旧事業所' } });
+  fireEvent.click(await screen.findByRole('button', { name: '旧事業所' }));
+  clientScope.clients = false;
+  view.rerender(<ClientsPage />);
+  expect(screen.getByRole('alert').textContent).toContain('表示できません');
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(read).toHaveBeenCalledOnce();
+  clientScope.org = 'other-org';
+  clientScope.clients = true;
+  read.mockResolvedValue({ data: [] });
+  view.rerender(<ClientsPage />);
+  expect((await screen.findByRole<HTMLInputElement>('searchbox')).value).toBe('');
+  expect(await screen.findByText('利用者が登録されていません')).toBeTruthy();
 });

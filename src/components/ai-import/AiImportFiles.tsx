@@ -57,7 +57,7 @@ export function AiImportFiles({ fileEntries, groups, selectedFileIds, pending, p
               <ListItemIcon sx={{ minWidth: 28 }}>{fileIcon(ge.file)}</ListItemIcon>
               <ListItemText
                 primary={ge.file.name}
-                primaryTypographyProps={{ fontSize: '0.85rem', noWrap: true }}
+                primaryTypographyProps={{ fontSize: '0.875rem', sx: { overflowWrap: 'anywhere' } }}
               />
               <Tooltip title="グループから外す">
                 <IconButton aria-label={`${ge.file.name}をグループから外す`} size="small" onClick={() => ungroupFile(ge.id)} disabled={pending}>
@@ -87,7 +87,7 @@ export function AiImportFiles({ fileEntries, groups, selectedFileIds, pending, p
           <ListItemIcon sx={{ minWidth: 28 }}>{fileIcon(entry.file)}</ListItemIcon>
           <ListItemText
             primary={entry.file.name}
-            primaryTypographyProps={{ fontSize: '0.85rem', noWrap: true }}
+            primaryTypographyProps={{ fontSize: '0.875rem', sx: { overflowWrap: 'anywhere' } }}
           />
           <IconButton aria-label={`${entry.file.name}を削除`} size="small" onClick={() => removeFile(entry.id)} disabled={pending}>
             <DeleteIcon fontSize="small" />
@@ -102,7 +102,7 @@ export function AiImportFiles({ fileEntries, groups, selectedFileIds, pending, p
       {fileEntries.length > 0 && (
         <Box sx={{ mb: 2, p: 1, borderTop: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} sx={{ mb: 1 }}>
-            <Typography variant="subtitle2">{fileEntries.length} ファイル選択中</Typography>
+            <Typography variant="subtitle2">{fileEntries.length} ファイル · {selectedFileIds.size} ファイル選択中</Typography>
             <Tooltip title="選択したファイルを1記録としてまとめる">
               <ScrollableActions aria-label="ファイル操作" role="group" tabIndex={0}>
                 <AppButton intent="secondary"

@@ -28,6 +28,7 @@ it('keeps a failed read distinct from an empty list and loads it on one explicit
     .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
 
   render(<AiConnectionsPage />);
+  expect(screen.getByRole('heading', { level: 1, name: 'AIアプリとの接続' })).toBeTruthy();
   expect(await screen.findByText('接続一覧を取得できませんでした')).toBeTruthy();
   expect(screen.queryByText(emptyMessage)).toBeNull();
   expect(screen.queryByText('synthetic read failure')).toBeNull();

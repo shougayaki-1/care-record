@@ -1,10 +1,11 @@
 'use client';
 
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { useEffect, useState } from 'react';
 import { getOwnClosureHistory, type ClosureHistory } from '@/app/actions/attendanceClosures';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { AppButton, SectionCard } from '@/components/ui';
-import { Alert, Box, LinearProgress, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
@@ -53,7 +54,7 @@ function ClosurePage({ organizationId, before, open }: {
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
       {data.before && <AppButton variant="outlined" onClick={() => open(data.before)}>以前の締め履歴</AppButton>}
       {before && <AppButton variant="outlined" onClick={() => open(null)}>最新の締め履歴</AppButton>}
-      <AppButton variant="text" onClick={() => void refetch()}>締め履歴を再読</AppButton>
+      <Tooltip title="締め履歴を更新"><IconButton aria-label="締め履歴を更新" onClick={() => void refetch()}><RefreshIcon /></IconButton></Tooltip>
     </Stack>
   </>;
 }
@@ -65,7 +66,7 @@ export function OwnClosureHistory() {
   return <SectionCard>
     <Stack spacing={2}>
       <Typography component="h2" variant="h6">自分の締め履歴</Typography>
-      <Typography color="text.secondary">勤務を締めた時点の記録です。締めた後の訂正は、再度締めると新しい版に反映されます。</Typography>
+      <Typography color="text.secondary">締めた時点の勤務実績です。訂正は再度締めると新しい版に残ります。</Typography>
       <ClosurePage key={before ?? 'latest'} organizationId={currentOrg.id} before={before} open={setBefore} />
     </Stack>
   </SectionCard>;

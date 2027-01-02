@@ -90,7 +90,7 @@ it('lets a worker return from stalled AI reading and save the untouched manual d
   fireEvent.change(within(dialog).getByLabelText('記録ファイル'), {
     target: { files: [new File(['synthetic'], 'fixture.pdf', { type: 'application/pdf' })] },
   });
-  fireEvent.click(within(dialog).getByRole('button', { name: '処理開始' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'AIで読み取る' }));
   const confirm = await screen.findByRole('dialog', { name: '確認' });
   fireEvent.click(within(confirm).getByRole('button', { name: '続ける' }));
   await waitFor(() => expect(fetchReading).toHaveBeenCalledOnce());

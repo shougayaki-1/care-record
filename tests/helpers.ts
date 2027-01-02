@@ -60,7 +60,15 @@ export const setupNewOrg = async (page: Page, user: ReturnType<typeof generateUs
 // サイドバーのメニューをクリックするヘルパー（モバイル対応）
 export const clickMenu = async (page: Page, name: string) => {
   const menuButton = page.getByRole('button', { name: 'メニューを開く' });
-  const link = page.getByRole('link', { name, exact: true });
+  const views: Record<string, string> = {
+    'スタッフ(名簿)管理': '職員',
+    'アカウント・権限管理': 'アカウント',
+    'ロール・権限': 'ロール・権限',
+  };
+  const view = views[name];
+  const settings = name === '事業所設定' || name === '勤怠・給与設定';
+  const link = page.getByRole('navigation', { name: '業務メニュー' })
+    .getByRole('link', { name: view ? '職員・アカウント管理' : settings ? '設定' : name, exact: true });
   // The closing dialog can still hide both navigation variants from the
   // accessibility tree. Wait for its exit before choosing the mobile path.
   await expect(menuButton.or(link).first()).toBeVisible({ timeout: 30_000 });
@@ -69,17 +77,44 @@ export const clickMenu = async (page: Page, name: string) => {
   }
   const href = await link.getAttribute('href');
   await link.click();
-  if (href === '/app/attendance-v2') {
-    await expect(page).toHaveURL(url => ['/app/attendance-v2', '/app/attendance-v2/work', '/app/attendance-v2/payroll',
-      '/app/attendance-v2/me'].includes(url.pathname), { timeout: 30_000 });
-  } else if (href?.startsWith('/')) {
+  if (href?.startsWith('/')) {
     await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === href, { timeout: 30_000 });
+  }
+  if (settings) {
+    const attendanceSettings = '/app/attendance-v2/settings';
+    if (name === '事業所設定') {
+      expect(href).toBe('/app/settings');
+      await expect(page).toHaveURL(url => url.pathname === '/app/settings');
+    } else {
+      // An organization manager opens the common settings entrance first;
+      // specialist-only accounts must land directly in their allowed editor.
+      expect(href).toMatch(/^\/app\/(settings|attendance-v2\/settings)$/);
+      if (href === '/app/settings') {
+        const target = page.getByRole('main').getByRole('link', { name: '勤怠・給与設定', exact: true });
+        await expect(target).toBeVisible();
+        await expect(target).toHaveAttribute('href', attendanceSettings);
+        await target.click();
+      }
+      await expect(page).toHaveURL(url => url.pathname === attendanceSettings);
+    }
+  }
+  if (view) {
+    const target = page.getByRole('navigation', { name: '職員・アカウント管理', exact: true })
+      .getByRole('link', { name: view, exact: true });
+    await expect(target).toBeVisible();
+    const destination = await target.getAttribute('href');
+    expect(destination).toMatch(/^\/app\/(staff|accounts|settings\/roles)$/);
+    if (await target.getAttribute('aria-current') !== 'page') {
+      await target.click();
+    }
+    await expect(target).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveURL(url => url.pathname === destination, { timeout: 30_000 });
   }
 };
 
 /** ヘッダーのアカウントメニューからログアウトし、ログイン画面へ戻るまで待つ */
 export const logout = async (page: Page) => {
-  await page.getByRole('button', { name: 'アカウント' }).click();
+  await page.getByRole('button', { name: 'アカウント', exact: true }).click();
   await page.getByRole('menuitem', { name: 'ログアウト' }).click();
   await expect(page.getByRole('button', { name: 'ログイン', exact: true })).toBeVisible({ timeout: 20000 });
 };
@@ -118,5 +153,5 @@ export const registerStaff = async (page: Page, staffName: string, accountLabel?
   }
   await dialog.getByRole('button', { name: '保存' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(staffName).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(staffName).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
 };

@@ -22,7 +22,7 @@ describe('single AI extraction lifecycle', () => {
   it('waits for the complete stream, blocks repeat submission and accidental close, then applies one result', async () => {
     let finish!: () => void;
     reader.mockImplementation(async (_: unknown, onEvent: (event: AiExtractSseEvent) => void) => { onEvent(record); await new Promise<void>((resolve) => { finish = resolve; }); });
-    const { dialog, onExtracted, onProcessingChange } = open(); const start = within(dialog).getByRole('button', { name: '処理開始' });
+    const { dialog, onExtracted, onProcessingChange } = open(); const start = within(dialog).getByRole('button', { name: 'AIで読み取る' });
     fireEvent.click(start); fireEvent.click(start);
     await waitFor(() => expect(reader).toHaveBeenCalledOnce());
     expect(onProcessingChange).toHaveBeenLastCalledWith(true); expect(fetch).toHaveBeenCalledOnce(); expect(onExtracted).not.toHaveBeenCalled();
@@ -48,7 +48,7 @@ describe('single AI extraction lifecycle', () => {
         onEvent(record);
       });
     const { dialog, onExtracted, onProcessingChange } = open();
-    fireEvent.click(within(dialog).getByRole('button', { name: '処理開始' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(reader).toHaveBeenCalledOnce());
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
     await waitFor(() => expect(onProcessingChange).toHaveBeenLastCalledWith(false));
@@ -60,7 +60,7 @@ describe('single AI extraction lifecycle', () => {
     fireEvent.change(within(next).getByLabelText('記録ファイル'), {
       target: { files: [new File(['new'], 'next.pdf', { type: 'application/pdf' })] },
     });
-    fireEvent.click(within(next).getByRole('button', { name: '処理開始' }));
+    fireEvent.click(within(next).getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(reader).toHaveBeenCalledTimes(2));
     await act(async () => { finishOld(); });
     expect(onExtracted).not.toHaveBeenCalled();
@@ -74,12 +74,12 @@ describe('single AI extraction lifecycle', () => {
   });
   it('does not overwrite input on a late stream error and retries using the retained file', async () => {
     reader.mockImplementationOnce(async (_: unknown, onEvent: (event: AiExtractSseEvent) => void) => { onEvent(record); onEvent({ type: 'error', fileIndex: 0, message: 'private diagnostic' }); });
-    const { dialog, onExtracted } = open(); fireEvent.click(within(dialog).getByRole('button', { name: '処理開始' }));
+    const { dialog, onExtracted } = open(); fireEvent.click(within(dialog).getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(within(dialog).getByText(/ファイルと入力内容は保持/)).toBeTruthy());
     expect(onExtracted).not.toHaveBeenCalled(); expect(within(dialog).getByText('retry.pdf')).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false);
+    expect(within(dialog).getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false);
     reader.mockImplementationOnce(async (_: unknown, onEvent: (event: AiExtractSseEvent) => void) => { onEvent(record); });
-    fireEvent.click(within(dialog).getByRole('button', { name: '処理開始' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(onExtracted).toHaveBeenCalledOnce()); expect(fetch).toHaveBeenCalledTimes(2); expect(dismiss).toHaveBeenCalledTimes(2);
     const body = vi.mocked(fetch).mock.calls[1][1]?.body as FormData; expect((body.get('files[]') as File).name).toBe('retry.pdf');
   });

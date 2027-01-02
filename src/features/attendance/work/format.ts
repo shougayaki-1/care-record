@@ -89,14 +89,33 @@ const reasons: Record<string,string> = {
 export function workReason(value: string | null | undefined) {
   return (value && reasons[value]) || '該当する日の勤務と設定を確認してください。';
 }
-export function dayLabel(d: WorkDay) {
+export function hasPendingApproval(day: WorkDay) {
+  return day.reason === 'pending' || day.sources.some(s => s.state === 'pending') || day.pending.length > 0
+    || day.history.some(event => event.active && event.state === 'pending');
+}
+// Today's unfinished work and an ordinary future plan are not daily tasks.
+// Never use this presentation distinction for payroll or period closing.
+export function workDayPresentation(day: WorkDay, today: string) {
+  const pending = day.status !== 'excluded' && hasPendingApproval(day);
+  const ordinary = day.status === 'held' && ['planned','unconfirmed'].includes(day.reason ?? '')
+    && !pending && day.workedSeconds === null;
+  const routine = ordinary && day.workDate >= today
+    ? day.workDate === today ? 'today' : 'future' : null;
+  const attention = day.status !== 'excluded' && (pending || day.status === 'held' && !routine);
+  return {pending, routine, attention};
+}
+
+export function dayLabel(d: WorkDay, today?: string) {
   if (d.status === 'excluded') return '対象外';
   if (d.status === 'ready') {
     if (d.fullLeave) return '休暇';
     if (d.nonwork) return '非勤務';
     return '確認済み';
   }
-  if (d.reason === 'pending') return '承認待ち';
+  const presentation = today ? workDayPresentation(d,today) : null;
+  if (presentation?.routine === 'today') return '今日・進行中';
+  if (presentation?.routine === 'future') return d.plans.length || d.plannedSeconds ? '予定あり' : '予定なし';
+  if (d.reason === 'pending' || presentation?.pending && ['planned','unconfirmed'].includes(d.reason ?? '')) return '承認待ち';
   if (d.reason === 'planned') return '予定のみ';
   if (d.reason === 'unconfirmed') return '未確認';
   return '要確認';

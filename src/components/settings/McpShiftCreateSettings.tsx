@@ -51,15 +51,16 @@ function McpShiftCreateSettingsForOrg({ organizationId }: { organizationId: stri
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからのシフト作成</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからのシフト作成</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>事業所ごとに提供条件を確認してから有効にします。確認結果と根拠には個人情報や秘密情報を入力しないでください。登録は認証済み画面で本人が内容を確認した後に行います。</Typography>
     {enabled === null ? (
       <McpControlReadStatus feature="AIシフト作成" loading={loading} retryLoad={retryLoad} />
     ) : <Stack spacing={2}>
       <Alert severity={enabled ? 'success' : 'info'}>事業所の設定: {enabled ? '有効' : '停止中'}。環境全体の設定によっては利用できない場合があります。停止しても登録済みのシフトは残ります。</Alert>
+      {enabled && <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト作成を停止' : '確認して有効化'}</AppButton></Box>}
       {fields.map(([key, label]) => <AppTextField key={key} label={`${label}の確認結果・根拠`} value={conditions[key]} onChange={event => setConditions({ ...conditions, [key]: event.target.value })} slotProps={{ htmlInput: { maxLength: 500 } }} disabled={saving} multiline />)}
-      <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト作成を停止' : '確認して有効化'}</AppButton></Box>
+      {!enabled && <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト作成を停止' : '確認して有効化'}</AppButton></Box>}
     </Stack>}
   </Box>;
 }

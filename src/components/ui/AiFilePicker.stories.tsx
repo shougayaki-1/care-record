@@ -11,6 +11,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Single: Story = { play: async ({ canvasElement, args }) => {
   const input = within(canvasElement).getByLabelText('記録ファイル');
+  await expect(input.parentElement).toHaveStyle({ borderRadius: '16px' });
   await userEvent.upload(input, new File(['test'], 'record.pdf', { type: 'application/pdf' }));
   await expect(args.onChange).toHaveBeenCalledOnce();
 } };

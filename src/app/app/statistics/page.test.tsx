@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     getStatisticsData: vi.fn<typeof getStatisticsData>(),
     org: 'org-a', holdDeferred: false,
     lastDeferred: undefined as unknown,
+    attendance: false, allStaffAttendance: false,
 }));
 
 const aggregateCalls = vi.hoisted(() => vi.fn());
@@ -26,6 +27,7 @@ vi.mock('@/context/WorkspaceContext', () => ({
     useWorkspace: () => ({ currentOrg: { id: mocks.org }, loading: false }),
 }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => ({ paths: new Set(mocks.attendance ? ['/app/attendance-v2/work'] : []), allStaffAttendance: mocks.allStaffAttendance }) }));
 vi.mock('@/app/actions/statistics', () => ({ getStatisticsData: mocks.getStatisticsData }));
 vi.mock('react', async importOriginal => {
     const react = await importOriginal<typeof import('react')>();
@@ -102,7 +104,7 @@ function clickExport() {
     }
 }
 beforeEach(() => {
-    mocks.org = 'org-a'; files = [];
+    mocks.org = 'org-a'; mocks.attendance = false; mocks.allStaffAttendance = false; files = [];
     mocks.holdDeferred = false;
     mocks.lastDeferred = undefined;
     mocks.getStatisticsData.mockReset();
@@ -132,7 +134,21 @@ afterEach(() => {
 });
 
 describe('statistics CSV UI snapshot', () => {
-    it('labels premium hours in totals and both detail layouts without changing the exported columns', async () => {
+    it('filters visible rows only and keeps the selected month and CSV snapshot independent of search', async () => {
+        mocks.getStatisticsData.mockResolvedValue(fixture('職員A', '利用者A'));
+        render(<StatisticsPage />);
+        const search = await screen.findByRole('searchbox', { name: '職員を検索' });
+        fireEvent.change(search, { target: { value: '該当なし' } });
+        expect(screen.getByText('検索に一致する対象がありません')).toBeTruthy();
+        expect(screen.queryByRole('region', { name: /^予実の内訳：/ })).toBeNull();
+        expect(screen.getByText('予定 2.00h')).toBeTruthy();
+        expect(window.location.search).not.toContain(encodeURIComponent('該当なし'));
+        clickExport();
+        expect(await bytes(files[0].blob)).toBe(expectedCsv('職員A'));
+        expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
+    });
+
+    it('labels premium hours in totals and the responsive table without changing the exported columns', async () => {
         const reply = fixture('職員A', '利用者A');
         if (!reply.ok) throw new Error('Invalid statistics fixture');
         reply.data.premiumTypes = [{
@@ -146,8 +162,12 @@ describe('statistics CSV UI snapshot', () => {
         mocks.getStatisticsData.mockResolvedValue(reply);
         render(<StatisticsPage />);
         await screen.findAllByText('職員A');
+        expect(screen.queryByText('予定 1.0h')).toBeNull();
+        expect(screen.queryByRole('region', { name: /^予実の内訳：/ })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '合計の内訳を確認' }));
+        fireEvent.click(screen.getByRole('button', { name: '予実詳細を開く：職員A' }));
         for (const text of ['予定 1.0h', '実績 0.0h', '差異 -1.0h']) {
-            expect(screen.getAllByText(text)).toHaveLength(3);
+            expect(screen.getAllByText(text)).toHaveLength(2);
         }
         await waitFor(() => expect(exportButton().disabled).toBe(false));
         clickExport();
@@ -307,12 +327,12 @@ describe('statistics CSV UI snapshot', () => {
         await screen.findByText('予定 4.00h');
         for (const [index, segment] of ['seg-a', 'seg-b'].entries()) {
             const names = await screen.findAllByText(`同名（同名 ${index + 1}）`);
-            expect(names).toHaveLength(2); // Both table and compact card.
+            expect(names).toHaveLength(1); // One responsive row.
             const cell = names.find(node => node.closest('td'))!.closest('td')!;
-            fireEvent.click(within(cell).getByRole('button', { name: `担当明細を開く：同名（同名 ${index + 1}）` }));
+            fireEvent.click(within(cell).getByRole('button', { name: `予実詳細を開く：同名（同名 ${index + 1}）` }));
             const detailLinks = await screen.findAllByRole('link', { name: /^実績作成：/ });
             expect(detailLinks.some(link => link.getAttribute('href') === `/app/record/client?shiftId=shift&segmentId=${segment}`)).toBe(true);
-            fireEvent.click(within(cell).getByRole('button', { name: `担当明細を閉じる：同名（同名 ${index + 1}）` }));
+            fireEvent.click(within(cell).getByRole('button', { name: `予実詳細を閉じる：同名（同名 ${index + 1}）` }));
             await waitFor(() => expect(screen.queryAllByRole('link', { name: /^実績作成：/ })).toHaveLength(0));
         }
 
@@ -341,8 +361,11 @@ describe('statistics CSV UI snapshot', () => {
 
         fireEvent.click(toggle);
         expect(await screen.findByText(/予定を確認できないシフトが1件/)).toBeTruthy();
-        expect(screen.getAllByText('保留')).toHaveLength(2);
-        expect(screen.getAllByText('確認済職員')).toHaveLength(2);
+        expect(within(screen.getByRole('table')).getByText('保留')).toBeTruthy();
+        expect(screen.queryByRole('region', { name: /^予実の内訳：/ })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '予実詳細を開く：保留職員' }));
+        expect(within(screen.getByRole('region', { name: '予実の内訳：保留職員' })).getByText('保留')).toBeTruthy();
+        expect(screen.getAllByText('確認済職員')).toHaveLength(1);
         expect(screen.getByText('予定 2.00h（確認済み分）')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'CSVダウンロード' })).toBeNull();
 
@@ -352,6 +375,50 @@ describe('statistics CSV UI snapshot', () => {
         clickExport();
         expect(await bytes(files[0].blob)).toBe(`﻿${csvHeader}
 "利用者A",4.00,0.00,0.00,0.00,0.00,-4.00,0,0`);
+        expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the selected month in formal attendance and only a verified staff ID in preview', async () => {
+        const reply = fixture('同名', '利用者A', '2026-12', true);
+        if (!reply.ok) throw new Error('synthetic fixture must succeed');
+        const staffId = '40000000-0000-4000-8000-000000000001';
+        const sameNameId = '40000000-0000-4000-8000-000000000002';
+        reply.data.shiftsWithLinks[0].shift_staffs = [
+            { staff_id: staffId, staffs: { name: '同名' } },
+            { staff_id: sameNameId, staffs: { name: '同名' } },
+        ];
+        mocks.getStatisticsData.mockResolvedValue(reply);
+        mocks.attendance = true;
+        mocks.allStaffAttendance = true;
+        const rendered = render(<StatisticsPage />);
+        const monthly = await screen.findByRole('link', { name: '対象月の正式な勤務実績を確認' });
+        const params = (link: HTMLElement) => Object.fromEntries(new URL(link.getAttribute('href')!, window.location.origin).searchParams);
+        expect(params(monthly)).toEqual({ start: '2026-12-01', end: '2027-01-01', workMode: 'actuals' });
+        fireEvent.click(screen.getByRole('button', { name: '予実詳細を開く：同名' }));
+        expect(screen.queryByRole('link', { name: 'この職員の正式な勤務実績を確認' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: '職員ID別の試算' }));
+        const first = await screen.findByRole('button', { name: '予実詳細を開く：同名（同名 1）' });
+        fireEvent.click(first);
+        const firstLink = await screen.findByRole('link', { name: 'この職員の正式な勤務実績を確認' });
+        expect(params(firstLink)).toEqual({ start: '2026-12-01', end: '2027-01-01', workMode: 'actuals', staff: staffId });
+        fireEvent.click(screen.getByRole('button', { name: '予実詳細を閉じる：同名（同名 1）' }));
+        fireEvent.click(screen.getByRole('button', { name: '予実詳細を開く：同名（同名 2）' }));
+        expect(params(await screen.findByRole('link', { name: 'この職員の正式な勤務実績を確認' }))).toMatchObject({ staff: sameNameId });
+
+        // A delegated subset may open the same monthly work list, but the
+        // unspecific menu permission must not advertise this individual's work.
+        mocks.allStaffAttendance = false;
+        rendered.rerender(<StatisticsPage />);
+        expect(params(screen.getByRole('link', { name: '対象月の正式な勤務実績を確認' }))).toEqual({
+            start: '2026-12-01', end: '2027-01-01', workMode: 'actuals',
+        });
+        expect(screen.queryByRole('link', { name: 'この職員の正式な勤務実績を確認' })).toBeNull();
+
+        mocks.attendance = false;
+        rendered.rerender(<StatisticsPage />);
+        expect(screen.queryByRole('link', { name: '対象月の正式な勤務実績を確認' })).toBeNull();
+        expect(screen.queryByRole('link', { name: 'この職員の正式な勤務実績を確認' })).toBeNull();
         expect(mocks.getStatisticsData).toHaveBeenCalledTimes(1);
     });
 

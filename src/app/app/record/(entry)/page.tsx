@@ -1,27 +1,27 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { 
-    Box, Typography, Card, CardActionArea, Stack, Avatar,
-    Alert, Chip
+    Box, Typography, ListItemButton, Stack, Avatar,
+    Alert
 } from '@/components/ui/mui';
 import PersonIcon from '@mui/icons-material/Person';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
-import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import TodayIcon from '@mui/icons-material/Today';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace, type Workspace } from '@/context/WorkspaceContext';
-import { AppButton, InnerPageHeader, PageLayout, TablePageSkeleton } from '@/components/ui';
+import { AppButton, AppTextField, InnerPageHeader, PageLayout, TablePageSkeleton } from '@/components/ui';
 import { getMyShiftsWithStatus, type MyShiftItem } from '@/app/actions/shift';
 import { checkRecordPermission, checkShiftPermission } from '@/utils/permissions';
-import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
+import { getReportStatusLabel } from '@/utils/reportStatus';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { ActionResultError, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
+import { designTokens } from '@/theme';
 
 type Client = { id: string; name: string; };
 type DraftReport = { id: string; created_at: string; };
@@ -30,6 +30,12 @@ const EMPTY_CLIENTS: Client[] = [];
 const EMPTY_SHIFTS: MyShiftItem[] = [];
 const EMPTY_DRAFTS: Record<string, DraftReport[]> = {};
 const logSelectionError = () => console.error('record entry load failed');
+const selectionCardStyle = {
+    width: '100%', minHeight: 84, px: { xs: 2, sm: 2.5 }, py: 1.5,
+    textAlign: 'left', gap: 2, border: '1px solid', borderColor: 'divider', borderRadius: designTokens.radius.independent, bgcolor: 'background.paper',
+    flexWrap: 'wrap', minWidth: 0,
+    '&.Mui-focusVisible': { outlineOffset: -3 },
+} as const;
 
 function LoadError({ message, retryLabel, retry }: { message: string; retryLabel: string; retry: () => Promise<void> }) {
     return (
@@ -50,6 +56,7 @@ export default function RecordSelectPage() {
 }
 
 function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: string | null }) {
+    const [clientNameQuery, setClientNameQuery] = useState('');
     const router = useRouter();
     const { id: organizationId, effectivePermissions } = workspace;
     const createScope = effectivePermissions.records.create;
@@ -129,13 +136,14 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
         return `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')} - ${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
     };
 
+    const visibleClients = clients.filter(client => client.name.toLocaleLowerCase().includes(clientNameQuery.trim().toLocaleLowerCase()));
     if (clientsLoading && clients.length === 0 && shiftsLoading && todayShifts.length === 0) return <TablePageSkeleton />;
 
     return (
         <PageLayout>
             <InnerPageHeader icon={<EditNoteIcon />} title="記録を作成" />
 
-            <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 } }}>
+            <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, containerType: 'inline-size', containerName: 'record-selection' }}>
                 {canViewShifts && (
                     needsActionRecovery(shiftsError) ? (
                         <Alert severity="error" sx={{ mb: 2 }} action={<RecoveryLogoutButton />}>
@@ -158,37 +166,38 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
                             <TodayIcon color="primary" fontSize="small" />
                             <Typography variant="subtitle1" fontWeight="bold">今日の自分のシフト</Typography>
                         </Stack>
-                        <Stack spacing={1.5}>
+                        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 }}>
                             {todayShifts.map((shift) => (
-                                <Card key={shift.id} variant="outlined" sx={{ borderRadius: 2, borderColor: shift.report ? 'divider' : 'primary.light' }}>
-                                    <CardActionArea onClick={() => router.push(buildRecordPath(shift.client_id, { shiftId: shift.id }))} sx={{ p: { xs: 1.5, sm: 2 } }}>
-                                        <Box display="flex" alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" gap={1.5}>
-                                            <Box sx={{ minWidth: 0 }}>
-                                                <Box display="flex" alignItems="center" gap={1} mb={0.5} flexWrap="wrap">
-                                                    <Chip label={formatShiftTime(shift.start_at, shift.end_at)} color="primary" variant="outlined" size="small" />
-                                                    {shift.report && (
-                                                        <Chip label={getReportStatusLabel(shift.report.status)} color={getReportStatusChipColor(shift.report.status)} size="small" />
-                                                    )}
-                                                </Box>
-                                                <Typography variant="h6" fontWeight="bold" sx={{ overflowWrap: 'anywhere', lineHeight: 1.3 }}>
-                                                    {shift.clients?.name ?? shift.title ?? 'シフト'} 様
+                                <Box component="li" key={shift.id}>
+                                    <ListItemButton component="button" type="button" onClick={() => router.push(buildRecordPath(shift.client_id, { shiftId: shift.id }))} sx={selectionCardStyle}>
+                                        <Box component="span" sx={{ minWidth: 0, flex: '1 1 10rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: { xs: 0.5, sm: 2 } }}>
+                                            <Typography component="span" variant="body2" color="text.secondary" sx={{ minWidth: { sm: '8rem' }, maxWidth: '100%', overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>
+                                                {formatShiftTime(shift.start_at, shift.end_at)}
+                                            </Typography>
+                                            <Typography component="span" sx={{ flexGrow: 1, minWidth: { xs: '100%', sm: 0 }, overflowWrap: 'anywhere', fontWeight: 500, fontSize: '1.0625rem' }}>
+                                                {shift.clients?.name ?? shift.title ?? 'シフト'} 様
+                                            </Typography>
+                                            {shift.report && (
+                                                <Typography component="span" variant="body2" color={shift.report.status === 'remanded' ? 'warning.main' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>
+                                                    {getReportStatusLabel(shift.report.status)}
                                                 </Typography>
-                                            </Box>
-                                            <Box display="flex" alignItems="center" gap={1} color="primary.main" flexShrink={0}>
-                                                <Typography variant="body2" fontWeight="bold" sx={{ display: { xs: 'none', sm: 'block' }, whiteSpace: 'nowrap' }}>
-                                                    {shift.report ? '開く' : '記録作成'}
-                                                </Typography>
-                                                <ArrowForwardIosIcon sx={{ fontSize: 16 }} />
-                                            </Box>
+                                            )}
                                         </Box>
-                                    </CardActionArea>
-                                </Card>
+                                        <Box component="span" display="flex" alignItems="center" gap={0.5} color="primary.main" sx={{ ml: 'auto', maxWidth: '100%', flexWrap: 'wrap' }}>
+                                            <Typography component="span" variant="body2">{shift.report ? '開く' : '記録作成'}</Typography>
+                                            <ArrowForwardIosIcon sx={{ fontSize: 14 }} />
+                                        </Box>
+                                    </ListItemButton>
+                                </Box>
                             ))}
-                        </Stack>
+                        </Box>
                     </Box>
                 )}
 
                 <Typography variant="subtitle1" fontWeight="bold" gutterBottom sx={{ mb: 2 }}>利用者を選択</Typography>
+                {clients.length >= 8 && <AppTextField size="small" label="利用者名で検索" value={clientNameQuery}
+                    onChange={event => setClientNameQuery(event.target.value)} sx={{ maxWidth: '24rem', mb: 2 }} />}
+                {!clientsLoading && clients.length > 0 && visibleClients.length === 0 && <Typography role="status" color="text.secondary">該当する利用者がいません</Typography>}
                 {clientsError ? (
                     <LoadError message="利用者を取得できませんでした。" retryLabel="利用者を再取得" retry={retryClients} />
                 ) : clientsLoading && (
@@ -202,57 +211,53 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
                             </Typography>
                         ) : null
                 )}
-                <Stack spacing={3}>
-                    {clients.map((client) => {
+                <Box component="ul" sx={{
+                    listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2, alignItems: 'start',
+                    '@container record-selection (min-width: 64rem)': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))' },
+                }}>
+                    {visibleClients.map((client) => {
                         const drafts = clientDrafts[client.id] || [];
                         return (
-                            <Box key={client.id}>
-                                <Card variant="outlined" sx={{ borderRadius: 1 }}>
-                                    <CardActionArea onClick={() => router.push(buildRecordPath(client.id))} sx={{ p: { xs: 1.5, sm: 2 } }}>
-                                        <Box display="flex" alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" gap={1.5}>
-                                            <Box display="flex" alignItems="center" gap={1.5} minWidth={0}>
-                                                <Avatar sx={{ bgcolor: 'primary.light', flexShrink: 0 }}><PersonIcon /></Avatar>
-                                                <Typography variant="h6" fontWeight="bold" sx={{ overflowWrap: 'anywhere', lineHeight: 1.3 }}>{client.name} 様</Typography>
-                                            </Box>
-                                            <Box display="flex" alignItems="center" gap={1} color="primary.main" flexShrink={0}>
-                                                <Typography variant="body2" fontWeight="bold" sx={{ display: { xs: 'none', sm: 'block' }, whiteSpace: 'nowrap' }}>新規作成</Typography>
-                                                <AddCircleOutlineIcon />
-                                            </Box>
-                                        </Box>
-                                    </CardActionArea>
-                                </Card>
-
+                            <Box component="li" key={client.id} sx={{ minWidth: 0 }}>
+                                <ListItemButton component="button" type="button" onClick={() => router.push(buildRecordPath(client.id))} sx={selectionCardStyle}>
+                                    <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 2, flex: '1 1 10rem', minWidth: 0 }}>
+                                        <Avatar sx={{ bgcolor: 'background.tint', color: 'primary.dark', flexShrink: 0 }}><PersonIcon /></Avatar>
+                                        <Typography component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500, fontSize: '1.0625rem' }}>{client.name} 様</Typography>
+                                    </Box>
+                                    <Box component="span" display="flex" alignItems="center" gap={0.5} color="primary.main" sx={{ ml: 'auto', maxWidth: '100%', flexWrap: 'wrap' }}>
+                                        <Typography component="span" variant="body2">新規作成</Typography>
+                                        <AddCircleOutlineIcon fontSize="small" />
+                                    </Box>
+                                </ListItemButton>
                                 {drafts.length > 0 && (
-                                    <Box sx={{ mt: 1.5, ml: { xs: 0, sm: 2 }, display: 'flex', gap: 1.5, overflowX: 'auto', pb: 1, '&::-webkit-scrollbar': { display: 'none' } }}>
+                                    <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 1, p: 0, pl: { xs: 2, sm: 4 }, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, bgcolor: 'transparent' }}>
                                         {drafts.map((draft) => (
-                                            <Card key={draft.id} variant="outlined" sx={{ minWidth: { xs: 'min(220px, 75vw)', sm: 200 }, flexShrink: 0, borderRadius: 2, bgcolor: 'background.warning', borderColor: 'warning.light' }}>
-                                                <CardActionArea onClick={() => router.push(buildRecordPath(client.id, { reportId: draft.id }))} sx={{ p: 1.5 }}>
-                                                    <Stack spacing={0.5}>
-                                                        <Box display="flex" alignItems="center" gap={1}>
-                                                            <Chip label={getReportStatusLabel('draft')} color={getReportStatusChipColor('draft')} size="small" sx={{ height: 20, fontSize: '0.7rem' }} />
-                                                        </Box>
-                                                        <Box display="flex" alignItems="center" gap={0.5} color="text.secondary">
-                                                            <AccessTimeIcon sx={{ fontSize: 16 }} />
-                                                            <Typography variant="caption" fontWeight="bold">編集: {formatTime(draft.created_at)}</Typography>
-                                                        </Box>
-                                                        <Typography variant="caption" color="primary.main" sx={{ display: 'flex', alignItems: 'center', mt: 0.5 }}>
-                                                            再開する <ArrowForwardIosIcon sx={{ fontSize: 10, ml: 0.5 }} />
-                                                        </Typography>
-                                                    </Stack>
-                                                </CardActionArea>
-                                            </Card>
+                                            <Box component="li" key={draft.id}>
+                                                <ListItemButton component="button" type="button" onClick={() => router.push(buildRecordPath(client.id, { reportId: draft.id }))}
+                                                    aria-label={`${client.name} 様 下書き 編集: ${formatTime(draft.created_at)} 再開する`}
+                                                    sx={{ ...selectionCardStyle, minHeight: 58, bgcolor: 'background.subtle', borderRadius: '12px' }}>
+                                                    <Typography component="span" variant="body2">{getReportStatusLabel('draft')}</Typography>
+                                                    <Typography component="span" variant="body2" color="text.secondary" sx={{ flex: '1 1 8rem', minWidth: 0, overflowWrap: 'anywhere' }}>
+                                                        編集: {formatTime(draft.created_at)}
+                                                    </Typography>
+                                                    <Box component="span" color="primary.main" display="flex" gap={0.5} alignItems="center" sx={{ ml: 'auto', maxWidth: '100%', flexWrap: 'wrap' }}>
+                                                        <Typography component="span" variant="body2">再開する</Typography>
+                                                        <ArrowForwardIosIcon sx={{ fontSize: 14 }} />
+                                                    </Box>
+                                                </ListItemButton>
+                                            </Box>
                                         ))}
                                     </Box>
                                 )}
                             </Box>
                         );
                     })}
-                    {!clientsLoading && !clientsError && clients.length === 0 && (
+                </Box>
+                {!clientsLoading && !clientsError && clients.length === 0 && (
                         <Typography color="text.secondary" textAlign="center" mt={4}>
                             {canCreateAnyRecord ? '表示できる利用者がいません' : '記録を作成する権限がありません'}
                         </Typography>
-                    )}
-                </Stack>
+                )}
             </Box>
         </PageLayout>
     );

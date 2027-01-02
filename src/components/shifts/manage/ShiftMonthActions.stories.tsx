@@ -126,13 +126,15 @@ export const CorrectTarget: Story = {
     const input = canvas.getByLabelText('対象月');
     const preview = canvas.getByRole('button', { name: '展開プレビュー' });
     const clear = canvas.getByRole('button', { name: '消去範囲を選ぶ' });
-    await expect(canvas.getByText('2027年1月')).toBeVisible();
+    await expect(input).toHaveValue('2027-01');
+    await expect(canvas.queryByText('2027年1月')).not.toBeInTheDocument();
     await fireEvent.change(input, { target: { value: '' } });
     await expect(input).toHaveAccessibleDescription('対象月を選択してください。');
     await expect(preview).toBeDisabled();
     await expect(clear).toBeDisabled();
     await fireEvent.change(input, { target: { value: '2027-02' } });
-    await expect(canvas.getByText('2027年2月')).toBeVisible();
+    await expect(input).toHaveValue('2027-02');
+    await expect(canvas.queryByText('2027年2月')).not.toBeInTheDocument();
     await expect(clear).toBeEnabled();
     input.focus();
     await userEvent.tab();

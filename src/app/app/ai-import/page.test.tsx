@@ -42,8 +42,8 @@ async function extract() {
   rendered = render(<ThemeProvider theme={theme}><Page /></ThemeProvider>);
   fireEvent.change(screen.getByLabelText('記録ファイル'), { target: { files: [new File(['a'], 'a.pdf', { type: 'application/pdf' }), new File(['b'], 'b.pdf', { type: 'application/pdf' })] } });
   // Candidate lookup finishes before starting extraction.
-  await waitFor(() => expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false));
-  fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false));
+  fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
   await waitFor(() => expect(state.review?.rows).toHaveLength(2));
   const rows = state.review!.rows;
   act(() => rows.forEach((row) => state.review!.onRowChange(row.id, { status: 'confirmed' })));
@@ -73,10 +73,10 @@ describe('AI batch lifecycle', () => {
     await extract(); const row = state.review!.rows[0];
     act(() => state.review!.onRowChange(row.id, { result: { ...row.result!, values: { note: '修正済みの内容' } } }));
     state.reader.mockImplementationOnce(async (_: unknown, emit: (event: AiExtractSseEvent) => void) => { emit(record(0)); emit({ type: 'error', fileIndex: 1, message: 'private diagnostic' }); });
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(state.toast).toHaveBeenLastCalledWith(expect.stringContaining('ファイルと入力内容は保持'), 'error'));
     expect(state.review!.rows[0].result!.values.note).toBe('修正済みの内容'); expect(state.review!.rows).toHaveLength(2); expect(state.review!.saving).toBe(false);
-    expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false);
+    expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false);
   });
 });
 
@@ -94,21 +94,21 @@ describe('candidate readiness', () => {
     state.candidates.mockImplementation((name: string) => name === table ? slow.promise : normal(name));
     render(view()); chooseFile();
     expect(screen.getByText(/候補を取得中/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', true);
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     expect(fetch).not.toHaveBeenCalled();
     await waitFor(() => expect(state.candidates).toHaveBeenCalledTimes(2));
     await act(async () => slow.resolve({ data: null, error: { message: 'private diagnostic' } }));
     expect(screen.getByText(/候補を取得できませんでした/)).toBeTruthy();
     expect(screen.queryByText(/候補が登録されていません/)).toBeNull();
     expect(screen.queryByText(/private diagnostic/)).toBeNull();
-    expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', true);
     state.candidates.mockImplementation(normal);
     fireEvent.click(screen.getByRole('button', { name: '候補を再取得' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false));
     expect(screen.getByText('retained.pdf')).toBeTruthy();
     state.reader.mockResolvedValueOnce(undefined);
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     expect((vi.mocked(fetch).mock.calls[0][1]!.body as FormData).getAll('files[]')).toHaveLength(1);
   });
@@ -116,7 +116,7 @@ describe('candidate readiness', () => {
     const normal = state.candidates.getMockImplementation()!;
     state.candidates.mockImplementation((name: string) => name === table ? Promise.resolve({ data: [], error: null }) : normal(name));
     render(view()); chooseFile();
-    await waitFor(() => expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false));
     expect(screen.getByText(/候補が登録されていません/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '候補を再取得' })).toBeNull();
   });
@@ -148,15 +148,15 @@ describe('candidate readiness', () => {
     const scoped = render(view());
     chooseFile();
     state.reader.mockImplementationOnce(async (_: unknown, emit: (event: AiExtractSseEvent) => void) => emit(record(0)));
-    await waitFor(() => expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(state.review?.rows).toHaveLength(1));
     const slow = deferred<{ data: []; error: null }>();
     state.org = { id: 'org-2' }; state.candidates.mockReturnValue(slow.promise);
     scoped.rerender(view());
     expect(screen.queryByText('retained.pdf')).toBeNull();
     expect(screen.queryByTestId('retained.pdf')).toBeNull();
-    expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', true);
     await act(async () => slow.resolve({ data: [], error: null }));
     expect(screen.queryByTestId('retained.pdf')).toBeNull();
   });
@@ -174,8 +174,8 @@ describe('split operations share one lifecycle', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'b.pngを選択' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'a.pngを選択' }));
     fireEvent.click(screen.getByRole('button', { name: '1記録としてまとめる' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '処理開始' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AIで読み取る' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(state.reader).toHaveBeenCalledOnce());
     const data = vi.mocked(fetch).mock.calls[0][1]!.body as FormData;
     expect(JSON.parse(data.get('grouping') as string)).toEqual([[1, 0], [2]]);
@@ -195,7 +195,7 @@ describe('split operations share one lifecycle', () => {
     const confirmation = deferred<boolean>(); const stream = deferred<void>();
     state.confirm.mockReturnValueOnce(confirmation.promise);
     state.reader.mockImplementationOnce(async () => stream.promise);
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     expect(state.confirm).toHaveBeenCalledOnce();
     const before = state.review!.rows;
     await act(async () => {
@@ -271,7 +271,7 @@ describe('split operations share one lifecycle', () => {
     state.confirm.mockReturnValueOnce(confirmation.promise);
     fireEvent.click(screen.getByRole('button', { name: /閉じる/ }));
     await act(async () => { await state.review!.onSaveSelected(ids); });
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     expect(state.save).not.toHaveBeenCalled(); expect(fetch).toHaveBeenCalledOnce(); expect(state.back).not.toHaveBeenCalled();
     await act(async () => confirmation.resolve(false));
     expect(state.review!.rows).toHaveLength(2); expect(state.review!.saving).toBe(false);
@@ -287,7 +287,7 @@ describe('split operations share one lifecycle', () => {
       if (failure === 'transport') throw new Error('offline');
       emit({ type: 'error', fileIndex: 1, message: 'private' });
     });
-    fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+    fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
     await waitFor(() => expect(state.toast).toHaveBeenLastCalledWith(expect.stringContaining('ファイルと入力内容は保持'), 'error'));
     expect(state.review!.rows).toEqual(before);
   });
@@ -299,7 +299,7 @@ describe('split operations share one lifecycle', () => {
     let operation: Promise<void> | undefined;
     if (kind === 'extract') {
       state.reader.mockImplementationOnce(async (_: unknown, receive: typeof emit) => { emit = receive; await slow.promise; emit(record(0)); emit({ type: 'group_done', fileIndex: 0 }); });
-      fireEvent.click(screen.getByRole('button', { name: '処理開始' }));
+      fireEvent.click(screen.getByRole('button', { name: 'AIで読み取る' }));
       await waitFor(() => expect(state.reader).toHaveBeenCalledTimes(2));
     } else if (kind === 'save') {
       state.save.mockImplementation(() => slow.promise);
@@ -339,7 +339,7 @@ describe('save retry boundaries', () => {
     act(() => { saving = state.review!.onSaveSelected(ids); });
     const before = state.review!.rows;
     act(() => state.review!.onRowChange(ids[0], { date: '2026-10-24' }));
-    for (const name of ['処理開始', 'クリア', /閉じる/]) {
+    for (const name of ['AIで読み取る', 'クリア', /閉じる/]) {
       const button = screen.getByRole('button', { name });
       expect(button).toHaveProperty('disabled', true); fireEvent.click(button);
     }

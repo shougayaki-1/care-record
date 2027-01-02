@@ -4,7 +4,7 @@ import { dateShift, todayJst } from '../src/features/attendance/work/format';
 import { clickMenu, generateUser, setupNewOrg } from './helpers';
 import { addShift, changeEnd, openMine, readShift, select } from './helpers/normal-shift';
 import { client, inviteWorker } from './helpers/normal-sources';
-import { chooseWorkDay, openWork, setupWorkRules } from './helpers/normal-work';
+import { openAttendanceSettings, openDateRange, chooseWorkDay, openWork, setupWorkRules } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -15,6 +15,7 @@ const limits = '勤務上限・勤務間の休息（任意）';
 
 async function configureLimit(admin: Page, name: string, day: string) {
   await setupWorkRules(admin, { name, day, start: day, end: dateShift(day, 1) });
+  await openAttendanceSettings(admin, '休日・休暇・上限');
   await select(admin, admin.getByRole('combobox', { name: /^休日を指定する職員/ }), new RegExp(name));
   await admin.getByLabel(/^休日指定日/).fill(day);
   await select(admin, admin.getByRole('combobox', { name: /^休日区分/ }), '法定休日以外');
@@ -106,7 +107,11 @@ test('上限を超える予定の短縮と取消は保存でき、超過を増�
 
 async function readGeneratedDays(reader: Page, held: string, accepted: string) {
   await chooseWorkDay(reader, held);
-  await expect(reader.getByText('実績を確認し、勤務がなかった場合は非勤務にしてください。', { exact: true })).toBeVisible();
+  const upcoming = reader.getByText('これからの勤務日です。勤務の有無を今確定する必要はありません。', { exact: true });
+  const nonwork = reader.getByRole('button', { name: 'この日を非勤務にする', exact: true, includeHidden: true });
+  await expect(upcoming).toBeVisible();
+  await expect(reader.getByRole('button', { name: '勤務日 ' + held + ' 予定なし', exact: true })).toBeVisible();
+  await expect(nonwork).toHaveCount(0);
   await expect(reader.getByRole('group', { name: '勤務予定', exact: true })).toHaveCount(0);
   await expect(reader.getByTestId('day-worked')).toHaveCount(0);
   await chooseWorkDay(reader, accepted);
@@ -114,7 +119,9 @@ async function readGeneratedDays(reader: Page, held: string, accepted: string) {
   await chooseWorkDay(reader, accepted);
   const plans = reader.getByRole('group', { name: '勤務予定', exact: true });
   await expect(plans.getByText('勤務予定 09:00〜19:00', { exact: true })).toBeVisible();
-  await expect(reader.getByText('予定のみです。実績を確認してください。', { exact: true })).toBeVisible();
+  await expect(upcoming).toBeVisible();
+  await expect(reader.getByRole('button', { name: '勤務日 ' + accepted + ' 予定あり', exact: true })).toBeVisible();
+  await expect(nonwork).toHaveCount(0);
   await expect(reader.getByTestId('day-worked')).toHaveCount(0);
 }
 
@@ -179,6 +186,7 @@ test('ひな形の一括生成で上限を超える日だけを保留し、別�
       await openWork(admin, { name: employee.name, start: held, end: dateShift(accepted, 1), day: held });
       await readGeneratedDays(admin, held, accepted);
       await openMine(page, employee.name, held);
+      await openDateRange(page);
       await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(accepted);
       await page.getByRole('button', { name: 'この期間を表示' }).click();
       await expect(page).toHaveURL(url => url.searchParams.get('end') === dateShift(accepted, 1));

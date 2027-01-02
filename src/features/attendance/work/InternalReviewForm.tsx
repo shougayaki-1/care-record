@@ -79,7 +79,7 @@ export function InternalReviewForm({review, operations}: {review: InternalReview
 export function InternalHistoryReview({organizationId, review}: {organizationId:string;review:InternalReview}) {
   const operations = useWorkOperations(organizationId);
   return <>
-    <InternalReviewForm operations={operations} review={review}/>
+    <InternalReviewForm key={review.pin} operations={operations} review={review}/>
     <WorkNotice operations={operations}/>
   </>;
 }

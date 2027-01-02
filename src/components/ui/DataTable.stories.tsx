@@ -15,27 +15,50 @@ const meta = { title: 'UI/DataTable', component: DataTable<Row>, tags: ['autodoc
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const WithRows: Story = { args: { rows, columns, getRowKey: (row) => row.id } };
+export const NamedDetails: Story = {
+  args: { rows, columns: [...columns, {key:'detail', header:'操作', render:(row:Row) =>
+    <AppButton variant="text" aria-label={row.name+'の詳細'} onClick={fn()}>詳細</AppButton>}],
+    getRowKey: row=>row.id, onRowClick:fn(), isRowSelected:row=>row.id===1 },
+  play: async ({canvasElement,args}) => {
+    const canvas = within(canvasElement);
+    const detail = canvas.getByRole('button',{name:rows[0].name+'の詳細'});
+    await expect(detail.closest('tr')).toHaveAttribute('aria-current','true');
+    await expect(detail.closest('tr')).not.toHaveAttribute('tabindex');
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(detail).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onRowClick).not.toHaveBeenCalled();
+  },
+};
 export const Empty: Story = { args: { rows: [], columns, getRowKey: (row) => row.id, emptyTitle: '登録がありません' } };
 
 const narrow = {
   parameters: { viewport: { options: { phone: { name: '360px', styles: { width: '360px', height: '800px' } } } } },
   globals: { viewport: { value: 'phone', isRotated: false } },
 };
+const openMobile = fn();
 const mobileArgs = {
   columns,
   getRowKey: (row: Row) => row.id,
-  mobileCardRender: (row: Row) => <AppButton>{row.name}</AppButton>,
+  mobileCardRender: (row: Row) => <AppButton onClick={() => openMobile(row)}>{row.name}</AppButton>,
 };
 
 export const MobileRows: Story = {
   ...narrow,
-  args: { ...mobileArgs, rows: [...rows, { id: 3, name: '職員 C', status: '有効' }], onRowClick: fn() },
+  args: { ...mobileArgs, rows: [...rows, { id: 3, name: '職員 C', status: '有効' }], onRowClick: fn(), isRowSelected: row => row.id === 2 },
   play: async ({ canvasElement, args }) => {
     const list = await within(canvasElement).findByRole('list', { name: 'データ一覧' });
     await expect(Array.from(list.children, child => child.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem']);
     await expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(args.rows.map(row => row.name));
+    const selectedRow = within(list).getAllByRole('listitem')[1];
+    await expect(selectedRow).toHaveAttribute('aria-current', 'true');
+    await expect(getComputedStyle(selectedRow).borderLeftWidth).toBe('0px');
     await userEvent.click(within(list).getByRole('button', { name: args.rows[1].name }));
-    await expect(args.onRowClick).toHaveBeenCalledWith(args.rows[1]);
+    await expect(openMobile).toHaveBeenCalledWith(args.rows[1]);
+    await expect(args.onRowClick).not.toHaveBeenCalled();
+    await userEvent.click(within(list).getAllByRole('listitem')[0]);
+    await expect(args.onRowClick).toHaveBeenCalledWith(args.rows[0]);
   },
 };
 export const MobileSingle: Story = {

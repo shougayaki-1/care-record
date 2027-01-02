@@ -35,13 +35,13 @@ test('集計の本人別許可・同版取得・差分抑制・取得直前の�
     select pg_temp.vi(600),pg_temp.vi(601);`);
   const [current, changed] = ids!.split('|');
   expect(current).toMatch(/^[a-f0-9-]{36}$/);
-  await page.goto('/app/attendance-v2');
-  await page.getByRole('link', { name: '公開された労働時間の集計を照会' }).click();
+  await page.goto('/app/attendance-v2/group-total');
   const key = page.getByLabel('集計ID', { exact: true });
   await key.fill(current);
+  await expect(page.getByRole('link', { name: '公開された労働時間の集計を照会' })).toHaveCount(0);
   await page.getByRole('button', { name: '集計を照会' }).click();
   await expect(page.getByText(/確定実働.*21時間/)).toBeVisible();
-  await page.getByRole('button', { name: '作成済みの集計を確認' }).click();
+  await page.getByRole('button', { name: '作成済み版を見る', exact: true }).click();
   await expect(page.getByText(/確定実働.*21時間/)).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'CSVを取得' }).click();

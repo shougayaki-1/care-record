@@ -41,18 +41,21 @@ const check: Story['play'] = async ({ canvasElement }) => {
     await waitFor(() => expect(open).toHaveFocus());
   }
 
-  const about = canvas.getByRole('button', { name: 'この機能について' });
-  const steps = canvas.getByRole('button', { name: '使い方' });
-  await expect(about).toHaveAttribute('aria-expanded', 'false');
-  about.focus();
+  const help = canvas.getByRole('button', { name: 'AI取込の使い方・注意点' });
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await expect(canvas.getByText(/1ファイル最大10MB/)).toBeVisible();
+  help.focus();
   await userEvent.keyboard('{Enter}');
-  await expect(about).toHaveAttribute('aria-expanded', 'true');
-  await userEvent.click(steps);
-  await expect(about).toHaveAttribute('aria-expanded', 'false');
-  await expect(steps).toHaveAttribute('aria-expanded', 'true');
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  await expect(await canvas.findByText(/Google Vertex AI（Gemini）を使用/)).toBeVisible();
+  await expect(await canvas.findByText(/AIの読み取り結果は必ず目視で確認/)).toBeVisible();
   await waitFor(() => expect(canvas.getAllByRole('region')).toHaveLength(1));
+  await userEvent.click(help);
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
 
   const month = canvas.getByLabelText<HTMLInputElement>(/^対象月\s*\*?$/);
+  const minimum = matchMedia('(any-pointer: coarse), (hover: none)').matches ? 44 : 40;
+  await expect(month.getBoundingClientRect().height).toBeGreaterThanOrEqual(minimum);
   await expect(month.validity.valueMissing).toBe(true);
   await fireEvent.change(month, { target: { value: '2026-13' } });
   await expect(month.value).toBe('');
@@ -68,4 +71,23 @@ export const Phone: Story = {
   parameters: { viewport: { options: { phone: { name: '360px', styles: { width: '360px', height: '800px' } } } } },
   globals: { viewport: { value: 'phone', isRotated: false } },
   play: check,
+};
+
+// The dialog variant keeps the same readable body text and security guidance.
+export const DialogTypography: Story = {
+  render: () => <AiInfoPanel variant="dialog" />,
+  parameters: { viewport: { options: { phone: { name: '360px', styles: { width: '360px', height: '800px' } } } } },
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const help = canvas.getByRole('button', { name: 'AI取込の使い方・注意点' });
+    await userEvent.click(help);
+    const explanation = await canvas.findByText(/Google Vertex AI（Gemini）を使用/);
+    await expect(explanation).toBeVisible();
+    const rootSize = parseFloat(getComputedStyle(explanation.ownerDocument.documentElement).fontSize);
+    await expect(parseFloat(getComputedStyle(explanation).fontSize)).toBeCloseTo(rootSize);
+    await expect(await canvas.findByText(/AIの読み取り結果は必ず目視で確認/)).toBeVisible();
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(canvas.getAllByRole('region')).toHaveLength(1));
+  },
 };

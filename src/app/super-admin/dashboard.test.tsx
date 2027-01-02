@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { userEvent } from '@testing-library/user-event';
 import SuperAdminDashboard from './page';
@@ -32,4 +32,19 @@ it('distinguishes failure from an empty office list', async () => {
   render(<SuperAdminDashboard />);
   await screen.findByRole('alert');
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+it('searches the authorized loaded office list locally and distinguishes no matches', async () => {
+  load.mockResolvedValue({ ok: true, data: [
+    { id: 'a', name: '合成事業所A', createdAt: '2026-10-01', staffCount: 2, clientCount: 1 },
+    { id: 'b', name: '合成事業所B', createdAt: '2026-10-01', staffCount: 1, clientCount: 1 },
+  ] });
+  render(<SuperAdminDashboard />);
+  const search = await screen.findByRole('searchbox', { name: '事業所名で検索' });
+  fireEvent.change(search, { target: { value: 'Ａ' } });
+  expect(screen.getByText('合成事業所A')).toBeTruthy();
+  expect(screen.queryByText('合成事業所B')).toBeNull();
+  fireEvent.change(search, { target: { value: '候補なし' } });
+  expect(screen.getByText('検索条件に一致する事業所がありません')).toBeTruthy();
+  expect(load).toHaveBeenCalledOnce();
 });

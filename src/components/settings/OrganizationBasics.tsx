@@ -1,8 +1,7 @@
 'use client';
 
-import { Box, Divider, Stack, Typography } from '@/components/ui/mui';
+import { Stack, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField } from '@/components/ui';
-import SaveIcon from '@mui/icons-material/Save';
 
 type OrganizationBasicsProps = {
   orgName: string;
@@ -14,26 +13,12 @@ type OrganizationBasicsProps = {
 
 export function OrganizationBasics({ orgName, setOrgName, canEditOrganization, saving, handleSave }: OrganizationBasicsProps) {
   return (
-    <Stack spacing={3}>
-        {/* 基本情報 */}
-        <Box sx={{ p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-            <Typography variant="h6" fontWeight="bold" gutterBottom>基本情報</Typography>
-            <Stack spacing={4}>
-                <Box>
-                    <Typography component="label" htmlFor="organization-name" variant="subtitle2" fontWeight="bold" gutterBottom>事業所名</Typography>
-                    <AppTextField id="organization-name" value={orgName} onChange={(e) => setOrgName(e.target.value)} disabled={!canEditOrganization} />
-                </Box>
-                <Divider />
-                {canEditOrganization && (
-                    <Box sx={{ display: 'flex', justifyContent: { xs: 'stretch', sm: 'flex-end' } }}>
-                        <AppButton size="large" startIcon={<SaveIcon />} onClick={handleSave} disabled={saving} sx={{ width: { xs: '100%', sm: 'auto' } }}>
-                            {saving ? '保存中...' : '変更を保存'}
-                        </AppButton>
-                    </Box>
-                )}
-            </Stack>
-        </Box>
-
+    <Stack spacing={2.5} sx={{ maxWidth: '36rem' }}>
+      <Typography component="h2" variant="h6">基本情報</Typography>
+      <AppTextField id="organization-name" label="事業所名" value={orgName}
+        onChange={event => setOrgName(event.target.value)} disabled={!canEditOrganization || saving} />
+      {canEditOrganization && <AppButton onClick={handleSave} loading={saving} disabled={!orgName.trim()}
+        sx={{ alignSelf: { sm: 'flex-start' } }}>変更を保存</AppButton>}
     </Stack>
   );
 }

@@ -12,7 +12,7 @@ import { checkManagementPermission } from '@/utils/permissions';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
 import type { BackupRecord } from '@/app/actions/backup';
 import { useToast } from '@/components/ui/ToastProvider';
-import { AppButton, AppDialog, DataTable, InnerPageHeader, PageContainer, PageLayout, SelectField, StatusChip } from '@/components/ui';
+import { AppButton, AppDialog, DataTable, InnerPageHeader, PageBody, PageLayout, SelectField, StatusChip } from '@/components/ui';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 
 import { useBackupData } from './useBackupData';
@@ -171,8 +171,8 @@ export default function BackupPage() {
         }
       />
 
-      <PageContainer>
-        <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
+      <PageBody maxWidth={false}>
+        <Box sx={{ containerType: 'inline-size', containerName: 'backup-browser', minWidth: 0 }}>
           {lastRunLoading && <Typography role="status" sx={{ mb: 2 }}>最終自動バックアップ実行情報を取得中...</Typography>}
           {lastRunError && (
             <Alert severity="error" sx={{ mb: 2 }} action={<AppButton intent="secondary" variant="text" onClick={() => void retryLastRun()}>再試行</AppButton>}>
@@ -182,7 +182,11 @@ export default function BackupPage() {
           {lastRunLoaded && (
             !lastRun ? (
               <Alert severity="warning" sx={{ mb: 2, overflowWrap: 'anywhere' }}>
-                自動バックアップの実行記録がありません。Vercelの環境変数（CRON_SECRET, GCP_PROJECT_ID, GCP_SERVICE_ACCOUNT_KEY_JSON等）とcronの実行状況を確認してください。
+                自動バックアップの実行記録を確認できません。運用担当者に確認してください。
+                <Box component="details" sx={{ mt: 1 }}>
+                  <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>運用担当者向けの詳細</Typography>
+                  <Typography variant="body2">Vercelの環境変数（CRON_SECRET, GCP_PROJECT_ID, GCP_SERVICE_ACCOUNT_KEY_JSON等）とcronの実行状況を確認してください。</Typography>
+                </Box>
               </Alert>
             ) : (
               <Alert severity={lastRun.outcome === 'failure' ? 'error' : lastRunStale ? 'warning' : 'success'} sx={{ mb: 2 }}>
@@ -196,10 +200,12 @@ export default function BackupPage() {
             <Box sx={{ p: { xs: 2, sm: 3 }, mb: 2, borderTop: 1, borderBottom: 1, borderColor: 'warning.main' }}>
               <Stack spacing={1.5} alignItems="center" textAlign="center">
                 <CloudOffIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
-                <Typography variant="h6" fontWeight="bold">GCS が設定されていません</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Vercel の環境変数に <code>GCP_PROJECT_ID</code> と <code>GCP_SERVICE_ACCOUNT_KEY_JSON</code> を設定してください。
-                </Typography>
+                <Typography component="h2" variant="h6">バックアップが設定されていません</Typography>
+                <Typography variant="body2" color="text.secondary">運用担当者に連絡してください。</Typography>
+                <Box component="details" sx={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
+                  <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>運用担当者向けの詳細</Typography>
+                  <Typography variant="body2" color="text.secondary">Vercel の環境変数に <code>GCP_PROJECT_ID</code> と <code>GCP_SERVICE_ACCOUNT_KEY_JSON</code> を設定してください。</Typography>
+                </Box>
               </Stack>
             </Box>
           )}
@@ -215,19 +221,26 @@ export default function BackupPage() {
             </Alert>
           )}
 
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2.5} alignItems={{ md: 'flex-start' }}>
+          <Box sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr)',
+            gap: 2.5,
+            minWidth: 0,
+            '@container backup-browser (min-width: 66rem)': {
+              gridTemplateColumns: '13rem minmax(0, 1fr)',
+              alignItems: 'start',
+            },
+          }}>
             <Box
               sx={{
-                width: { xs: '100%', md: 200 },
-                flexShrink: 0,
-                overflow: 'hidden',
+                minWidth: 0,
                 borderTop: 1,
                 borderBottom: 1,
                 borderColor: 'divider',
               }}
             >
-              <Typography variant="subtitle2" fontWeight="bold" sx={{ px: 2, pt: 2, pb: 1, color: 'text.secondary' }}>
-                バックアップ選択
+              <Typography component="h2" variant="h6" sx={{ px: 2, pt: 2, pb: 1 }}>
+                保存済みバックアップ
               </Typography>
               {loadingFiles ? (
                 <Box p={3} textAlign="center"><CircularProgress size={20} /></Box>
@@ -257,7 +270,7 @@ export default function BackupPage() {
                     }}
                     fullWidth
                   />
-                  <TextField
+                  {dateFiles.length === 1 ? <Typography variant="body2">選択中：{dateFiles[0].label}</Typography> : <TextField
                     label="バックアップ"
                     select
                     value={selectedBackupPath}
@@ -274,7 +287,7 @@ export default function BackupPage() {
                         </MenuItem>
                       ))
                     )}
-                  </TextField>
+                  </TextField>}
                   <Typography variant="caption" color="text.secondary">
                     {dateFiles.length > 0 ? `${dateFiles.length} 件のバックアップ` : '別の日付を選択してください'}
                   </Typography>
@@ -282,14 +295,16 @@ export default function BackupPage() {
               )}
             </Box>
 
-            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Box sx={{ minWidth: 0 }}>
               <Box
+                role="group"
+                aria-label="記録の検索・絞り込み"
                 sx={{
                   display: 'grid',
-                  gridTemplateColumns: { xs: '1fr', sm: 'minmax(220px, 1.4fr) repeat(2, minmax(150px, 1fr))', lg: 'minmax(240px, 1.4fr) repeat(3, minmax(150px, 1fr)) auto' },
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))',
                   gap: 1.5,
                   alignItems: 'center',
-                  mb: 2,
+                  mb: 1,
                 }}
               >
                 <TextField
@@ -316,7 +331,7 @@ export default function BackupPage() {
                 </TextField>
                 <TextField
                   select
-                  label="ヘルパー"
+                  label="担当者"
                   value={helperFilter}
                   onChange={(event) => setHelperFilter(event.target.value)}
                   fullWidth
@@ -325,7 +340,7 @@ export default function BackupPage() {
                   {helperOptions.map((helperName) => <MenuItem key={helperName} value={helperName}>{helperName}</MenuItem>)}
                 </TextField>
                 <SelectField
-                  label="ステータス"
+                  label="状態"
                   value={statusFilter}
                   onChange={setStatusFilter}
                   options={[
@@ -333,10 +348,10 @@ export default function BackupPage() {
                     ...['approved', 'pending', 'draft', 'remanded'].map((value) => ({ value, label: getReportStatusLabel(value) })),
                   ]}
                 />
-                <Typography variant="body2" color="text.secondary" sx={{ textAlign: { xs: 'right', lg: 'left' }, whiteSpace: 'nowrap' }}>
-                  {loadingRecords ? '読み込み中...' : `${filtered.length} 件 / 全 ${records.length} 件`}
-                </Typography>
               </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'right', mb: 2 }}>
+                {loadingRecords ? '読み込み中...' : `${filtered.length} 件 / 全 ${records.length} 件`}
+              </Typography>
 
               <DataTable
                 rows={filtered}
@@ -350,7 +365,7 @@ export default function BackupPage() {
                     <Stack spacing={1.25}>
                       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
                         <Box sx={{ minWidth: 0 }}>
-                          <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{record.clientName}</Typography>
+                          <Typography fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>{record.clientName}</Typography>
                           <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{record.helperName}</Typography>
                         </Box>
                         <StatusChip
@@ -358,7 +373,7 @@ export default function BackupPage() {
                           tone={getReportStatusChipColor(record.status)}
                         />
                       </Stack>
-                      <Box sx={{ display: 'grid', gridTemplateColumns: '4em minmax(0, 1fr)', gap: 0.75, color: 'text.secondary', fontSize: 13 }}>
+                      <Box sx={{ display: 'grid', gridTemplateColumns: '4em minmax(0, 1fr)', gap: 0.75, color: 'text.secondary', typography: 'body2' }}>
                         <Box>開始</Box>
                         <Box>{formatDateTime(record.startAt)}</Box>
                         <Box>終了</Box>
@@ -392,9 +407,9 @@ export default function BackupPage() {
                 ]}
               />
             </Box>
-          </Stack>
+          </Box>
         </Box>
-      </PageContainer>
+      </PageBody>
 
       <AppDialog
         open={!!visibleRecord}
@@ -413,11 +428,10 @@ export default function BackupPage() {
                   display: 'grid',
                   gridTemplateColumns: { xs: '1fr', sm: '8em minmax(0, 1fr)' },
                   gap: 1,
-                  fontSize: 14,
                 }}
               >
                 <Typography color="text.secondary">利用者</Typography>
-                <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{visibleRecord.clientName || '-'}</Typography>
+                <Typography fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>{visibleRecord.clientName || '-'}</Typography>
                 <Typography color="text.secondary">担当者</Typography>
                 <Typography sx={{ overflowWrap: 'anywhere' }}>{visibleRecord.helperName || '-'}</Typography>
                 <Typography color="text.secondary">開始</Typography>
@@ -435,7 +449,7 @@ export default function BackupPage() {
             </Box>
 
             <Box>
-              <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+              <Typography component="h2" variant="h6" sx={{ mb: 1 }}>
                 記録内容
               </Typography>
               {detailEntries(visibleRecord.values).length === 0 ? (

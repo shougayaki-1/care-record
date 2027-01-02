@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Alert, Box, Container, Paper, Stack, Typography } from '@/components/ui/mui';
 import { AppButton } from '@/components/ui';
+import { designTokens } from '@/theme';
 import { useReauth } from '@/hooks/useReauth';
 import { consumeStepUpGrantCookie } from '@/app/actions/auth';
 import { readActionResult } from '@/utils/actionResult';
@@ -45,9 +46,9 @@ export function McpReauth({ authorizationId }: { authorizationId: string }) {
     finally { setLoading(false); }
   };
   return <Box component="main" sx={{ height: '100dvh', overflowY: 'auto', bgcolor: 'background.default', py: { xs: 4, sm: 8 }, px: 2 }}>
-    <Container maxWidth="sm"><Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 }, borderRadius: 2 }}>
+    <Container maxWidth="sm"><Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 }, borderRadius: designTokens.radius.independent }}>
       <Stack spacing={3}>
-        <Typography variant="h5" component="h1" fontWeight="bold">AIアプリへの接続</Typography>
+        <Typography variant="h5" component="h1" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIアプリへの接続</Typography>
         <Typography>接続を続けるには、CareRecordのログイン方法で本人確認してください。</Typography>
         {displayedError && <Alert severity="error">{displayedError}</Alert>}
         <AppButton loading={loading} onClick={() => void start()}>本人確認を始める</AppButton>

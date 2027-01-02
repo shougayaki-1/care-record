@@ -27,6 +27,7 @@ it('shows the target, version and reason before an explicit confirmation', async
   mocks.review.mockResolvedValue({ ok: true, data: pending });
   mocks.confirm.mockResolvedValue({ ok: true, data: { status: 'remanded', report_id: 'record', replayed: false } });
   await renderPage();
+  expect(await screen.findByRole('heading', { level: 1, name: 'AIからの承認・差戻し案を確認' })).toBeTruthy();
   expect(await screen.findByText('利用者: 利用者 A')).toBeTruthy();
   expect(screen.getByText(/版: 2/)).toBeTruthy();
   expect(screen.getByText(/差戻し理由: 記載を確認してください/)).toBeTruthy();

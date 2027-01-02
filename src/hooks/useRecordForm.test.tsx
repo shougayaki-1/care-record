@@ -33,7 +33,9 @@ const testState = vi.hoisted(() => ({
   requestedClients: [] as string[],
   router: { replace: vi.fn(), push: vi.fn(), back: vi.fn() },
   calendarFeed: vi.fn(),
+  reviewList: vi.fn(),
   calendarApproval: false,
+  reviewDeletePermission: false,
   realWorkspace: false,
   authEvent: null as ((event: AuthChangeEvent, session: Session | null) => void) | null,
   workspace: { currentOrg: { id: 'organization-1', role: 'owner', effectivePermissions: {} }, loading: false, userId: 'user-1' },
@@ -53,15 +55,22 @@ vi.mock('@/context/WorkspaceContext', async (original) => {
   return {...actual, useWorkspace: () => testState.realWorkspace ? actual.useWorkspace() : testState.workspace};
 });
 vi.mock('@/app/actions/recordFeed', () => ({ getMyRecordFeed: testState.calendarFeed }));
+vi.mock('@/app/actions/gas', () => ({ callGasApi: vi.fn() }));
+vi.mock('@/app/actions/clients', () => ({ updateClientGoogleLink: vi.fn() }));
+vi.mock('@/utils/reportListData', async (original) => ({
+  ...await original<typeof import('@/utils/reportListData')>(),
+  loadReportPage: testState.reviewList, loadReportAiCount: async () => 0,
+}));
 vi.mock('@/app/actions/user', () => ({setLastOrganization:vi.fn()}));
 
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: testState.showToast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => testState.confirm }));
 vi.mock('@/utils/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/permissions')>()),
-  checkRecordPermission: (_: unknown, operation: string) => testState.calendarApproval && operation === 'approve',
+  checkRecordPermission: (_: unknown, operation: string) => (testState.calendarApproval && operation === 'approve') || (testState.reviewDeletePermission && operation === 'delete'),
 }));
 vi.mock('@/app/actions/reports', () => ({
+  auditReportExport: vi.fn(),
   auditReportView: vi.fn().mockResolvedValue({ ok: true, data: undefined }),
   discardReportAutosave: vi.fn(),
   getReportImages: vi.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -99,7 +108,7 @@ vi.mock('@/lib/supabase', () => {
     if (table === 'report_values') return Promise.resolve({ data: { data: { note: String(filters.report_id) } }, error: testState.valuesError });
     if (table === 'report_actual_staffs') return Promise.resolve({ data: [], error: null });
     if (table === 'clients' && testState.base) return testState.base.promise;
-    if (table === 'clients') return Promise.resolve({ data: { id: 'client-1', name: 'Client' }, error: null });
+    if (table === 'clients') return Promise.resolve({ data: filters.id ? { id: 'client-1', name: 'Client' } : [{ id: 'client-1', name: 'Client' }], error: null });
     if (table === 'form_templates') return Promise.resolve({ data: null, error: null });
     if (table === 'staffs') return Promise.resolve({ data: [], error: null });
     if (table === 'assignments') return Promise.resolve({ data: [], error: null });
@@ -132,10 +141,12 @@ vi.mock('@/lib/supabase', () => {
 });
 
 import { rememberPersonalShift, clearPersonalShift } from '@/features/shifts/personalShiftReturn';
+import { workSourceHref } from '@/features/attendance/work/sourceLocation';
 import { useRecordForm } from './useRecordForm';
 import { WorkspaceProvider } from '@/context/WorkspaceContext';
 import { rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from '@/utils/statisticsRecordReturn';
 import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import ReportsClientPage from '@/app/app/reports/ReportsClientPage';
 import HistoryPage from '@/app/app/history/page';
 import RecordDetailPage from '@/app/app/record/[clientId]/page';
 import { addShiftLink, getLinkedShifts, getShiftSuggestions, removeShiftLink } from '@/app/actions/reportShifts';
@@ -195,6 +206,101 @@ describe('useRecordForm', () => {
     testState.requestedReports = [];
     testState.requestedShifts = [];
     testState.requestedClients = [];
+  });
+
+  it.each(['confirmed', 'lost-verified', 'lost-list-failed'] as const)('reviews an actual original in the list and uses the same transition/readback (%s)', async (scenario) => {
+    const lostResponse = scenario !== 'confirmed';
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width: 88rem'), addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    localStorage.clear();
+    testState.calendarApproval = true;
+    testState.reviewDeletePermission = true;
+    testState.search = 'status=unapproved';
+    testState.tableResults.set('form_templates', Promise.resolve({ data: { schema: [{ id: 'note', label: '合成原本メモ', type: 'text', required: false }] }, error: null }));
+    const first = report('report-a', '2026-07-20T01:00:00Z');
+    const second = report('report-b', '2026-07-20T02:00:00Z');
+    first.data.status = second.data.status = 'pending';
+    const listRow = (row: typeof first, name: string) => ({
+      ...row.data, created_at: row.data.start_at, updated_at: row.data.start_at, approved_at: null,
+      clients: { id: 'client-1', name, organization_id: 'organization-1' },
+      helper: { name: '合成担当' }, report_values: null,
+    });
+    let committed = false;
+    testState.reviewList.mockImplementation(async () => ({
+      reports: committed ? [listRow(second, '次の原本')] : [listRow(first, '最初の原本'), listRow(second, '次の原本')],
+      total: committed ? 1 : 2,
+    }));
+    testState.reports.get('report-a')!.resolve(first);
+    testState.reports.get('report-b')!.resolve(second);
+    const bulkConfirmation = deferred<boolean>();
+    const approvalConfirmation = deferred<boolean>();
+    testState.confirm.mockImplementationOnce(() => bulkConfirmation.promise).mockImplementationOnce(() => approvalConfirmation.promise);
+    vi.mocked(transitionReports).mockImplementationOnce(async () => {
+      if (lostResponse) throw new Error('lost acknowledgement');
+      committed = true;
+      return { ok: true, data: { success: true, updated: 1 } };
+    });
+    try {
+      render(<ReportsClientPage />);
+      const row = await screen.findByRole('button', { name: /最初の原本.*の原本を確認/ });
+      // The existing one-at-a-time formal operation lock covers both entry points:
+      // start bulk deletion, then attempt to open an original while confirming.
+      fireEvent.click(screen.getByRole('checkbox', { name: '次の原本の記録を選択' }));
+      fireEvent.click(screen.getByRole('button', { name: '削除' }));
+      await waitFor(() => expect(testState.confirm).toHaveBeenCalledTimes(1));
+      expect(row).toHaveProperty('disabled', true);
+      fireEvent.click(row);
+      expect(screen.queryByRole('region', { name: '提供記録の原本' })).toBeNull();
+      await act(async () => bulkConfirmation.resolve(false));
+      await waitFor(() => expect(row).toHaveProperty('disabled', false));
+      fireEvent.click(row);
+      expect(await screen.findByDisplayValue('report-a')).toBeTruthy();
+      expect(screen.getByRole('region', { name: '提供記録の原本' })).toBeTruthy();
+      expect(auditReportView).toHaveBeenCalledWith('organization-1', 'report-a');
+      expect(testState.requestedReports).not.toContain('report-b');
+      fireEvent.click(screen.getByRole('button', { name: '承認' }));
+      await waitFor(() => expect(testState.confirm).toHaveBeenCalledTimes(2));
+      const deleteButton = screen.getByRole('button', { name: '削除' });
+      const nextRow = screen.getByRole('button', { name: /次の原本.*の原本を確認/ });
+      expect(deleteButton).toHaveProperty('disabled', true);
+      expect(nextRow).toHaveProperty('disabled', true);
+      fireEvent.click(deleteButton);
+      fireEvent.click(nextRow);
+      expect(testState.confirm).toHaveBeenCalledTimes(2);
+      expect(transitionReports).not.toHaveBeenCalled();
+      await act(async () => approvalConfirmation.resolve(true));
+      await waitFor(() => expect(transitionReports).toHaveBeenCalledExactlyOnceWith('organization-1', ['report-a'], 'approve'));
+      if (lostResponse) {
+        expect(await screen.findByRole('button', { name: '現在の記録を確認' })).toBeTruthy();
+        expect(screen.queryByDisplayValue('report-b')).toBeNull();
+        expect(testState.requestedReports).not.toContain('report-b');
+        fireEvent.click(screen.getByRole('button', { name: '現在の記録を確認' }));
+        const readCount = testState.reviewList.mock.calls.length;
+        if (scenario === 'lost-list-failed') testState.reviewList.mockRejectedValueOnce(new Error('list read failed'));
+        fireEvent.click(await screen.findByRole('button', { name: '元の一覧へ戻る' }));
+        await waitFor(() => expect(screen.queryByRole('region', { name: '提供記録の原本' })).toBeNull());
+        expect(testState.reviewList.mock.calls.length).toBeGreaterThan(readCount);
+        expect(transitionReports).toHaveBeenCalledTimes(1);
+        if (scenario === 'lost-list-failed') {
+          const retry = await screen.findByRole('button', { name: '現在の状態を確認' });
+          expect(retry).toHaveProperty('disabled', false);
+          expect(screen.getByText('操作結果の確認待ち')).toBeTruthy();
+          expect(screen.getByRole('button', { name: '一覧を更新' })).toHaveProperty('disabled', true);
+          expect(testState.requestedReports).not.toContain('report-b');
+        }
+      } else {
+        expect(await screen.findByDisplayValue('report-b')).toBeTruthy();
+        expect(screen.queryByDisplayValue('report-a')).toBeNull();
+        expect(auditReportView).toHaveBeenCalledWith('organization-1', 'report-b');
+      }
+      expect(testState.router.push).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      testState.calendarApproval = false;
+      testState.reviewDeletePermission = false;
+      vi.unstubAllGlobals();
+    }
   });
 
   const linkedFixture = (name: string) => [{
@@ -2234,6 +2340,41 @@ describe('useRecordForm', () => {
     });
     expect(testState.router.replace).toHaveBeenCalledExactlyOnceWith('/app/history');
   });
+
+  it.each(['handleClose', 'handleApprove', 'handleRemand'] as const)(
+    'returns to the same authorized workday after %s', async handler => {
+      const reportId = '00000000-0000-4000-8000-000000000101';
+      const clientId = '00000000-0000-4000-8000-000000000103';
+      const self = handler === 'handleClose';
+      if (!self) testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };
+      const start = self ? '/app/attendance-v2/me?view=list' : '/app/attendance-v2/work?staff=00000000-0000-4000-8000-000000000104';
+      const path = workSourceHref({ kind: 'visit', clientId, recordId: reportId, origin: null }, '2027-01-07', start);
+      const previous = window.location.href;
+      try {
+        window.history.replaceState(null, '', path!);
+        testState.clientId = clientId;
+        testState.search = window.location.search;
+        testState.reports.set(reportId, deferred());
+        testState.reports.get(reportId)!.resolve(report(reportId, '2027-01-07T02:00:00Z'));
+        const { result } = renderHook(() => useRecordForm());
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        if (!self) {
+          testState.confirm.mockResolvedValueOnce(true);
+          vi.mocked(transitionReports).mockResolvedValueOnce({ ok: true, data: { success: true, updated: 1 } });
+        }
+        await act(async () => { await result.current[handler](); });
+        const navigate = self ? testState.router.replace : testState.router.push;
+        expect(navigate).toHaveBeenCalledOnce();
+        const back = new URL(navigate.mock.calls[0][0], window.location.origin);
+        expect(back.pathname).toBe(start.split('?')[0]);
+        expect(back.searchParams.get('day')).toBe('2027-01-07');
+        expect(back.searchParams.get(self ? 'view' : 'staff')).toBe(start.split('=')[1]);
+        expect(transitionReports).toHaveBeenCalledTimes(self ? 0 : 1);
+      } finally {
+        window.history.replaceState(null, '', previous);
+      }
+    },
+  );
 
   it('closes to the same scoped statistics month without relying on browser history', async () => {
     testState.workspace.currentOrg.effectivePermissions = { management: { reports: true } };

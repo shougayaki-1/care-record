@@ -6,6 +6,9 @@ import { McpReauth } from './reauth';
 
 export const dynamic = 'force-dynamic';
 
+// Match the independent surface radius without importing the client-only theme.
+const independentSurfaceRadius = '16px';
+
 function ConsentMessage({ children }: { children: React.ReactNode }) {
   return <Box component="main" sx={{ height: '100dvh', overflowY: 'auto', bgcolor: 'background.default', py: { xs: 4, sm: 8 }, px: 2 }}>
     <Container maxWidth="sm"><Alert severity="warning">{children}</Alert></Container>
@@ -46,13 +49,13 @@ export default async function McpConsentPage({
   return (
     <Box component="main" sx={{ height: '100dvh', overflowY: 'auto', bgcolor: 'background.default', py: { xs: 4, sm: 8 }, px: 2 }}>
       <Container maxWidth="sm">
-        <Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 }, borderRadius: 2 }}>
+        <Paper variant="outlined" sx={{ p: { xs: 3, sm: 4 }, borderRadius: independentSurfaceRadius }}>
           <Stack spacing={3}>
             <Box>
-              <Typography variant="h5" component="h1" fontWeight="bold" gutterBottom>AIアプリとの接続を確認</Typography>
+              <Typography variant="h5" component="h1" gutterBottom sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AIアプリとの接続を確認</Typography>
               <Typography color="text.secondary">{data.client.name} が CareRecord の読み取り候補機能に接続しようとしています。</Typography>
             </Box>
-            <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+            <Box sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: independentSurfaceRadius }}>
               <Typography variant="subtitle2">接続先</Typography>
               <Typography variant="body2" sx={{ overflowWrap: 'anywhere', mb: 2 }}>{data.redirect_uri}</Typography>
               <Divider sx={{ mb: 2 }} />

@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
-import { IconButton, InputAdornment, TextField, type TextFieldProps } from '@mui/material';
+import { IconButton, InputAdornment, TextField, Tooltip, type TextFieldProps } from '@mui/material';
 
 type MonthFieldProps = Omit<TextFieldProps, 'type'>;
 
@@ -11,9 +11,10 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
 
   const openPicker = () => {
     const input = inputRef.current;
-    if (!input) return;
-    if (typeof input.showPicker === 'function') input.showPicker();
-    else input.focus();
+    if (!input || input.disabled || input.readOnly) return;
+    if (typeof input.showPicker !== 'function') { input.focus(); return; }
+    try { input.showPicker(); }
+    catch { input.focus(); }
   };
 
   return (
@@ -23,9 +24,12 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
       inputRef={inputRef}
       onClick={(event) => {
         props.onClick?.(event);
-        openPicker();
+        if (!event.defaultPrevented) openPicker();
       }}
-      sx={{ bgcolor: 'background.paper', ...sx }}
+      sx={[{
+        bgcolor: 'background.paper',
+        '& input::-webkit-calendar-picker-indicator': { display: 'none' },
+      }, ...(Array.isArray(sx) ? sx : [sx])]}
       slotProps={{
         ...slotProps,
         inputLabel: { shrink: true, ...slotProps?.inputLabel },
@@ -33,7 +37,8 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
           ...slotProps?.input,
           endAdornment: (
             <InputAdornment position="end">
-              <IconButton
+              <Tooltip title="対象月をカレンダーから選択"><span><IconButton
+                disabled={props.disabled}
                 edge="end"
                 size="small"
                 aria-label="対象月をカレンダーから選択"
@@ -44,7 +49,7 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
                 }}
               >
                 <CalendarMonthIcon fontSize="small" />
-              </IconButton>
+              </IconButton></span></Tooltip>
             </InputAdornment>
           ),
         },

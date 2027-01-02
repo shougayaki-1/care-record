@@ -9,6 +9,8 @@ import { useContext, useLayoutEffect } from 'react';
 import { RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
+import { useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
+import { destinations } from '@/features/attendance/navigation';
 
 const state = vi.hoisted(() => ({
   pathname: '/app',
@@ -18,6 +20,7 @@ const state = vi.hoisted(() => ({
   unread: 2,
   orgList: [] as Workspace[],
   switchOrg: vi.fn(),
+  routerPush: vi.fn(),
   pendingSelection: false,
   listener: undefined as (() => void) | undefined,
   from: vi.fn(),
@@ -26,6 +29,7 @@ const state = vi.hoisted(() => ({
   count: vi.fn(),
   list: vi.fn(),
   markRead: vi.fn(),
+  access: vi.fn(),
   getSession: vi.fn(),
   status: undefined as ((status: string) => void) | undefined,
   subscribe: vi.fn(),
@@ -36,10 +40,12 @@ vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ orgList: state.orgList, currentOrg: state.workspace, switchOrg: state.switchOrg, userId: state.userId, workspaceSelectionPending: state.pendingSelection }),
 }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: state.routerPush, replace: vi.fn() }),
   usePathname: () => state.pathname,
   useSearchParams: () => new URLSearchParams(state.query),
 }));
+vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access }));
+vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
 vi.mock('@/components/auth/IdleTimeout', () => ({ default: () => null }));
 vi.mock('@/utils/clientLogout', () => ({ logoutAndRedirect: vi.fn() }));
 vi.mock('@/app/actions/user', () => ({ markNotificationRead: state.markRead, setLastOrganization: vi.fn() }));
@@ -66,6 +72,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 import AppLayout from './AppLayout';
+import { PeopleViewNavigation } from './PeopleViewNavigation';
 import { logoutAndRedirect } from '@/utils/clientLogout';
 
 beforeEach(() => {
@@ -404,6 +411,15 @@ describe('workspace menu while editing', () => {
     expect(logoutAndRedirect).not.toHaveBeenCalled();
     expect(screen.getByRole('menuitem', { name: 'このままログアウト' })).toBeTruthy();
   });
+  it('uses the same unsaved-record guard from the menu search', async () => {
+    render(view());
+    const user = userEvent.setup();
+    const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(search, '自分の履歴');
+    await user.click(await screen.findByRole('option', { name: '自分の履歴' }));
+    expect(guard).toHaveBeenCalledWith('/app/history');
+    expect(state.routerPush).not.toHaveBeenCalled();
+  });
   it('keeps an unfinished record mounted on same-workspace selection', async () => {
     render(view());
     await select(current.name);
@@ -450,6 +466,7 @@ it('withholds the protected page while workspace selection is unresolved but kee
 describe('workspace drawer navigation', () => {
   beforeEach(() => {
     state.pathname = '/app/reports';
+    state.access.mockResolvedValue({ ok: true, data: {} });
     state.workspace = { id: 'org-fixture', name: '事業所', role: 'member', effectivePermissions: FULL_PERMISSIONS };
     window.localStorage.removeItem('care-record-sidebar-open');
   });
@@ -459,7 +476,7 @@ describe('workspace drawer navigation', () => {
     ['/app/reports', 'status=unapproved&orderBy=start_at', '未承認・差戻し'],
     ['/app/reports', 'status=unapproved&period=current_month', '今月の記録'],
     ['/app/reports', 'status=unapproved&period=current_month&shiftId=fixture&view=export', '帳票・出力'],
-    ['/app/settings', 'tab=rules', '事業所設定'],
+    ['/app/settings', 'tab=rules', '設定'],
     ['/app/statistics', 'month=2026-12&tab=staff', '統計・予実管理'],
   ])('marks a single current destination for %s?%s', async (path, query, label) => {
     state.pathname = path;
@@ -467,6 +484,44 @@ describe('workspace drawer navigation', () => {
     render(application());
     await screen.findByRole('button', { name: '通知（未読2件）' });
     expect(screen.getAllByRole('link', { current: 'page' }).map(link => link.textContent)).toEqual([label]);
+  });
+
+  it('searches only authorized menu entries and preserves the existing destination', async () => {
+    const user = userEvent.setup();
+    const view = render(application());
+    const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(search, '今月の記録');
+    await user.click(await screen.findByRole('option', { name: '今月の記録' }));
+    expect(state.routerPush).toHaveBeenCalledWith('/app/reports?period=current_month');
+    await user.type(search, 'ログ');
+    await user.click(await screen.findByRole('option', { name: '操作履歴' }));
+    expect(state.routerPush).toHaveBeenCalledWith('/app/logs');
+
+    // Changing permissions remounts the existing scope; old search results must
+    // not be selectable, including on the otherwise unchanged header.
+    state.workspace = { ...state.workspace!, effectivePermissions: EMPTY_PERMISSIONS };
+    view.rerender(application());
+    const restricted = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(restricted, '今月の記録');
+    expect(await screen.findByText('該当するメニューがありません')).toBeTruthy();
+    expect(screen.queryByRole('option', { name: '今月の記録' })).toBeNull();
+
+    state.pendingSelection = true;
+    view.rerender(application());
+    expect(screen.queryByRole('combobox', { name: 'メニューを検索' })).toBeNull();
+  });
+
+  it('includes the existing manual destination and opens it in a separate tab', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      const user = userEvent.setup();
+      render(application());
+      const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+      await user.type(search, 'マニュアル');
+      await user.click(await screen.findByRole('option', { name: 'マニュアル' }));
+      expect(open).toHaveBeenCalledWith('/manual', '_blank', 'noopener,noreferrer');
+      expect(state.routerPush).not.toHaveBeenCalled();
+    } finally { open.mockRestore(); }
   });
 
   it('does not identify a shift-specific list as a drawer mode', async () => {
@@ -516,10 +571,10 @@ describe('workspace drawer navigation', () => {
         await user.keyboard('{Enter}');
       }
       const check = (links: string[], selected?: string) => {
-        const visible = screen.queryAllByRole('link', { name: /^(ログ|バックアップ閲覧)$/ });
+        const visible = screen.queryAllByRole('link', { name: /^(操作履歴|バックアップ閲覧)$/ });
         expect(visible.map(link => link.getAttribute('href'))).toEqual(links);
         expect(screen.queryByRole('link', { current: 'page' })?.getAttribute('href')).toBe(selected);
-        expect(visible[0]?.closest('ul')?.previousElementSibling?.textContent).toBe(links.length ? '管理' : undefined);
+        expect(visible[0]?.closest('ul')?.previousElementSibling?.textContent).toBe(links.length ? '設定・運用' : undefined);
       };
       check([]);
       expect(screen.queryByText('Application')).toBeNull();
@@ -542,39 +597,147 @@ describe('workspace drawer navigation', () => {
       management('second', true, true);
       view.rerender(application());
       check(['/app/logs', '/app/backup'], '/app/logs');
-      screen.getByRole('link', { name: 'ログ' }).focus();
+      screen.getByRole('link', { name: '操作履歴' }).focus();
       await user.tab();
       expect(document.activeElement).toBe(screen.getByRole('link', { name: 'バックアップ閲覧' }));
       management('second', false, false);
       view.rerender(application());
       check([]);
-      expect(screen.queryByText('管理')).toBeNull();
+      expect(screen.queryByText('事業所管理')).toBeNull();
       const permissions = state.workspace!.effectivePermissions;
       state.workspace = { ...state.workspace!, effectivePermissions: {
         ...permissions, management: { ...permissions.management, roles: true },
       } };
       view.rerender(application());
-      expect(screen.queryByText('管理')).toBeNull();
+      expect(screen.getByRole('link', { name: '職員・アカウント管理' }).getAttribute('href')).toBe('/app/settings/roles');
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('operates the mobile drawer group independently from the desktop group', async () => {
+  it('shows only the role view with a role-only grant and keeps the parent settings guard', async () => {
+    state.workspace = { ...state.workspace!, effectivePermissions: {
+      ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, roles: true },
+    } };
+    state.pathname = '/app/settings/roles';
+    const peoplePage = () => <ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}>
+      <h1>Application</h1><PeopleViewNavigation />
+    </AppLayout></ThemeProvider>;
+    const view = render(peoplePage());
+    const title = await screen.findByRole('heading', { name: 'Application' });
+    const nav = screen.getByRole('navigation', { name: '職員・アカウント管理' });
+    expect(title.nextElementSibling).toBe(nav);
+    expect(screen.getByRole('link', { name: 'ロール・権限' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link', { name: /^(職員|アカウント|事業所設定|設定)$/ })).toBeNull();
+    for (const path of ['/app/settings', '/app/accounts', '/app/staff']) {
+      state.pathname = path;
+      view.rerender(peoplePage());
+      expect(screen.queryByText('Application')).toBeNull();
+    }
+  });
+
+  it('groups attendance and payroll work together and keeps one authorized settings entrance', async () => {
+    state.access.mockResolvedValue({ ok: true, data: {
+      staffId: 'staff-fixture', own: true, attendance: true, payroll_manage: true, work_settings: true,
+    } });
+    render(application());
+    const work = await screen.findByRole('link', { name: '勤怠管理' });
+    const management = work.closest('ul')!;
+    expect(management.previousElementSibling?.textContent).toBe('勤怠・シフト');
+    expect(Array.from(management.querySelectorAll('a'), item => item.textContent)).toEqual(['マイ勤怠', 'シフト管理', '勤怠管理', '給与管理']);
+    expect(screen.getByRole('link', { name: 'マイ勤怠' }).closest('ul')).toBe(management);
+    const settings = screen.getByRole('link', { name: '設定' });
+    expect(settings.getAttribute('href')).toBe('/app/settings');
+    expect(settings.closest('ul')?.previousElementSibling?.textContent).toBe('設定・運用');
+    expect(screen.queryByRole('link', { name: '勤怠・給与設定' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '事業所設定' })).toBeNull();
+  });
+
+  it('keeps specialist-only settings access direct and both authorized search destinations available', async () => {
+    state.pathname = '/app/attendance-v2/settings/work';
+    state.access.mockResolvedValue({ ok: true, data: { work_settings: true } });
+    const user = userEvent.setup();
+    const view = render(application());
+    const settings = await screen.findByRole('link', { name: '設定' });
+    await waitFor(() => expect(settings.getAttribute('aria-current')).toBe('page'));
+    expect(settings.getAttribute('href')).toBe('/app/settings');
+    const search = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(search, '勤怠・給与設定');
+    await user.click(await screen.findByRole('option', { name: '勤怠・給与設定' }));
+    expect(state.routerPush).toHaveBeenCalledWith('/app/attendance-v2/settings');
+    await user.type(search, '事業所設定');
+    await user.click(await screen.findByRole('option', { name: '事業所設定' }));
+    expect(state.routerPush).toHaveBeenCalledWith('/app/settings');
+
+    state.workspace = { ...state.workspace!, effectivePermissions: EMPTY_PERMISSIONS };
+    view.rerender(application());
+    const specialist = await screen.findByRole('link', { name: '設定' });
+    expect(specialist.getAttribute('href')).toBe('/app/attendance-v2/settings');
+    expect(specialist.getAttribute('aria-current')).toBe('page');
+    const restricted = await screen.findByRole('combobox', { name: 'メニューを検索' });
+    await user.type(restricted, '事業所設定');
+    expect(await screen.findByText('該当するメニューがありません')).toBeTruthy();
+    expect(screen.queryByRole('option', { name: '事業所設定' })).toBeNull();
+  });
+
+  it('keeps independent shifts and direct-only group access out of the attendance and payroll menu', async () => {
+    state.access.mockResolvedValue({ ok: true, data: { publishedTotal: true, any_payroll_read: true } });
+    const view = render(application());
+    expect(await screen.findByRole('link', { name: '給与管理' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '自分のシフト' }).getAttribute('href')).toBe('/app/shifts/my');
+    expect(screen.queryByRole('link', { name: /マイ勤怠|勤怠管理|公開集計/ })).toBeNull();
+    state.pathname = '/app/clients';
+    view.rerender(application());
+    expect(state.access).toHaveBeenCalledExactlyOnceWith('org-fixture');
+  });
+
+  it.each([
+    ['/app/statistics', true, true, true],
+    ['/app/statistics', true, false, true],
+    ['/app/statistics', false, false, true],
+    ['/app/reports', true, true, false],
+  ])('checks the necessary direct mobile permission scope for %s, allowed=%s, all=%s', async (pathname, allowed, allStaff, shouldRead) => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
+    }));
+    try {
+      state.pathname = pathname;
+      state.access.mockResolvedValue({ ok: true, data: { attendance: allStaff, any_attendance: allowed && !allStaff } });
+      // This is the same menu permission context consumed by StatisticsPage.
+      function Probe() {
+        const menu = useAttendanceMenu();
+        return <span>{!menu ? '未確認' : menu.paths.has(destinations.work)
+          ? (menu.allStaffAttendance ? '全体の勤務導線' : '限定された勤務導線') : '勤務導線なし'}</span>;
+      }
+      render(<ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}><Probe /></AppLayout></ThemeProvider>);
+      await screen.findByRole('button', { name: '通知（未読2件）' });
+      expect(screen.queryByRole('navigation', { name: '業務メニュー' })).toBeNull();
+      if (shouldRead) {
+        await screen.findByText(allowed ? (allStaff ? '全体の勤務導線' : '限定された勤務導線') : '勤務導線なし');
+        expect(state.access).toHaveBeenCalledExactlyOnceWith('org-fixture');
+      } else {
+        expect(screen.getByText('未確認')).toBeTruthy();
+        expect(state.access).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('mounts one mobile drawer and operates its report group from the keyboard', async () => {
     vi.stubGlobal('matchMedia', (media: string) => ({
       media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {},
     }));
     try {
       const user = userEvent.setup();
       render(application());
-      const desktopToggle = screen.getByRole('button', { name: '提供記録一覧' });
+      expect(screen.queryByRole('button', { name: '提供記録一覧' })).toBeNull();
       await user.click(await screen.findByRole('button', { name: 'メニューを開く' }));
       const mobileToggle = await screen.findByRole('button', { name: '提供記録一覧' });
-      expect(mobileToggle.getAttribute('aria-controls')).not.toBe(desktopToggle.getAttribute('aria-controls'));
+      expect(document.getElementById(mobileToggle.getAttribute('aria-controls')!)).toBeTruthy();
       mobileToggle.focus();
       await user.keyboard(' ');
       expect(mobileToggle.getAttribute('aria-expanded')).toBe('false');
-      expect(desktopToggle.getAttribute('aria-expanded')).toBe('true');
       await user.keyboard('{Enter}');
       expect(mobileToggle.getAttribute('aria-expanded')).toBe('true');
       expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/app/reports');
@@ -589,8 +752,9 @@ describe('workspace drawer navigation', () => {
     const toggle = await screen.findByRole('button', { name: '提供記録一覧' });
     const target = document.getElementById(toggle.getAttribute('aria-controls')!);
     expect(target?.contains(screen.getByRole('link', { name: '全件表示' }))).toBe(true);
+    expect(target?.contains(screen.getByRole('link', { name: '帳票・出力' }))).toBe(true);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    screen.getByRole('link', { name: 'シフト管理' }).focus();
+    screen.getByRole('link', { name: '保存した訂正案' }).focus();
     await user.tab();
     expect(document.activeElement).toBe(toggle);
     await user.keyboard('{Enter}');

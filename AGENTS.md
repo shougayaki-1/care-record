@@ -14,6 +14,8 @@
 
 ## 最初に読む正本
 
+- UI/UX改善の業務・残差の正本: [業務体験優先の全体UX改善](docs/ui-operation-layout/README.md)。形式の統一ではなく業務完遂を優先する。
+
 - 全体ルールとコマンド: `CLAUDE.md`
 - 承認済みの意思決定（他文書と矛盾する場合の優先文書）: `docs/system-decisions.md`
 - 構成と実装状況: `docs/architecture.md`、`docs/feature-overview.md`、`docs/implementation-gap-plan.md`
@@ -72,6 +74,8 @@
 - PR merge 後の不要branchは削除する。削除前にopen PR、worker、worktree、配備設定の参照を確認し、remote branchの削除は明示承認を得て行う。GitHubの `delete_branch_on_merge` による自動削除はrepository設定に従う。
 - staging / release / deployment 用 branch を設ける場合は、用途を `AGENTS.md` または deployment documentation に明示し、通常の feature branch と区別する。既存 `staging` は現役の配備参照がないと確認できるまで削除しない。
 
+- `integration/ui-ux-v5-836` は #836 の各実装PRを非本番で統合・検証する一時ブランチ。配備先の変更や本番反映は別に扱う。
+
 ### Before finishing work
 
 作業終了時に `git status`、現在 branch 名、base に使った `origin/main` SHA、PR 番号、main へ merge 済みか、branch 削除可能かを確認し、最終報告に含める。
@@ -99,6 +103,19 @@
 - 色は theme token を使い、product color の literal を追加しない。MUI v7 では `slotProps` を使い、deprecated な `InputProps` 系 API を新規利用しない。
 - 共通 UI を追加・変更したら Storybook story も更新し、`npm run test:ui` を実行する。
 - React Compiler が有効なため、`useMemo` / `useCallback` を習慣的に追加しない。
+
+### 第5版の業務導線と採用済み Material デザイン
+
+- 値と表現の対応は `docs/ui-system.md`、例外は `docs/ui-exceptions.md` を参照する。既存の `src/theme.ts` の意味トークン、`src/components/ui` の共通部品、業務画面の配置の順で適用する。モックの CSS の移植、独自テーマ、二重トークンを避ける。
+- MUI 7のライトテーマ `createTheme({ cssVariables: true })` と nonce 付き App Router provider を維持する。CSS は生成された `--mui-*` を読む。既定値は `defaultProps`、共通スロットは `styleOverrides`、props 別の表現は `variants` に置く。
+- ブランド #2255CC は主操作・選択・フォーカスに使う。赤は失敗・破壊操作、警告色は対応が必要な注意に限り、理由や再試行方法を添える。承認・確定・公開・在籍・職種・雇用・ロールは状態名を無地で表示し、色札や反復アイコンを避ける。削除可能な選択チップの操作は残す。シフトやグラフの識別色には種別・日時・系列名・数値も添える。
+- 主操作だけを塗り、副操作は枠、補助操作は文字にする。閲覧だけの面に主操作を増やさない。ボタン・検索・単行入力・選択ナビは左右半円（テーマの capsule: 999px）、作業面・表・構造Paper・全画面ダイアログはフラット（0px）。独立した操作面・カード16px、複数行入力12px、通常ダイアログとアカウントメニュー20px。MUI sx の数値は shape の倍率なので capsule は文字列の長さを使う。スイッチ・ラジオの形、アイコン単独操作の名称、無効状態と再送防止を守る。
+- 本文1rem、補助0.875rem。ページ見出し1.125rem・500、サイドバー1rem・48px行高、カテゴリ0.875rem。ヘッダー・ナビ・作業面は白で連続させ、外周の右下余白・枠は設けない。PCはボタン40、入力40、行52・二行58、タッチは48×48を基本目標、入力48、操作行56・二行64 CSS pxを目安にする。最低44pxの操作領域を維持する。`any-pointer: coarse` を優先し、長文や200%文字で自然に伸ばす。WebKit の選択欄は実寸・フォーカスを確認する。
+- 同じ業務を一つの作業面にまとめ、見出し・余白・罫線で区切る。カードの入れ子、不要な行ごとの囲み、常時の影、過度な強調を避ける。記録作成の選択面や履歴カードなど独立した対象には適切な余白と押下面を確保する。関連する詳細・原本を広幅で並べ、入力と設定の読み幅を守る。狭幅・色なし・キーボードでも選択とフォーカス、戻り先が分かるようにする。
+- UIの統一は役割の統一。タイトル直下のビュー切替は下線タブを基準とし、業務間の入口と画面内選択を混ぜない。月移動・更新・明確な編集アイコンには名称とTooltipを、正式処理・破壊操作には明確な文字を残す。情報の意味・状態・保存単位・必要な区切り線を維持し、業務の目的から配置を決める。詳しくは docs/ui-system.md の業務UX規則。
+- 既存の DataTable・専用表を活かし、サーバーの絞り込み、ページング、明示選択を維持する。Data Grid や全件取得を追加しない。詳細は名前のあるボタン・リンクで開く。幅だけの変更で取得を増やさない。
+- 復帰は既存セッションと事業所の範囲で、対象者、月・日、条件、行、スクロール、フォーカスを保つ。権限失効後のデータや一括操作対象を復元せず、機密情報の永続化、オフライン保存・再送を加えない。各ペインは同じ編集・認可の経路を使い、API・DB・計算・履歴・認可を見た目のために変えない。
+- 変更した業務は同じデータ・実効幅・状態で比較し、完遂できた操作と未確認範囲を報告する。既存 Story に状態差を示し、下記の検証を使う。新たな画面別画像CIや承認手続は設けない。
 
 ## Server Action の標準パターン
 

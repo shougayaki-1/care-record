@@ -5,8 +5,10 @@
  */
 type Scope = { userId: string; organizationId: string };
 type RecordScope = Scope & { clientId: string; reportId: string; draftKey: string };
-type Active = RecordScope & { month: string; expiresAt: number };
-type Pending = Scope & { token: string; month: string; expiresAt: number };
+type StatisticsView = 0 | 1 | 2;
+type Location = { month: string; tabIndex: StatisticsView };
+type Active = RecordScope & Location & { expiresAt: number };
+type Pending = Scope & Location & { token: string; expiresAt: number };
 let active: Active | undefined;
 let pending: Pending | undefined;
 
@@ -24,12 +26,12 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const ACTIVE_MS = 30 * 60 * 1000;
 const PENDING_MS = 30 * 1000;
 
-export function rememberStatisticsRecordReturn(scope: RecordScope, month: string): boolean {
+export function rememberStatisticsRecordReturn(scope: RecordScope, month: string, tabIndex: StatisticsView = 2): boolean {
   active = undefined;
   pending = undefined;
   if (!scope.userId || !scope.organizationId || !uuid.test(scope.clientId) || !uuid.test(scope.reportId)
-    || !uuid.test(scope.draftKey) || !isSelectableStatisticsMonth(month)) return false;
-  active = { ...scope, month, expiresAt: Date.now() + ACTIVE_MS };
+    || !uuid.test(scope.draftKey) || !isSelectableStatisticsMonth(month) || ![0, 1, 2].includes(tabIndex)) return false;
+  active = { ...scope, month, tabIndex, expiresAt: Date.now() + ACTIVE_MS };
   return true;
 }
 
@@ -49,11 +51,11 @@ export function completeStatisticsRecordReturn(scope: RecordScope): string | nul
   } catch {
     return null;
   }
-  pending = { userId: scope.userId, organizationId: scope.organizationId, month: entry.month, token, expiresAt: Date.now() + PENDING_MS };
+  pending = { userId: scope.userId, organizationId: scope.organizationId, month: entry.month, tabIndex: entry.tabIndex, token, expiresAt: Date.now() + PENDING_MS };
   return `/app/statistics?recordReturn=${token}`;
 }
 
-export function takeStatisticsRecordReturn(scope: Scope, token: string | null): string | null {
+export function takeStatisticsRecordReturnLocation(scope: Scope, token: string | null): Location | null {
   if (!pending || pending.expiresAt <= Date.now()) {
     pending = undefined;
     return null;
@@ -61,7 +63,11 @@ export function takeStatisticsRecordReturn(scope: Scope, token: string | null): 
   if (token !== pending.token) return null;
   const entry = pending;
   pending = undefined;
-  return entry.userId === scope.userId && entry.organizationId === scope.organizationId ? entry.month : null;
+  return entry.userId === scope.userId && entry.organizationId === scope.organizationId ? { month: entry.month, tabIndex: entry.tabIndex } : null;
+}
+
+export function takeStatisticsRecordReturn(scope: Scope, token: string | null): string | null {
+  return takeStatisticsRecordReturnLocation(scope, token)?.month ?? null;
 }
 
 /** Reuse only the unconsumed receipt issued by this navigation attempt. */

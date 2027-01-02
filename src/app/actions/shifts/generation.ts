@@ -50,10 +50,15 @@ export async function previewShiftsForMonth(organizationId: string, yearMonth: s
           `).eq('organization_id', organizationId).is('deleted_at', null);
 
           if (patternsError) throw sanitizeDbError(patternsError, 'action.shift-generation.patterns');
-          if (!patterns || patterns.length === 0) return { total: 0, details: [] };
+          if (!patterns || patterns.length === 0) return { total: 0, details: [], occurrences: [] };
 
           let totalNewCount = 0;
           const details: { title: string; count: number; isOvernight: boolean }[] = [];
+          // A preview identifies a pattern occurrence, not a saved shift.
+          // Use the recurrence and date/time computation already used by the formal generator.
+          const previewOccurrences: {
+              key: string; day: string; title: string; startAt: string; endAt: string; isOvernight: boolean;
+          }[] = [];
 
           for (const p of patterns) {
               const ruleStr = buildPatternRuleString(year, month, p.start_time, p.rrule);
@@ -69,6 +74,15 @@ export async function previewShiftsForMonth(organizationId: string, yearMonth: s
                       || (p.effective_until && baseJstDateStr > p.effective_until)) {
                       return;
                   }
+                  const { startAt, endAt } = computeOccurrenceDateTimes(
+                      dateJST.getUTCFullYear(), dateJST.getUTCMonth() + 1, dateJST.getUTCDate(), p.start_time, p.end_time,
+                  );
+                  previewOccurrences.push({
+                      key: patternDateKey(p.id, baseJstDateStr),
+                      day: baseJstDateStr,
+                      title: p.title ?? '',
+                      startAt, endAt, isOvernight,
+                  });
                   totalNewCount += 1;
                   patternCount += 1;
               });
@@ -82,7 +96,8 @@ export async function previewShiftsForMonth(organizationId: string, yearMonth: s
 
           return {
               total: totalNewCount,
-              details
+              details,
+              occurrences: previewOccurrences.sort((a, b) => a.startAt.localeCompare(b.startAt) || a.key.localeCompare(b.key)),
           };
       } catch (e) {
           logError('Preview Calculation Error', { organizationId, error: serializeError(e) });

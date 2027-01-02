@@ -70,15 +70,16 @@ function McpShiftReadSettingsForOrg({ organizationId }: { organizationId: string
     finally { setSaving(false); }
   }
 
-  return <Box sx={{ mt: 3, p: { xs: 2, sm: 4 }, borderRadius: 1 }}>
-    <Typography variant="h6" fontWeight="bold" gutterBottom>AIアプリからのシフト参照</Typography>
+  return <Box component="section" sx={{ minWidth: 0, py: { xs: 1, sm: 1.5 } }}>
+    <Typography component="h2" variant="h6" gutterBottom>AIアプリからのシフト参照</Typography>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>AIアプリに権限内のシフト・担当者情報を提供します。事業所ごとに提供条件を確認してから有効にしてください。確認結果と根拠には個人情報や秘密情報を入力しないでください。</Typography>
     {loading ? <CircularProgress size={24} aria-label="AIシフト参照の設定を読み込み中" /> : loadError || enabled === null ? <Alert severity="error" action={
       <AppButton intent="secondary" variant="text" size="small" onClick={retryLoad} aria-label="AIシフト参照の設定取得を再試行">設定取得を再試行</AppButton>
     }>設定を取得できませんでした。</Alert> : <Stack spacing={2}>
       <Alert severity={enabled ? 'success' : 'info'}>事業所の設定: {enabled ? '有効' : '停止中'}。環境全体の設定によっては利用できない場合があります。停止しても既存のシフトは保持されます。</Alert>
+      {enabled && <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト参照を停止' : '確認して有効化'}</AppButton></Box>}
       {fields.map(([key, label]) => <AppTextField key={key} label={`${label}の確認結果・根拠`} value={conditions[key]} onChange={event => setConditions({ ...conditions, [key]: event.target.value })} slotProps={{ htmlInput: { maxLength: 500 } }} disabled={saving} multiline />)}
-      <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト参照を停止' : '確認して有効化'}</AppButton></Box>
+      {!enabled && <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト参照を停止' : '確認して有効化'}</AppButton></Box>}
     </Stack>}
   </Box>;
 }

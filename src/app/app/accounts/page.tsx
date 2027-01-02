@@ -1,31 +1,39 @@
 'use client';
-import { useCallback, useState, useTransition, type SyntheticEvent } from 'react';
-import { Box, Alert, CircularProgress, LinearProgress, Tabs, Tab } from '@/components/ui/mui';
+import { useCallback } from 'react';
+import { Box, Alert, CircularProgress } from '@/components/ui/mui';
 import { AppButton, InnerPageHeader, PageBody, PageLayout } from '@/components/ui';
-import KeyIcon from '@mui/icons-material/Key';
+import { supabase } from '@/lib/supabase';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
-import { useWorkspace } from '@/context/WorkspaceContext';
+import { useWorkspace, type Workspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { getAccountOverview, getOrgRoles, getInviteStaffCandidates } from '@/app/actions/accounts';
 import { checkManagementPermission } from '@/utils/permissions';
-import RoleManagementPanel from '@/components/roles/RoleManagementPanel';
 import { useFetchData } from '@/hooks/useFetchData';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { AccountOperations } from './AccountOperations';
 import type { AccountsData, AccountProfile } from './types';
+import { PeopleViewNavigation } from '@/components/layout/PeopleViewNavigation';
 
 const initialAccountsData: AccountsData = { accountList: [], currentUserId: '', availableRoles: [], inviteStaffCandidates: [] };
 export default function AccountsPage() {
-  const { currentOrg, loading: wsLoading, refreshWorkspace } = useWorkspace();
+  const { currentOrg, userId, loading, workspaceSelectionPending } = useWorkspace();
+  if (loading || workspaceSelectionPending || !currentOrg) return <Box p={5} textAlign="center"><CircularProgress /></Box>;
+  if (!checkManagementPermission(currentOrg.effectivePermissions, 'accounts')) return <Alert severity="warning">アカウントを表示できません。</Alert>;
+  return <Accounts key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions])} currentOrg={currentOrg} />;
+}
+
+function Accounts({ currentOrg }: { currentOrg: Workspace }) {
+  const { refreshWorkspace } = useWorkspace();
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<'accounts' | 'roles'>('accounts');
-  const [isPending, startTransition] = useTransition();
   const fetchAccountsData = useCallback(async (): Promise<AccountsData> => {
-    if (!currentOrg) return initialAccountsData;
-    const [overview, orgRoles, staffCandidates] = await Promise.all([
+    const [overview, orgRoles, staffCandidates, links] = await Promise.all([
       readActionResult(getAccountOverview(currentOrg.id)),
       readActionResult(getOrgRoles(currentOrg.id)),
       readActionResult(getInviteStaffCandidates(currentOrg.id)),
+      checkManagementPermission(currentOrg.effectivePermissions, 'staffs')
+        ? supabase.from('staffs').select('id, name, user_id').eq('organization_id', currentOrg.id)
+          .is('deleted_at', null).not('user_id', 'is', null)
+        : null,
     ]);
     // fetchedUserId をローカル変数で保持し sort に使うことで
     // currentUserId state への依存を断ち、二重フェッチループを防ぐ
@@ -47,6 +55,8 @@ export default function AccountsPage() {
       currentUserId: fetchedUserId,
       availableRoles: orgRoles,
       inviteStaffCandidates: staffCandidates,
+      staffLinks: links?.data ?? undefined,
+      staffLinksFailed: Boolean(links?.error),
     };
   }, [currentOrg]);
 
@@ -55,29 +65,19 @@ export default function AccountsPage() {
     error: fetchError,
     loading: isFetching,
     refetch: fetchData,
-  } = useFetchData(fetchAccountsData, initialAccountsData, !wsLoading && Boolean(currentOrg), () => {
+  } = useFetchData(fetchAccountsData, initialAccountsData, true, () => {
     showToast('データの取得に失敗しました', 'error');
-  }, currentOrg?.id);
+  }, currentOrg.id);
 
-  const handleTabChange = (_: SyntheticEvent, value: 'accounts' | 'roles') => startTransition(() => setActiveTab(value));
-  if (wsLoading || !currentOrg) return <Box p={5} textAlign="center"><CircularProgress /></Box>;
-  const canManageAccounts = checkManagementPermission(currentOrg.effectivePermissions, 'accounts');
-  const canManageRoles = checkManagementPermission(currentOrg.effectivePermissions, 'roles');
   return <PageLayout>
-    <InnerPageHeader icon={<KeyIcon />} title="アカウント・権限管理" />
-    <PageBody>
-      {currentOrg.role === 'owner' && <AppButton href="/app/accounts/attendance" variant="outlined" sx={{ mb: 2 }}>
-        勤怠・給与の権限
-      </AppButton>}
-      {fetchError != null && <Alert severity="error" action={needsActionRecovery(fetchError) ? <RecoveryLogoutButton /> : <AppButton variant="text" intent="secondary" onClick={() => void fetchData()}>再試行</AppButton>}>{getActionErrorMessage(fetchError)}</Alert>}
-      {canManageRoles && <Box sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', px: { xs: 0, sm: 1 }, pt: 1 }}>
-        {isPending && <LinearProgress />}
-        <Tabs value={activeTab} onChange={handleTabChange} variant="scrollable" allowScrollButtonsMobile>
-          <Tab label="アカウント" value="accounts" /><Tab label="ロール管理" value="roles" />
-        </Tabs>
-      </Box>}
-      {fetchError == null && <AccountOperations key={`${currentOrg.id}:${accountsData.currentUserId}`} currentOrg={currentOrg} data={accountsData} isFetching={isFetching} canManageAccounts={canManageAccounts} visible={activeTab === 'accounts'} onSuccess={fetchData} refreshWorkspace={refreshWorkspace} />}
-      {activeTab === 'roles' && canManageRoles && <RoleManagementPanel embedded onRolesChanged={fetchData} />}
+    <InnerPageHeader title="職員・アカウント管理" titleComponent="h1" />
+    <PeopleViewNavigation />
+    <PageBody maxWidth={false} data-directory-scroll>
+      {fetchError != null ? <Alert severity="error" action={needsActionRecovery(fetchError) ? <RecoveryLogoutButton /> :
+        <AppButton variant="text" intent="secondary" onClick={() => void fetchData()}>再試行</AppButton>}>
+        {getActionErrorMessage(fetchError)}
+      </Alert> : <AccountOperations key={accountsData.currentUserId} currentOrg={currentOrg} data={accountsData}
+        isFetching={isFetching} onSuccess={fetchData} refreshWorkspace={refreshWorkspace} />}
     </PageBody>
   </PageLayout>;
 }

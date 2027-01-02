@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import LogsPage from './page';
 
-const state = vi.hoisted(() => ({ org: { id: 'A' }, actor: 'one', read: vi.fn(), csv: vi.fn() }));
+const state = vi.hoisted(() => ({ org: { id: 'A' }, actor: 'one', read: vi.fn(), csv: vi.fn(), cloud: vi.fn() }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.org, userId: state.actor, loading: false }) }));
 vi.mock('@/utils/permissions', () => ({ checkManagementPermission: () => true }));
-vi.mock('@/app/actions/organization', () => ({ getAuditLogs: state.read, exportAuditLogsCsv: state.csv }));
+vi.mock('@/app/actions/organization', () => ({ getAuditLogs: state.read, exportAuditLogsCsv: state.csv, listCloudLogEntries: state.cloud }));
 const result = (id: string) => ({ ok: true, data: [{ id, action_type: id, created_at: '2026-01-01' }] });
 const csv = () => screen.getByRole('button', { name: 'CSVエクスポート' }) as HTMLButtonElement;
 const apply = () => fireEvent.click(screen.getByRole('button', { name: '絞り込み' }));
@@ -24,6 +24,7 @@ it.each([true, false])('keeps the latest range after an older response, failure=
   const late = Promise.withResolvers<unknown>();
   state.read.mockReturnValueOnce(late.promise).mockResolvedValueOnce(result('latest'));
   from('2020-01-01');
+  expect(screen.getByText('一覧は前回取得した期間の結果です。')).toBeTruthy();
   expect(csv().disabled).toBe(true);
   fireEvent.click(csv());
   expect(state.csv).not.toHaveBeenCalled();
@@ -79,4 +80,37 @@ it('discards pending exports and rows on A–B–A and actor changes', async () 
   }
   await act(async () => late.resolve({ ok: true, data: { filename: 'old.csv', csv: '' } }));
   expect(click).not.toHaveBeenCalled();
+});
+
+it('does not claim that no system logs exist while loading or after a failure', async () => {
+  const pending = Promise.withResolvers<unknown>();
+  state.cloud.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ok: true, data: [] });
+  render(<LogsPage />);
+  await screen.findByText('initial');
+  expect(screen.getByRole('tabpanel', { name: '操作履歴' })).toBeTruthy();
+  expect(state.cloud).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab', { name: 'システム稼働ログ' }));
+  expect(screen.getByRole('tabpanel', { name: 'システム稼働ログ' })).toBeTruthy();
+  expect(screen.getByText('運用確認用です。業務上の操作履歴とは別の記録を表示します。')).toBeTruthy();
+  await screen.findByText('稼働ログを取得中です');
+  expect(screen.queryByText('該当する稼働ログはありません')).toBeNull();
+  await act(async () => pending.reject(new Error()));
+  await screen.findByText('取得できませんでした');
+  expect(screen.getByText('もう一度絞り込んでください。操作履歴の取得状況とは別です。')).toBeTruthy();
+  expect(screen.queryByText('該当する稼働ログはありません')).toBeNull();
+  apply();
+  await screen.findByText('該当する稼働ログはありません');
+});
+
+it('distinguishes the first operation history load and failure from no results', async () => {
+  const pending = Promise.withResolvers<unknown>();
+  state.read.mockReturnValueOnce(pending.promise);
+  render(<LogsPage />);
+  await screen.findByText('操作履歴を取得中です');
+  expect(screen.queryByText('ログはありません')).toBeNull();
+  await act(async () => pending.reject(new Error()));
+  await screen.findByText('取得できませんでした');
+  expect(screen.queryByText('ログはありません')).toBeNull();
+  expect(csv().disabled).toBe(true);
+  expect(state.cloud).not.toHaveBeenCalled();
 });

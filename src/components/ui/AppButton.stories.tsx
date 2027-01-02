@@ -7,7 +7,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import SendIcon from '@mui/icons-material/Send';
 import { expect, userEvent, within } from 'storybook/test';
-import theme from '@/theme';
+import theme, { designTokens } from '@/theme';
 import { InnerPageHeader, ScrollableActions } from './Layout';
 import { AppButton } from './AppButton';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -23,24 +23,27 @@ export const Loading: Story = { args: { loading: true } };
 export const Disabled: Story = { args: { disabled: true } };
 export const WithIcon: Story = { args: { startIcon: <SaveIcon /> } };
 export const Intents: Story = {
-  render: () => <Stack direction="row" spacing={1}>{(['primary', 'secondary', 'success', 'warning', 'danger'] as const).map((intent) => <AppButton key={intent} intent={intent}>{intent}</AppButton>)}</Stack>,
+  render: () => <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{(['primary', 'secondary', 'success', 'warning', 'danger'] as const).map((intent) => <AppButton key={intent} intent={intent}>{intent}</AppButton>)}</Stack>,
 };
 
 export const SecondaryStates: Story = {
   render: () => (
-    <Stack direction="row" spacing={1}>
-      <AppButton intent="secondary">補助操作</AppButton>
-      <AppButton intent="secondary" variant="outlined">戻る</AppButton>
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      <AppButton>保存</AppButton>
+      <AppButton intent="secondary">戻る</AppButton>
       <AppButton intent="secondary" variant="text">キャンセル</AppButton>
       <AppButton intent="secondary" disabled>無効</AppButton>
     </Stack>
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const contained = canvas.getByRole('button', { name: '補助操作' });
+    const contained = canvas.getByRole('button', { name: '保存' });
     const outlined = canvas.getByRole('button', { name: '戻る' });
     const text = canvas.getByRole('button', { name: 'キャンセル' });
     const containedStyle = getComputedStyle(contained);
+    await expect(containedStyle.borderRadius).toBe(designTokens.radius.capsule);
+    await expect(containedStyle.backgroundColor).toBe('rgb(34, 85, 204)');
+    await expect(getComputedStyle(outlined).borderStyle).toBe('solid');
     await expect(getContrastRatio(containedStyle.color, containedStyle.backgroundColor)).toBeGreaterThanOrEqual(4.5);
     for (const button of [outlined, text]) {
       await expect(getContrastRatio(getComputedStyle(button).color, 'rgb(255, 255, 255)')).toBeGreaterThanOrEqual(4.5);
@@ -48,7 +51,7 @@ export const SecondaryStates: Story = {
     await expect(getContrastRatio(getComputedStyle(outlined).borderColor, 'rgb(255, 255, 255)')).toBeGreaterThanOrEqual(3);
     await expect(canvas.getByRole('button', { name: '無効' })).toBeDisabled();
     await userEvent.hover(contained);
-    await expect(getContrastRatio(theme.palette.secondary.contrastText, theme.palette.secondary.dark)).toBeGreaterThanOrEqual(4.5);
+    await expect(getContrastRatio(theme.palette.primary.contrastText, theme.palette.primary.dark)).toBeGreaterThanOrEqual(4.5);
     await userEvent.unhover(contained);
     for (const button of [contained, outlined, text]) {
       await userEvent.tab();
@@ -89,7 +92,8 @@ function recordHeaderStory(width: number): Story {
           const tops = new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top)));
           await expect(tops.size).toBe(1);
         }
-        await expect(button.getBoundingClientRect().height).toBeLessThanOrEqual(36);
+        const target = matchMedia('(any-pointer: coarse), (hover: none)').matches ? designTokens.touch.button : designTokens.desktop.button;
+        await expect(button.getBoundingClientRect().height).toBe(target);
       }
       await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
       if (width <= 375) await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);

@@ -13,7 +13,16 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await setupNewOrg(admin, owner);
     const unused = generateUser().name;
     await registerStaff(admin, unused);
-    await admin.getByRole('button', { name: unused + 'を名簿から削除' }).click();
+    // 保存後は登録した職員の詳細へ移るため、スマートフォンでは名簿の行が隠れる。
+    await expect(admin.getByRole('heading', { name: unused, exact: true })).toBeVisible();
+    // スマートフォン幅では追加通知が画面下部の削除操作に重なり、
+    // マウスが重なると自動で閉じないため、表示中なら通常の閉じる操作を行う。
+    const added = admin.getByRole('alert').filter({ hasText: '追加しました' });
+    if (await added.isVisible()) {
+      await added.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(added).toBeHidden();
+    }
+    await admin.getByRole('button', { name: unused + 'を名簿から削除', exact: true }).click();
     await admin.getByRole('button', { name: '削除する', exact: true }).click();
     await expect(admin.getByText('削除しました', { exact: true })).toBeVisible();
     await admin.reload();
@@ -57,7 +66,8 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
       await admin.keyboard.press('Escape');
     };
     await choose('職員', employee.name);
-    await expect(admin.getByText(/本人のアカウント　/)).toBeVisible();
+    await expect(admin.getByText('ログインアカウント', { exact: true })).toBeVisible();
+    await expect(admin.locator('dd').filter({ hasText: new RegExp(employee.email + '|' + employee.name) })).toHaveCount(1);
     await expect(admin.getByText(/名簿に紐付け直した/)).toHaveCount(0);
     await admin.getByLabel('所属名').fill('東地区');
     await admin.getByRole('button', { name: '所属を追加', exact: true }).click();
@@ -115,11 +125,13 @@ test('owner grants and revokes separate scopes after an ordinary invitation and 
     await admin.getByRole('option', { name: /^2099-02-01/ }).click();
     await expect(admin.getByRole('combobox', { name: /^所属/ })).toHaveText('東地区');
     await admin.getByRole('link', { name: 'スタッフ名簿へ' }).click();
-    await admin.getByRole('button', { name: employee.name + 'をアーカイブ（退職）' }).click();
+    await admin.getByRole('button', { name: employee.name + 'の職員詳細' }).click();
+    await admin.getByRole('button', { name: '名簿から隠す' }).click();
     await admin.getByRole('link', { name: '退職日と本人の連携を確認' }).click();
     await expect(admin.getByRole('combobox', { name: /^職員/ })).toHaveText(employee.name);
     await expect(admin.getByLabel('退職日（最終在籍日）')).toHaveValue('2098-12-31');
-    await expect(admin.getByText(/本人のアカウント　/)).toBeVisible();
+    await expect(admin.getByText('ログインアカウント', { exact: true })).toBeVisible();
+    await expect(admin.locator('dd').filter({ hasText: new RegExp(employee.email + '|' + employee.name) })).toHaveCount(1);
   } finally {
     await ownerContext.close();
   }

@@ -107,24 +107,33 @@ reset role;
 
 -- Earlier confirmed hours and a partly overlapping plan on today's date
 -- count once. No warning may suppress a real activity that was submitted.
-select (statement_timestamp() at time zone 'Asia/Tokyo')::date as work_day \gset
+-- The real API rejects any actual interval that ends in the future. Keep
+-- the 7:2:10 actual/remaining/target ratio at every JST time, rather than
+-- assuming CI starts after 07:00. Only near midnight wait a few seconds.
+do $$declare elapsed numeric:=extract(epoch from (clock_timestamp() at time zone 'Asia/Tokyo')::time);
+ begin
+   if elapsed<7 then perform pg_sleep(7-elapsed);
+   elsif elapsed>86390 then perform pg_sleep(86407-elapsed); end if;
+ end$$;
+select jst::date as work_day,least(3600,floor(extract(epoch from jst::time)/7))::int as unit
+ from (select statement_timestamp() at time zone 'Asia/Tokyo' as jst) now_jst \gset
 insert into public.shifts(id,organization_id,client_id,start_at,end_at) values
- (pg_temp.w(82),pg_temp.w(11),pg_temp.w(30),(:'work_day'::date+time '06:00') at time zone 'Asia/Tokyo',
- (:'work_day'::date+time '09:00') at time zone 'Asia/Tokyo');
+ (pg_temp.w(82),pg_temp.w(11),pg_temp.w(30),(:'work_day'::date::timestamp+make_interval(secs=>6*:'unit'::int)) at time zone 'Asia/Tokyo',
+ (:'work_day'::date::timestamp+make_interval(secs=>9*:'unit'::int)) at time zone 'Asia/Tokyo');
 insert into public.shift_staffs(shift_id,staff_id) values(pg_temp.w(82),pg_temp.w(21));
 set local role authenticated;
 select is(pg_temp.settings(jsonb_build_object('kind','limit','staffId',pg_temp.w(21),
   'effectiveFrom',:'work_day'::date,'until',:'work_day'::date+1,
-  'target',36000,'cap',0,'general',false,'holdExcess',true))->>'status','applied','ten hour target and explicit cap');
+  'target',10*:'unit'::int,'cap',0,'general',false,'holdExcess',true))->>'status','applied','ten-unit target and explicit cap');
 select is(public.record_attendance_event(pg_temp.w(11),pg_temp.w(21),:'work_day',gen_random_uuid(),
  (public.read_attendance_work(pg_temp.w(11),:'work_day',:'work_day'::date+1,false,pg_temp.w(21)::text)
    #>>'{staff,0,days,0,pin}'),false,
- '{"verb":"submit","kind":"work","start":0,"end":25200,"reason":"Confirmed activity"}')->>'state',
+ jsonb_build_object('verb','submit','kind','work','start',0,'end',7*:'unit'::int,'reason','Confirmed activity'))->>'state',
  'confirmed','a controlled limit does not prevent recording actual hours');
 select is(public.read_attendance_work(pg_temp.w(11),:'work_day',:'work_day'::date+1,true)
-  #>'{staff,0,limits,0,actual}','25200'::jsonb,'the seven confirmed hours count on the same day');
+  #>'{staff,0,limits,0,actual}',to_jsonb(7*:'unit'::int),'the seven confirmed units count on the same day');
 select is(public.read_attendance_work(pg_temp.w(11),:'work_day',:'work_day'::date+1,true)
-  #>'{staff,0,limits,0,planned}','7200'::jsonb,'remaining two hours only, even with overlap');
+  #>'{staff,0,limits,0,planned}',to_jsonb(2*:'unit'::int),'remaining two units only, even with overlap');
 select is(public.read_attendance_work(pg_temp.w(11),:'work_day',:'work_day'::date+1,true)
   #>'{staff,0,limits,0,reached}','90'::jsonb,'a known 90 percent threshold is visible to the employee');
 select is(public.read_attendance_work(pg_temp.w(11),:'work_day',:'work_day'::date+1,false,pg_temp.w(21)::text)

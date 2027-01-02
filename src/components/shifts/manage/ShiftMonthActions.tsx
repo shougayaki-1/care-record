@@ -11,7 +11,7 @@ export function ShiftMonthActions({ targetMonth, onMonthChange, canGenerate, can
     const unavailable = !validMonth || generating || patternCount === 0;
     return (
         <Stack component="section" aria-label="ひな形の月次操作" spacing={1.5}
-            sx={{ p: 2, mb: 3, bgcolor: 'background.tint', borderTop: 1, borderBottom: 1, borderColor: 'divider' }}>
+            sx={{ py: 2, mb: 3, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap"
                 alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
                 <Box inert={generating} sx={{ minWidth: 0, maxWidth: '100%' }}>
@@ -21,9 +21,6 @@ export function ShiftMonthActions({ targetMonth, onMonthChange, canGenerate, can
                         onChange={e => onMonthChange(e.target.value)}
                         sx={{ width: { xs: '100%', sm: '18rem' }, maxWidth: '100%' }} />
                 </Box>
-                {validMonth && <Typography component="span" sx={{ alignSelf: 'center' }}>
-                    {targetMonth.slice(0, 4)}年{Number(targetMonth.slice(5))}月
-                </Typography>}
                 <AppButton variant="contained" onClick={onPreview}
                     disabled={!canGenerate || unavailable} sx={{ minHeight: 44, px: 1, boxShadow: 'none' }}>
                     展開プレビュー
@@ -38,11 +35,9 @@ export function ShiftMonthActions({ targetMonth, onMonthChange, canGenerate, can
                     <CircularProgress aria-label="月次処理中" size={16} color="inherit" />
                     <Typography variant="body2">{targetMonth} の月次処理中です。</Typography>
                 </Stack>
-            ) : (
+            ) : patternCount === 0 && (
                 <Typography variant="body2" color="text.secondary">
-                    {patternCount === 0
-                        ? '一括操作に使えるひな形がありません。'
-                        : '対象月のシフトは、プレビューで展開を確定するか、消去範囲を選んで実行するまで変更されません。'}
+                    一括操作に使えるひな形がありません。
                 </Typography>
             )}
         </Stack>

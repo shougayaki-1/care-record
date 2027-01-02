@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { getInvitationPreview, type InvitationPreview } from '@/app/actions/accounts';
 import {
-    Box, Typography, Paper, Stack, CircularProgress, Chip, Divider, Alert,
+    Box, Typography, Paper, Stack, LinearProgress, Divider, Alert,
 } from '@/components/ui/mui';
 import BusinessIcon from '@mui/icons-material/Business';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
@@ -15,6 +15,7 @@ import LoginIcon from '@mui/icons-material/Login';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PersonIcon from '@mui/icons-material/Person';
 import { AppButton } from '@/components/ui';
+import { designTokens } from '@/theme';
 
 type State = 'loading' | 'preview' | 'invalid' | 'redirecting' | 'error';
 
@@ -61,7 +62,7 @@ export default function JoinPage() {
     if (state === 'loading' || state === 'redirecting') {
         return (
             <Box height="100vh" display="flex" justifyContent="center" alignItems="center">
-                <CircularProgress />
+                <LinearProgress aria-label="招待を確認中" sx={{ width: 'min(12rem, 80%)' }} />
             </Box>
         );
     }
@@ -69,9 +70,9 @@ export default function JoinPage() {
     return (
         <Box
             sx={{
-                minHeight: '100vh',
+                height: '100dvh', overflowY: 'auto',
                 display: 'flex',
-                alignItems: 'center',
+                alignItems: 'safe center',
                 justifyContent: 'center',
                 bgcolor: 'background.default',
                 p: 2,
@@ -79,14 +80,14 @@ export default function JoinPage() {
         >
             <Paper
                 variant="outlined"
-                sx={{ p: { xs: 3, sm: 4 }, width: '100%', maxWidth: 440, borderRadius: 3 }}
+                sx={{ p: { xs: 3, sm: 4 }, width: '100%', maxWidth: 440, borderRadius: designTokens.radius.independent }}
             >
                 {state === 'error' ? <Stack spacing={2}><Alert severity="error">{errorMessage}</Alert><AppButton onClick={() => { setState('loading'); setAttempt(value => value + 1); }}>再試行</AppButton></Stack> : state === 'invalid' ? (
                     <Stack spacing={2} alignItems="center" textAlign="center">
-                        <Box sx={{ p: 1.5, bgcolor: 'error.light', borderRadius: '50%', color: 'error.contrastText' }}>
+                        <Box sx={{ p: 1.5, bgcolor: 'error.light', borderRadius: '50%', color: 'error.main' }}>
                             <ErrorOutlineIcon fontSize="large" />
                         </Box>
-                        <Typography variant="h6" fontWeight="bold">招待リンクが無効です</Typography>
+                        <Typography variant="h5" component="h1" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>招待リンクが無効です</Typography>
                         <Typography variant="body2" color="text.secondary">
                             このリンクは有効期限切れか、すでに使用済みです。<br />
                             招待した管理者に新しいリンクを発行してもらってください。
@@ -110,7 +111,7 @@ export default function JoinPage() {
                             >
                                 <GroupAddIcon fontSize="large" />
                             </Box>
-                            <Typography variant="h5" fontWeight="bold">
+                            <Typography variant="h5" component="h1" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>
                                 招待が届いています
                             </Typography>
                             <Typography variant="body2" color="text.secondary">
@@ -123,7 +124,7 @@ export default function JoinPage() {
                         {/* 招待詳細カード */}
                         <Paper
                             variant="outlined"
-                            sx={{ p: 2, bgcolor: 'background.tint', borderRadius: 2 }}
+                            sx={{ p: 2, bgcolor: 'background.tint', borderRadius: designTokens.radius.independent }}
                         >
                             <Stack spacing={1.5}>
                                 <Stack direction="row" spacing={1} alignItems="center">
@@ -141,11 +142,7 @@ export default function JoinPage() {
                                         <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
                                             割り当てロール
                                         </Typography>
-                                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                                            {preview.roleNames.map((name) => (
-                                                <Chip key={name} label={name} size="small" variant="outlined" color="primary" />
-                                            ))}
-                                        </Box>
+                                        <Typography sx={{ overflowWrap: 'anywhere' }}>{preview.roleNames.join('、')}</Typography>
                                     </Box>
                                 )}
 
@@ -162,7 +159,7 @@ export default function JoinPage() {
                                 )}
 
                                 {preview?.expiresAt && (
-                                    <Typography variant="caption" color="text.disabled">
+                                    <Typography variant="body2" color="text.secondary">
                                         有効期限: {new Date(preview.expiresAt).toLocaleDateString('ja-JP')}
                                     </Typography>
                                 )}

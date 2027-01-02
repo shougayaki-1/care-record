@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getFormerPayrollStatements } from '@/app/actions/normalPayroll';
+import { duration } from '@/features/attendance/work/format';
 import { PublishedStatements } from '@/features/attendance/payroll/PublishedStatements';
 import { AppButton, InnerPageHeader, PageBody, PageLayout, SectionCard } from '@/components/ui';
 import { Alert, Stack, Typography } from '@/components/ui/mui';
@@ -15,7 +16,7 @@ export default async function Page() {
   ]);
   const statements = published.ok ? published.data : [];
   if (!current && !published.ok) notFound();
-  return <PageLayout>
+  return <PageLayout sx={{ height: '100dvh' }}>
     <InnerPageHeader title="退職後の本人窓口" titleComponent="h1" />
     <PageBody maxWidth="sm"><Stack spacing={2}>
       <Typography>本人確認済みの窓口で、公開期間内の明細を確認できます。{current
@@ -37,7 +38,7 @@ export default async function Page() {
           {lastDay && <Typography>公開明細の閲覧期限　{lastDay}（日本時間）</Typography>}
           {statements.map((s, i) => <Stack key={i} spacing={0.5}>
             <Typography component="h3" variant="subtitle1">公開済み給与明細　{s.from} ～ {s.through}</Typography>
-            <Typography>勤務時間　{s.seconds.toLocaleString('ja-JP')}秒</Typography>
+            <Typography>実働　{duration(s.seconds)}</Typography>
             <Typography>時給　{s.rate.toLocaleString('ja-JP')}円</Typography>
             <Typography>控除前の確定額　{s.gross.toLocaleString('ja-JP')}円</Typography>
             <Typography>閲覧期限　{s.lastDay}（日本時間）</Typography>

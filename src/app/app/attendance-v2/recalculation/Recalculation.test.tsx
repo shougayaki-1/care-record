@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import Recalculation from './Recalculation';
 import RecalculationPage from './page';
+import type { RecalculationView } from '@/app/actions/attendanceRecalculation';
 
 const { read, rerun } = vi.hoisted(() => ({ read: vi.fn(), rerun: vi.fn() }));
 vi.mock('@/app/actions/attendanceRecalculation', () => ({ readRecalculation: read, rerunRecalculation: rerun }));
@@ -86,4 +87,82 @@ describe('給与一覧の復元', () => {
       });
     },
   );
+});
+
+describe('勤怠の締め・原本確認からの復元', () => {
+  const coords = {
+    fromWork: 'work', staff: target.staff, day: target.day,
+    start: '2026-12-01', end: '2027-01-01', workMode: 'closing',
+    closeStart: '2027-01-14', closeEnd: '2027-01-16',
+    workStatus: 'attention', view: 'list', payrollMonth: '2027-01',
+    payrollStaff: 'all', payrollPage: '2',
+    payrollRow: [target.staff, '45510000-0000-4000-a000-000000000022', '2026-12-16', '2027-01-16'].join('/'),
+  };
+  async function openOrigin(extra: Record<string, string | string[]> = {}) {
+    render(<ThemeProvider theme={theme}>
+      {await RecalculationPage({ searchParams: Promise.resolve({ ...coords, returnTo: '//unrelated.invalid', ...extra }) })}
+    </ThemeProvider>);
+    return screen.findByRole('link', { name: '勤怠管理に戻る' });
+  }
+
+  it('returns to the same authorized work view, including the original payroll and closing dependency', async () => {
+    const link = await openOrigin();
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(url.pathname).toBe('/app/attendance-v2/work');
+    const expected = new URLSearchParams(coords);
+    expected.delete('fromWork');
+    expect(Object.fromEntries(url.searchParams)).toEqual(Object.fromEntries(expected));
+  });
+
+  it('keeps the original closing context when reselecting the same failed calculation', async () => {
+    read.mockResolvedValue({ ok: true, data: { ...view, failures: [target] } });
+    const origin = new URLSearchParams(coords);
+    const previous = window.location.href;
+    window.history.replaceState(null, '', '/app/attendance-v2/recalculation?' + origin);
+    try {
+      const link = await openOrigin();
+      const destination = link.getAttribute('href');
+      const location = window.location.href;
+      fireEvent.click(screen.getByRole('button', { name: /合成職員.*勤怠.*2026-12-31/ }));
+      expect((await screen.findByRole('link', { name: '勤怠管理に戻る' })).getAttribute('href')).toBe(destination);
+      expect(window.location.href).toBe(location);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
+  it('drops the old closing context when choosing a different date', async () => {
+    await openOrigin();
+    fireEvent.change(screen.getByLabelText('対象日'), { target: { value: '2026-12-20' } });
+    const link = await screen.findByRole('link', { name: '勤怠管理に戻る' });
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ staff: target.staff, day: '2026-12-20' });
+    expect(window.location.search).not.toMatch(/closeStart|payrollRow|fromWork/);
+  });
+
+  it.each([
+    { name: 'different staff', otherStaff: '45510000-0000-4000-a000-000000000023', effect: 'time' },
+    { name: 'different calculation kind', otherStaff: target.staff, effect: 'payroll' },
+  ] as const)('does not carry closing context into $name', async ({ otherStaff, effect }) => {
+    const other = { ...target, staff: otherStaff, effect };
+    const people: RecalculationView['people'] = [{ ...view.people[0], payroll: true }];
+    if (otherStaff !== target.staff) people.push({ ...view.people[0], id: otherStaff, name: '別職員', payroll: true });
+    read.mockResolvedValue({ ok: true, data: { ...view, people, failures: [other] } });
+    await openOrigin();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp((otherStaff === target.staff ? '合成職員' : '別職員') + '.*' + (effect === 'time' ? '勤怠' : '給与') + '.*2026-12-31') }));
+    const link = await screen.findByRole('link', { name: effect === 'time' ? '勤怠管理に戻る' : '給与管理に戻る' });
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(url.pathname).toBe('/app/attendance-v2/' + (effect === 'time' ? 'work' : 'payroll'));
+    expect(url.searchParams.get('staff')).toBe(otherStaff);
+    expect(url.searchParams.has('closeStart')).toBe(false);
+    expect(url.searchParams.has('payrollRow')).toBe(false);
+    expect(window.location.search).not.toMatch(/closeStart|payrollRow|fromWork/);
+  });
+
+  it('does not restore a return period with repeated explicit coordinates', async () => {
+    const link = await openOrigin({ start: ['2026-12-01', '2026-12-02'] });
+    const url = new URL(link.getAttribute('href')!, window.location.origin);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ staff: target.staff, day: target.day });
+  });
 });

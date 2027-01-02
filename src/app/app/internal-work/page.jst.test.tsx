@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InternalWorkRecord } from '@/app/actions/internalWork';
 import { ThemeProvider } from '@/components/ui/mui';
@@ -17,7 +17,10 @@ vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
 }) }));
 vi.mock('@/utils/recordFeedUpdates', () => ({ subscribeRecordFeed: () => () => {} }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
-vi.mock('@/components/internal-work/InternalWorkDialog', () => ({ default: () => null }));
+vi.mock('@/components/internal-work/InternalWorkDialog', () => ({
+  default: () => null, internalWorkTypes: [{ value: 'meeting', label: '会議' }],
+}));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
 import InternalWorkPage from './page';
 
@@ -55,7 +58,7 @@ describe('内勤履歴の保存済み日時', () => {
     expect(await screen.findByText('合成の内勤実績')).toBeTruthy();
     expect(screen.getByText('2026/12/31 23:55:00 〜 2027/1/1 00:05')).toBeTruthy();
     expect(screen.getByText('合成職員')).toBeTruthy();
-    expect(screen.getByText('承認済')).toBeTruthy();
+    expect(screen.getByText('承認済み')).toBeTruthy();
     expect(screen.getByText('0.25h')).toBeTruthy();
     expect(load).toHaveBeenCalledExactlyOnceWith(
       'synthetic-org', '2026-11-30T15:00:00.000Z', '2026-12-31T14:59:59.999Z', null,
@@ -153,7 +156,7 @@ describe('内勤の登録と履歴の区別', () => {
     expect(await screen.findByText('内勤履歴の閲覧権限はありません。')).toBeTruthy();
     expect(screen.queryByDisplayValue('2026-12')).toBeNull();
     expect(screen.queryByText('この月の内勤実績はありません')).toBeNull();
-    expect(screen.getByRole('button', { name: '内勤を記録' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: '新規記録' }).hasAttribute('disabled')).toBe(false);
     expect(showToast).not.toHaveBeenCalled();
   });
 
@@ -163,7 +166,7 @@ describe('内勤の登録と履歴の区別', () => {
     load.mockResolvedValue({ ok: true, data: { viewScope: 'none', records: [], staffOptions: [] } });
     render(<ThemeProvider theme={theme}><InternalWorkPage /></ThemeProvider>);
     expect(await screen.findByText(/記録できるスタッフがいません/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: '内勤を記録' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: '新規記録' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('閲覧権限の失効時は再取得中も以前の履歴を残さない', async () => {
@@ -177,4 +180,58 @@ describe('内勤の登録と履歴の区別', () => {
     expect(await screen.findByText('内勤履歴の閲覧権限はありません。')).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('勤務から内勤原本への移動', () => {
+  const staff = '28800000-0000-4000-8000-000000000021';
+  const original = '28800000-0000-4000-8000-000000000022';
+  const path = '/app/internal-work?month=2026-12&fromWork=work&staff=' + staff
+    + '&start=2027-01-01&end=2027-02-01&day=2027-01-01&view=list&filter=discard#internal-';
+  afterEach(() => { window.history.replaceState(null, '', '/'); });
+
+  it('日またぎの原本だけを読んで選択し、元の職員・勤務月・表示方法を含めて戻る', async () => {
+    window.history.replaceState(null, '', path + original);
+    renderRecord({ ...record, id: original, staff_id: staff, note: '合成の原本メモ' });
+    expect(await screen.findByText('合成の原本メモ')).toBeTruthy();
+    expect(load).toHaveBeenCalledExactlyOnceWith(
+      'synthetic-org', '2026-11-30T15:00:00.000Z', '2026-12-31T14:59:59.999Z',
+      staff, { id: original, own: false },
+    );
+    // Focus is applied by the post-render effect after the original is loaded.
+    await waitFor(() => expect(document.activeElement?.id).toBe('internal-' + original));
+    expect(screen.queryByRole('button', { name: '新規記録' })).toBeNull();
+    expect(screen.queryByText(/記録できるスタッフがいません/)).toBeNull();
+    expect(screen.getByText(/種別\s+会議/)).toBeTruthy();
+    const back = new URL((screen.getByRole('link', { name: '元の勤務へ戻る' }) as HTMLAnchorElement).href);
+    expect(back.pathname).toBe('/app/attendance-v2/work');
+    expect(Object.fromEntries(back.searchParams)).toEqual({
+      staff, start: '2027-01-01', end: '2027-02-01', day: '2027-01-01', view: 'list',
+    });
+  });
+
+  it.each(['bad', ''])('不正または欠落したID %s を全員の履歴に読み替えない', async id => {
+    window.history.replaceState(null, '', path + id);
+    renderRecord();
+    expect(await screen.findByText('内勤原本の指定を確認してください。')).toBeTruthy();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('失効した原本の代わりに他の職員や別の記録を開かない', async () => {
+    window.history.replaceState(null, '', path + original);
+    renderRecord({ ...record, id: original, note: '別の職員' });
+    expect(await screen.findByText('指定された内勤原本を確認できません。')).toBeTruthy();
+    expect(screen.queryByText('別の職員')).toBeNull();
+    expect(screen.queryByText(record.title)).toBeNull();
+  });
+});
+
+it('opens the selected internal history details without immediately mounting each long form', async () => {
+  renderRecord({ ...record, note: '合成のメモ' });
+  expect(await screen.findByText(record.title)).toBeTruthy();
+  expect(screen.queryByText('合成のメモ')).toBeNull();
+  const details = screen.getByText('詳細・履歴').closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  expect(await screen.findByText('合成のメモ')).toBeTruthy();
+  expect(load).toHaveBeenCalledOnce();
 });

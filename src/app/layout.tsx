@@ -3,6 +3,7 @@ import { AppRouterCacheProvider } from '@mui/material-nextjs/v15-appRouter';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import theme from '@/theme';
+import { brandColor } from '@/constants/brand';
 import { Poppins, Roboto } from "next/font/google";
 import "./globals.css";
 import { TermsAgreementModal } from "@/components/auth/TermsAgreementModal";
@@ -29,12 +30,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1A73E8",
+  themeColor: brandColor,
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  minimumScale: 1,
-  userScalable: false,
 };
 
 export default async function RootLayout({

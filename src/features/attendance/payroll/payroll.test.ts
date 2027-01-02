@@ -4,7 +4,7 @@ import { statementDetail } from '@/features/attendance-v2/ordinary-payroll-candi
 import { decodePayrollFile } from './verifiedCsv';
 import { approvedForMonth, contractRange, dateRange, difference, periodOf, personLabel, rowKey, shiftDay, validMonth, yen } from './presentation';
 import { register, settings, target } from './schema';
-import { payrollHref, payrollLocation, payrollReturnQuery, periodKey, periodLabel } from './location';
+import { payrollHref, payrollLocation, payrollReturnQuery, payrollRowMatches, payrollSetupReturn, periodKey, periodLabel } from './location';
 
 vi.mock('server-only', () => ({}));
 
@@ -45,6 +45,84 @@ describe('normal payroll readback', () => {
     const scope = payrollLocation(params);
     expect(scope).toEqual({ month: '2027-01', staff: 'all', filter: 'all', page: 0 });
     expect(decodeURIComponent(payrollHref(scope))).not.toContain('担当者');
+  });
+
+  it('keeps only a single known status and leaves the period and list page independent', () => {
+    const list = { month: '2027-01', staff: 'all', filter: 'all', page: 2 };
+    for (const status of ['missing', 'held', 'pending', 'candidate', 'reviewed', 'finalized', 'published', 'attention', 'closing', 'inspect', 'wait', 'future', 'archive', 'all', 'prepare', 'done', 'waiting'] as const) {
+      const scope = { ...list, status };
+      const params = new URLSearchParams(payrollReturnQuery(scope));
+      expect(params.get('payrollStatus')).toBe(status);
+      expect(payrollLocation(params)).toEqual(scope);
+      params.append('payrollStatus', status);
+      expect(payrollLocation(params)).toEqual(list);
+    }
+    for (const invalid of ['constructor', '', '任意の検索語']) {
+      const params = new URLSearchParams(payrollReturnQuery(list));
+      params.set('payrollStatus', invalid);
+      expect(payrollLocation(params)).toEqual(list);
+      expect(payrollHref(payrollLocation(params))).not.toContain('payrollStatus');
+    }
+  });
+
+  it('restores the exact contract and version, not another visible row for the same person', () => {
+    const missing = { staffId, name: '合成職員', groupName: null, state: 'held', reason: 'terms', canManage: true, canOpenWork: true };
+    const chosen = { ...missing, ...period, state: 'finalized', confirmed: 2400, statementId };
+    const { rows } = register.parse({ enabled: true, rows: [
+      missing, { ...chosen, contractId: randomUUID() }, chosen,
+    ] });
+    const list = { month: '2027-01', staff: 'all', filter: 'all', page: 1 };
+    const scope = { ...list, row: rowKey(rows[2]), statement: statementId, day: '2027-01-05' };
+    const settings = new URLSearchParams('staff=' + staffId + '&contract=' + contractId + '&' + payrollReturnQuery(scope));
+    const back = new URL(payrollHref(payrollLocation(settings)), 'https://example.invalid');
+    expect([...back.searchParams.keys()].sort()).toEqual([
+      'month', 'payrollDay', 'payrollMonth', 'payrollPage', 'payrollRow', 'payrollStaff', 'payrollStatement',
+    ]);
+    const restored = payrollLocation(back.searchParams);
+    expect(restored).toEqual(scope);
+    expect(rows.filter(row => payrollRowMatches(restored, row))).toEqual([rows[2]]);
+    expect(payrollRowMatches(restored, { ...rows[2], statementId: randomUUID() })).toBe(false);
+    expect(payrollRowMatches(restored, { ...rows[2], periodStart: '2026-12-17' })).toBe(false);
+    const unconfigured = { ...list, row: rowKey(rows[0]), filter: 'missing' };
+    expect(payrollLocation(new URLSearchParams(payrollReturnQuery(unconfigured)))).toEqual(unconfigured);
+    expect(payrollRowMatches(unconfigured, rows[2])).toBe(false);
+  });
+
+  it('drops ambiguous, inconsistent and expired position hints without losing list filters', () => {
+    const list = { month: '2027-01', staff: staffId, filter: periodKey(period), page: 2 };
+    const row = [staffId, contractId, period.periodStart, period.periodEnd].join('/');
+    const valid = new URLSearchParams(payrollReturnQuery({ ...list, row, statement: statementId, day: period.periodEnd }));
+    expect(valid.has('payrollDay')).toBe(false);
+    for (const bad of [row + '/', row.replace(contractId, '氏名'), row.replace(staffId, randomUUID()),
+      row.replace(period.periodStart, '2026-12-30'), row.replace(period.periodEnd, '2027-02-30'), staffId + '///']) {
+      const params = new URLSearchParams(valid);
+      params.set('payrollRow', bad);
+      expect(payrollLocation(params)).toEqual(list);
+    }
+    valid.append('payrollStatement', randomUUID());
+    expect(payrollLocation(valid)).toEqual(list);
+  });
+
+  it('returns to the newly registered contract only from the unconfigured same-person row', () => {
+    const missing = { staffId, name: '合成職員', groupName: null, state: 'held', reason: 'terms', canManage: true, canOpenWork: true };
+    const chosen = { ...missing, ...period, state: 'pending' as const, reason: null };
+    const { rows } = register.parse({ enabled: true, rows: [missing, { ...chosen, contractId: randomUUID() }, chosen] });
+    const scope = { month: '2027-01', staff: 'all', filter: 'missing', page: 2, row: staffId + '///', status: 'missing' as const };
+    const fallback = { month: '2027-01', staff: staffId, filter: 'all', page: 0 };
+    const returned = payrollSetupReturn(scope, staffId, contractId, rows);
+    expect(payrollLocation(new URL(payrollHref(returned), 'https://example.invalid').searchParams)).toEqual({
+      ...fallback, filter: periodKey(chosen), row: rowKey(chosen),
+    });
+    expect(payrollSetupReturn(scope, staffId)).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [...rows, rows[2]])).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [{ ...rows[2], canManage: false }])).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [{ ...rows[2], staffId: randomUUID() }])).toEqual(fallback);
+    expect(payrollSetupReturn(scope, staffId, contractId, [{ ...rows[2], reason: 'archive' }])).toEqual(fallback);
+    const changedMonth = { ...rows[2], periodStart: '2027-01-16', periodEnd: '2027-02-16' };
+    expect(payrollSetupReturn(scope, staffId, contractId, [changedMonth])).toEqual(fallback);
+    const explicit = { ...scope, filter: periodKey(chosen), row: rowKey(chosen), statement: statementId };
+    expect(payrollSetupReturn(explicit, staffId, contractId, rows)).toBe(explicit);
+    expect(payrollSetupReturn(scope, randomUUID(), contractId, rows)).toBe(scope);
   });
 
   it('checks the original integer units and keeps expense out of gross pay', () => {

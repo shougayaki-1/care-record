@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, CheckboxGroupField, PageBody, PageLayout } from '@/components/ui';
 import { confirmMcpShiftUpdateBatch, getMcpShiftUpdateBatch } from '@/app/actions/mcpShiftUpdateBatch';
+import { ShiftProposalDetails } from '@/features/mcp/ShiftProposalDetails';
 import { shiftReferenceName } from '@/lib/mcpShiftUpdateReference';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
@@ -12,26 +13,6 @@ async function readBatch(id: string) { return readActionResult(getMcpShiftUpdate
 type Batch = Awaited<ReturnType<typeof readBatch>>;
 type Pending = Extract<Batch['items'][number]['review'], { status: 'confirmation_required' }>;
 const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'full', timeStyle: 'short' }).format(new Date(value));
-
-function ShiftDetails({ title, start, end, segments, references }: {
-  title: string; start: string; end: string;
-  segments: Array<{ start_at: string; end_at: string; service_type_id?: string | null; staffs: Array<{ staff_id: string; staff_role_id?: string | null }> }>;
-  references: Pending['references'];
-}) {
-  const nameOf = (items: Array<{ id: string; name: string | null }>, value?: string | null) =>
-    value ? shiftReferenceName(items, value) ?? '確認できません' : '未設定';
-  return <Box component="section" aria-label={title}>
-    <Typography variant="h6">{title}</Typography>
-    <Typography>開始: {dateTime(start)}／終了: {dateTime(end)}（日本時間）</Typography>
-    {segments.length === 0 ? <Typography>サービス区間はありません。</Typography> : segments.map((segment, index) =>
-      <Box key={index} component="section" sx={{ mt: 1 }} aria-label={`${title}の区間 ${index + 1}`}>
-        <Typography>区間 {index + 1}: {dateTime(segment.start_at)} ～ {dateTime(segment.end_at)}</Typography>
-        <Typography>サービス: {nameOf(references.service_types, segment.service_type_id)}</Typography>
-        {segment.staffs.length === 0 ? <Typography>担当者なし</Typography> : segment.staffs.map((staff, staffIndex) =>
-          <Typography key={staffIndex}>担当: {nameOf(references.staffs, staff.staff_id)}（役割: {nameOf(references.staff_roles, staff.staff_role_id)}）</Typography>)}
-      </Box>)}
-  </Box>;
-}
 
 function identitiesKnown(review: Pending) {
   const refs = review.references;
@@ -95,8 +76,8 @@ function BatchReview({ id }: { id: string }) {
   const changed = results.filter(result => result.status === 'updated').length;
   const existing = results.filter(result => result.status === 'already_updated').length;
   const failed = results.length - changed - existing;
-  return <PageLayout><PageBody><Stack spacing={2}>
-    <Typography variant="h5" fontWeight="bold">AI からの複数シフト変更案を確認</Typography>
+  return <PageLayout><PageBody maxWidth={false}><Stack spacing={2} sx={{ maxWidth: '68rem', mx: 'auto', minWidth: 0 }}>
+    <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>AI からの複数シフト変更案を確認</Typography>
     <Typography>内容を照合し、変更する案だけを選択してください。選択しない案は変更されません。</Typography>
     {error && <Alert severity="error">{error}</Alert>}
     {!loading && !batch && error && <AppButton onClick={refresh}>最新の状態を確認</AppButton>}
@@ -113,9 +94,13 @@ function BatchReview({ id }: { id: string }) {
           {review.status === 'confirmation_required' ? <>
             <Typography>事業所: {review.references.organization.name ?? '確認できません'}／利用者: {review.references.client.name ?? '確認できません'}</Typography>
             <Typography>変更前のシフト名: {review.before.title ?? '未設定'}</Typography>
-            <ShiftDetails title="変更前" start={review.before.start_at} end={review.before.end_at} segments={review.before.segments} references={review.references} />
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
+            <Box>
+            <ShiftProposalDetails title="変更前" start={review.before.start_at} end={review.before.end_at} segments={review.before.segments} references={review.references} />
             {review.before.staffs.length > 0 && <Typography>変更前の担当: {review.before.staffs.map(staff => shiftReferenceName(review.references.staffs, staff.staff_id) ?? '確認できません').join('、')}</Typography>}
-            <ShiftDetails title="変更後" start={review.proposal.start_at} end={review.proposal.end_at} segments={review.proposal.segments} references={review.references} />
+            </Box>
+            <ShiftProposalDetails title="変更後" start={review.proposal.start_at} end={review.proposal.end_at} segments={review.proposal.segments} references={review.references} />
+            </Box>
             {review.before.segments.some(segment => segment.source_pattern_segment_id) && <Alert severity="warning">変更すると元のパターンとの関連は解除されます。</Alert>}
             {item.has_overlap && <Alert severity="warning">案の作成時に担当者の重複が見つかりました。確定時にも再確認します。</Alert>}
             {item.has_unassigned && <Alert severity="warning">利用者の担当として登録されていないスタッフが含まれます。</Alert>}
@@ -128,7 +113,7 @@ function BatchReview({ id }: { id: string }) {
     })}
     <Typography>勤務予定、移動時間、資格、サービス要件と他の担当者への影響を確認してください。変更後は Google カレンダーとの同期が必要です。</Typography>
     <AppButton onClick={() => void confirm()} disabled={selected.length === 0} loading={saving}>選択した {selected.length} 件を変更</AppButton>
-    <AppButton component={Link} href="/app" variant="outlined">戻る</AppButton>
+    <AppButton component={Link} href="/app" variant="text" intent="secondary">アプリのホームへ</AppButton>
   </Stack></PageBody></PageLayout>;
 }
 export default function McpShiftUpdateBatchPage({ params }: { params: Promise<{ id: string }> }) {

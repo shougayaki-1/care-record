@@ -1,11 +1,163 @@
 import { describe,expect,it } from 'vitest';
 import { workMutation,workQuery } from './contract';
 import { clock,clockSeconds,dateShift,duration,jstInput,monthRange } from './format';
+import { destinations, listLocation } from '../navigation';
+import { staffRelatedQuery, staffReturnHref } from '@/features/people/staffLocation';
+import { payrollHref, payrollLocation, payrollReturnQuery } from '../payroll/location';
+import { sourceReturnHref, staffAttendanceHref, workRecalculationHref, workSourceHref } from './sourceLocation';
 
 const staff='28800000-0000-4000-8000-000000000021';
 const request='28800000-0000-4000-8000-000000000071';
 const event={operation:'event',pin:'a'.repeat(64),request,staff,date:'2026-12-31',employee:true};
 const accepts = (command:unknown)=>workMutation.safeParse({...event,command}).success;
+
+describe('authorized work sources and their return coordinates', () => {
+  const recordId = '28800000-0000-4000-8000-000000000073';
+  const clientId = '28800000-0000-4000-8000-000000000074';
+  const internal = { kind: 'internal', recordId, clientId: null, origin: null } as const;
+  const visit = { ...internal, kind: 'visit', clientId } as const;
+  const day = '2027-01-07';
+  const range = 'start=2027-01-01&end=2027-02-01';
+  const payroll = {
+    month: '2027-01', staff: 'all', filter: 'all', page: 2, status: 'finalized' as const,
+    row: [staff, '28800000-0000-4000-8000-000000000075', '2026-12-16', '2027-01-16'].join('/'),
+    statement: '28800000-0000-4000-8000-000000000076',
+  };
+  const url = (href: string | null) => new URL(href!, 'https://example.invalid');
+
+  it('keeps the authorized work context into recalculation and back, including the original closing range', () => {
+    const original = destinations.work + '?' + range + '&staff=' + staff + '&workMode=closing&view=list'
+      + '&closeStart=2027-02-01&closeEnd=2027-03-01&' + payrollReturnQuery(payroll) + '&secret=private';
+    const route = url(workRecalculationHref(day, original));
+    expect(route.pathname).toBe(destinations.recalculation);
+    expect(route.searchParams.get('fromWork')).toBe('work');
+    expect(route.searchParams.get('day')).toBe(day);
+    expect(route.searchParams.get('staff')).toBe(staff);
+    expect(route.searchParams.get('closeStart')).toBe('2027-02-01');
+    expect(route.searchParams.get('closeEnd')).toBe('2027-03-01');
+    expect(route.searchParams.get('workMode')).toBe('closing');
+    expect(route.searchParams.has('secret')).toBe(false);
+    expect(payrollLocation(route.searchParams)).toEqual(payroll);
+    const back = url(sourceReturnHref(route.searchParams));
+    expect(back.pathname).toBe(destinations.work);
+    expect(Object.fromEntries(back.searchParams)).toEqual(
+      Object.fromEntries(Array.from(route.searchParams.entries()).filter(([key]) => key !== 'fromWork')));
+    expect(workRecalculationHref(day, destinations.self + '?' + range)).toBeNull();
+    expect(workRecalculationHref(day, destinations.work + '?' + range + '&staff=invalid')).toBeNull();
+  });
+
+  it.each([destinations.self, destinations.personal])('keeps the personal day and view on %s', path => {
+    const href = path + '?' + range + '&view=list&statementMonth=2026-11&staff=' + staff + '&q=private&returnTo=//other&stepup=1';
+    const source = url(workSourceHref(internal, day, href));
+    expect(source.pathname).toBe('/app/internal-work');
+    expect(source.hash).toBe('#internal-' + recordId);
+    expect(source.searchParams.get('month')).toBe('2027-01');
+    expect(source.href).not.toMatch(/private|staff|returnTo|stepup/);
+    const back = url(sourceReturnHref(source.searchParams));
+    expect(back.pathname).toBe(path);
+    expect(back.searchParams.get('statementMonth')).toBe('2026-11');
+    expect(Object.fromEntries(back.searchParams)).toEqual({ ...monthRange('2027-01'), day, view: 'list', statementMonth: '2026-11' });
+  });
+
+  it('keeps cross-month source dates separate from the selected payroll day and filter', () => {
+    const source = url(workSourceHref({ ...internal, origin: '2026-12-31' }, '2027-01-01', payrollHref(payroll)));
+    expect(source.searchParams.get('month')).toBe('2026-12');
+    const back = url(sourceReturnHref(source.searchParams));
+    expect(back.pathname).toBe(destinations.payroll);
+    expect(payrollLocation(back.searchParams)).toEqual({ ...payroll, day: '2027-01-01' });
+  });
+
+  it('returns from a visit via the exact employee and workday to the original register row', () => {
+    const href = destinations.work + '?' + range + '&staff=' + staff + '&page=2&view=calendar&' + payrollReturnQuery(payroll);
+    const source = url(workSourceHref(visit, '2027-01-05', href));
+    expect(source.pathname).toBe('/app/record/' + clientId);
+    expect(source.searchParams.get('reportId')).toBe(recordId);
+    expect(source.searchParams.get('draftKey')).toBeTruthy();
+    const back = url(sourceReturnHref(source.searchParams));
+    expect(back.pathname).toBe(destinations.work);
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({ staff, page: '2', day: '2027-01-05', view: 'calendar' });
+    expect(payrollLocation(back.searchParams)).toEqual(payroll);
+    expect(back.searchParams.has('draftKey') || back.searchParams.has('reportId')).toBe(false);
+    const settings = url(staffAttendanceHref('2027-01-05', href));
+    expect(settings.pathname).toBe('/app/staff/attendance');
+    expect(settings.searchParams.get('staff')).toBe(staff);
+    expect(sourceReturnHref(settings.searchParams)).toBe(back.pathname + back.search);
+    expect(staffAttendanceHref(day, destinations.self)).toBeNull();
+  });
+
+  it('preserves only validated work mode and the original closing coordinates when correcting an outside dependency', () => {
+    const href = destinations.work + '?' + range + '&staff=' + staff +
+      '&workMode=closing&closeStart=2027-02-01&closeEnd=2027-03-01';
+    const source = url(workSourceHref(visit, day, href));
+    const back = url(sourceReturnHref(source.searchParams));
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({
+      staff, day, workMode:'closing', closeStart:'2027-02-01', closeEnd:'2027-03-01',
+    });
+    for (const suffix of ['&closeEnd=2027-04-01', '&workMode=unknown', '&closeStart=2027-13-01']) {
+      const sanitized = url(sourceReturnHref(new URLSearchParams(source.searchParams.toString()+suffix)));
+      expect(sanitized.searchParams.has('closeStart')).toBe(false);
+      expect(sanitized.searchParams.has('closeEnd')).toBe(false);
+    }
+  });
+
+
+  it('returns from work originals or recalculation to the same validated staff origin without arbitrary URLs', () => {
+    const params = new URLSearchParams(range);
+    params.set('staff', staff);
+    params.set('day', day);
+    for (const [key, value] of staffRelatedQuery(staff, '2027-01')) params.set(key, value);
+    params.set('returnTo', 'https://example.invalid');
+    const href = destinations.work + '?' + params;
+    for (const route of [workSourceHref(visit, day, href), workSourceHref(internal, day, href),
+      workRecalculationHref(day, href), staffAttendanceHref(day, href)]) {
+      const source = url(route);
+      expect(source.searchParams.get('originStaff')).toBe(staff);
+      const back = url(sourceReturnHref(source.searchParams));
+      expect(back.pathname).toBe(destinations.work);
+      expect(back.searchParams.get('from')).toBe('staff');
+      expect(back.searchParams.get('originMonth')).toBe('2027-01');
+      expect(back.searchParams.has('returnTo')).toBe(false);
+      expect(staffReturnHref(back.searchParams, staff)).toBe('/app/staff?staff=' + staff + '&pane=basic&month=2027-01');
+      expect(staffReturnHref(back.searchParams, undefined)).toBeNull();
+    }
+  });
+
+  it.each([
+    ['&originStaff=' + staff, null], ['&originMonth=2027-12', null],
+    ['&from=staff', null], ['&staff=' + staff, null],
+    ['', 'different'], ['', 'bad-month'], ['', 'other-from'],
+  ])('drops ambiguous or incompatible staff origin coordinates (%s / %s)', (suffix, change) => {
+    const params = new URLSearchParams(range);
+    params.set('staff', staff);
+    params.set('day', day);
+    for (const [key, value] of staffRelatedQuery(staff, '2027-01')) params.set(key, value);
+    if (change === 'different') params.set('originStaff', '28800000-0000-4000-8000-000000000022');
+    if (change === 'bad-month') params.set('originMonth', '2027-13');
+    if (change === 'other-from') params.set('from', 'unknown');
+    const search = new URLSearchParams(params + suffix);
+    const safe = url(listLocation(destinations.work, search));
+    for (const key of ['from','originStaff','originMonth']) expect(safe.searchParams.has(key)).toBe(false);
+    // The selected work route's existing list coordinates are retained. Other
+    // personal/salary routes never use a management staff-origin transport.
+    expect(safe.searchParams.get('day')).toBe(day);
+    expect(url(listLocation(destinations.self, params)).searchParams.has('originStaff')).toBe(false);
+    const source = url(workSourceHref(internal, day, destinations.work + '?' + search));
+    expect(source.searchParams.has('originStaff')).toBe(false);
+  });
+
+  it('never substitutes an internal record for a visit, or a guessed route for an absent ID', () => {
+    expect(workSourceHref({ ...visit, clientId: null }, day, destinations.self)).toBeNull();
+    expect(workSourceHref({ ...visit, recordId: null }, day, destinations.self)).toBeNull();
+    expect(workSourceHref({ ...internal, recordId: null }, day, destinations.self)).toBeNull();
+    expect(workSourceHref({ ...internal, clientId }, day, destinations.self)).toBeNull();
+    const source = url(workSourceHref(visit, day, 'https://other.invalid' + destinations.self + '?' + range));
+    expect(sourceReturnHref(source.searchParams)).toBeNull();
+    for (const search of ['fromWork=//invalid', 'fromWork=work', 'fromWork=personal&fromWork=self',
+      'fromWork=self&day=2027-01-08', 'fromWork=self&start=2027-01-08&end=2027-02-01', 'fromWork=payroll']) {
+      expect(sourceReturnHref(new URLSearchParams(search + '&day=' + day))).toBeNull();
+    }
+  });
+});
 
 describe('JST dates, partial work and original precision',()=>{
   it('keeps midnight, 24:00 and second precision independent of local browser time',()=>{
