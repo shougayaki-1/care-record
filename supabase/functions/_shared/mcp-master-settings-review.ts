@@ -52,23 +52,3 @@ export function reviewClientAssignments(input: AssignmentInput, appOrigin: strin
     message: '提示された情報だけの差分です。現在の担当・在籍・権限・未取得行は未確認です。画面の全件確認後に本人が編集・保存してください。通常交通費の未設定(null)と0円を区別し、当日の実績や給与は変更しません。',
   };
 }
-
-// Only returns a Web destination; does not read, infer or grant permission.
-export const roleReviewInput = z.strictObject({
-  organization_id: id,
-  target: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('role'), role_id: id }),
-    z.strictObject({ kind: z.literal('account'), account_id: id }),
-  ]),
-});
-
-export function roleReviewGuidance(input: z.output<typeof roleReviewInput>, appOrigin: string | null) {
-  const { organization_id, target } = roleReviewInput.parse(input);
-  const path = target.kind === 'role' ? '/app/settings/roles' : '/app/accounts';
-  return {
-    organization_id, target, state: 'web_review_required', authorization: 'web_recheck_required',
-    saved: false, current_permissions: 'unverified',
-    web_url: appOrigin ? `${appOrigin}${path}` : null,
-    next_step: 'CareRecordで指定事業所に切り替え、対象のロールまたはアカウントを確認してください。ロール定義とアカウントへの付与は別の操作です。既存の権限・在籍・本人紐付けを確認し、正規画面で本人が明示変更してください。',
-  } as const;
-}

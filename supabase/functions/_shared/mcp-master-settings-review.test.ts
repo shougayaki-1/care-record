@@ -1,5 +1,5 @@
 import { deepStrictEqual as equal } from 'node:assert';
-import { clientAssignmentReviewInput, reviewClientAssignments, roleReviewInput, roleReviewGuidance } from './mcp-master-settings-review.ts';
+import { clientAssignmentReviewInput, reviewClientAssignments } from './mcp-master-settings-review.ts';
 
 const org = '86300000-0000-4000-8000-000000000001';
 const client = '86300000-0000-4000-8000-000000000002';
@@ -26,10 +26,4 @@ Deno.test('incomplete, duplicates, unknown target and invalid amount fail closed
   equal(reviewClientAssignments({...input,changes:[{operation:'remove',staff_id:c}]},null).state,'held');
   equal(reviewClientAssignments({...input,changes:[...input.changes,{operation:'remove',staff_id:a}]},null).state,'held');
   equal(clientAssignmentReviewInput.safeParse({...input,changes:[{operation:'change_cost',staff_id:a,default_travel_cost_yen:-1}]}).success,false);
-});
-Deno.test('role review is Web-only, rejects injected change payload', () => {
-  const target = {kind:'role' as const,role_id:a};
-  equal(roleReviewGuidance({organization_id:org,target},'https://example.invalid').web_url,'https://example.invalid/app/settings/roles');
-  equal(roleReviewGuidance({organization_id:org,target},null).current_permissions,'unverified');
-  equal(roleReviewInput.safeParse({organization_id:org,target,permissions:{admin:true}}).success,false);
 });
