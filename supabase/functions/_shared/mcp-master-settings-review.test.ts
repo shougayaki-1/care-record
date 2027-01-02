@@ -27,3 +27,15 @@ Deno.test('incomplete, duplicates, unknown target and invalid amount fail closed
   equal(reviewClientAssignments({...input,changes:[...input.changes,{operation:'remove',staff_id:a}]},null).state,'held');
   equal(clientAssignmentReviewInput.safeParse({...input,changes:[{operation:'change_cost',staff_id:a,default_travel_cost_yen:-1}]}).success,false);
 });
+Deno.test('explicit removal/addition only, no implied full-set payload',()=>{
+  const result=reviewClientAssignments({...input,changes:[
+    {operation:'remove',staff_id:a},{operation:'add',staff_id:c,default_travel_cost_yen:null}
+  ]},null);
+  if(result.state!=='draft_only') throw Error('not ready');
+  equal(result.changes,[
+    {staff_id:a,operation:'remove',before:{default_travel_cost_yen:null},after:null},
+    {staff_id:c,operation:'add',before:null,after:{default_travel_cost_yen:null}},
+  ]);
+  equal(result.unchanged_count_in_supplied_snapshot,1);
+  equal('staff_ids' in result,false);
+});
