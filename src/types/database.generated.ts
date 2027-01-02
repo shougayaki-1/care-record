@@ -3299,6 +3299,10 @@ export type Database = {
         Args: { p_org: string; p_report: string }
         Returns: Json
       }
+      get_mcp_record_form: {
+        Args: { p_client: string; p_org: string }
+        Returns: Json
+      }
       get_mcp_record_quality_source: {
         Args: { p_organization_id: string; p_record_id: string }
         Returns: Json
@@ -3570,7 +3574,12 @@ export type Database = {
       }
       mcp_access_token_hook: { Args: { event: Json }; Returns: Json }
       mcp_personal_overview_choices: {
-        Args: { p_choice: string; p_org: string; p_purpose: string; p_session: string }
+        Args: {
+          p_choice: string
+          p_org: string
+          p_purpose: string
+          p_session: string
+        }
         Returns: Json
       }
       mcp_reauth_prepared: {
@@ -4062,7 +4071,12 @@ export type Database = {
         Returns: Json
       }
       read_mcp_my_overview: {
-        Args: { p_end: string; p_org: string; p_section: string; p_start: string }
+        Args: {
+          p_end: string
+          p_org: string
+          p_section: string
+          p_start: string
+        }
         Returns: Json
       }
       read_payroll_register: {
