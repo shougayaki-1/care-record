@@ -579,6 +579,58 @@ select pg_temp.actor(5);
 select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000055','statements','stop')->>'state','stopped','withdraw metadata consent');
 select pg_temp.actor(1);
 
+-- #859: same actual published edition; different actor (owner).
+-- Grant is separate from the recipient's #856 consent above, exact tuple
+-- and OAuth session only; do not expose detail or any money.
+reset role;
+select pg_temp.org() as status_org,pg_temp.staff(5) as status_staff,pg_temp.contract(5) as status_contract,
+ pg_temp.who(1) as status_owner,gen_random_uuid() as status_client,gen_random_uuid() as status_session \gset
+update public.profiles set last_organization_id=:'status_org' where id=:'status_owner';
+insert into auth.oauth_clients(id,registration_type,redirect_uris,grant_types,client_type,token_endpoint_auth_method)
+ values(:'status_client','dynamic','http://localhost/callback','authorization_code','public','none');
+insert into auth.oauth_consents(id,user_id,client_id,scopes) values(gen_random_uuid(),:'status_owner',:'status_client','openid');
+insert into private.mcp_reauth_proofs(user_id,client_id,consent_granted_at,verified_at)
+ select user_id,client_id,granted_at,clock_timestamp() from auth.oauth_consents where client_id=:'status_client';
+insert into auth.sessions(id,user_id,oauth_client_id,created_at) values(:'status_session',:'status_owner',:'status_client',clock_timestamp());
+select jsonb_build_object('sub',:'status_owner','role','mcp_import','exp',4102444800,
+ 'client_id',:'status_client','session_id',:'status_session') as status_context \gset
+select ok(not has_function_privilege('authenticated','public.read_mcp_payroll_target_status(uuid,uuid,uuid,date,date)','execute'),'Web cannot spoof external status role');
+select ok(not has_function_privilege('mcp_import','public.mcp_admin_payroll_status_choice(uuid,uuid,uuid,uuid,date,date,text)','execute'),'MCP cannot grant itself target status');
+set local role authenticated;
+select pg_temp.actor(1);
+select public.read_payroll_target(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'state' as status_web \gset
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'),'42501',null,'owner OAuth alone cannot read');
+reset role;
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.mcp_admin_payroll_status_choice(:'status_org',:'status_session',:'status_staff',:'status_contract','2026-11-16','2026-12-16','allow')->>'state','allowed','exact Web owner consent');
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select is(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'state',
+ :'status_web','MCP status equals actual Web state');
+select is((select count(*)::int from jsonb_object_keys(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'))),8,'status only projection excludes amounts and detail');
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-17','2026-12-16'),'42501',null,'another period denied');
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org','36e00000-0000-4000-8000-000000000001',:'status_contract','2026-11-16','2026-12-16'),'42501',null,'another target denied');
+reset role;
+set local role authenticated;
+select pg_temp.actor(1);
+select is(public.mcp_admin_payroll_status_choice(:'status_org',:'status_session',:'status_staff',:'status_contract','2026-11-16','2026-12-16','stop')->>'state','stopped','exact status consent withdrawn');
+reset role;
+set local role mcp_import;
+select set_config('request.jwt.claims',:'status_context',true);
+select throws_ok(format('select public.read_mcp_payroll_target_status(%L,%L,%L,%L,%L)',
+ :'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'),'42501',null,'withdrawn status denied');
+reset role;
+set local role authenticated;
+select pg_temp.actor(1);
+
 -- One hour of actual work across two dates and two rates. The verified
 -- start belongs to day 1. Day 2 still earns its own night premium.
 reset role;
