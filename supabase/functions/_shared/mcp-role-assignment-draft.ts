@@ -18,6 +18,6 @@ export function prepareRoleAssignmentDraft(input:Input,appOrigin:string|null){
     seen.add(change.role_id);
   }
   if(current.size + candidate.changes.filter(c=>c.operation==='add').length-candidate.changes.filter(c=>c.operation==='remove').length>100)return {...base,state:'held' as const,reason:'候補ロール数が上限を超えます。'};
-  return {...base,state:'draft_only' as const,candidate,
-    message:'提示されたIDの増減案です。現在の権限・ロール定義・アカウントは取得しません。指定事業所の対象アカウントで本人が差分を確認し、既存の保存を行ってください。自分自身、オーナー、危険な権限のロール変更は候補反映の対象外です。'};
+  return {...base,state:'draft_only' as const,candidate,copy_json:JSON.stringify(candidate),
+    message:'提示されたIDの増減案です。現在の権限・ロール定義・アカウントは取得しません。指定事業所のアカウント一覧から対象の権限変更を開き、「AIのロール候補を確認」に copy_json の内容を貼り付けます。ロール名・権限内容と差分を確認して未保存の選択に反映し、本人が通常の保存を行ってください。結果はアカウント一覧の対象で確認し、MCPからは再照会できません。自分自身、オーナー、危険な権限のロール変更は候補反映の対象外です。'};
 }

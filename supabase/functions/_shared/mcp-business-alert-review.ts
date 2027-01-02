@@ -33,7 +33,8 @@ export async function reviewBusinessAlertPreference(
       .map(field => ({ field, before: current.data[field], after: desired[field] }));
     return { ...base, state: 'draft_only' as const, current: current.data, desired, changes,
       candidate: { organization_id, current: current.data, desired },
-      message: 'これは保存しない比較案です。設定状態は実配信の成功、受信権限、定期AI点検への同意を保証しません。既存の通知は本人の選択した種別・頻度に限ります。自動的な有効化・配信・再送は行いません。' };
+      copy_json: JSON.stringify({ organization_id, current: current.data, desired }),
+      message: 'これは保存しない比較案です。設定状態は実配信の成功、受信権限、定期AI点検への同意を保証しません。既存の通知は本人の選択した種別・頻度に限ります。単純な変更・停止はプロフィールの設定で直接行えます。複数条件の比較が必要な場合は「AIの通知設定候補を確認」に copy_json の内容を貼り付けて差分を反映し、本人が通常保存します。保存後は get_business_alert_status で同じ本人の現在設定を再確認できます。自動的な有効化・配信・再送は行いません。' };
   } catch {
     return held('本人の現在の通知設定を確認できませんでした。');
   }

@@ -68,11 +68,12 @@ function SettingsLoader({ orgId, clientId }: Scope) {
 
 function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited<ReturnType<typeof loadSettings>> }) {
     const router = useRouter();
-    const showSetupWizard = useSearchParams().get('setup') === '1';
+    const params = useSearchParams();
+    const showSetupWizard = params.get('setup') === '1';
     const { showToast } = useToast();
     const confirm = useConfirm();
     const { name: clientName, staffs: allStaffs, assignmentsBlocked } = initial;
-    const [tabIndex, setTabIndex] = useState(0);
+    const [tabIndex, setTabIndex] = useState(() => params.get('tab') === 'assignments' ? 1 : 0);
     const [formItems, setFormItems] = useState<FormItem[]>(initial.schema);
     const [assignedStaffIds, setAssignedStaffIds] = useState(initial.ids);
     const [defaultTravelCosts, setDefaultTravelCosts] = useState(initial.costs);
@@ -80,6 +81,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
     const [savedForm, setSavedForm] = useState(initial.newForm ? null : JSON.stringify(initial.schema));
     const [savedAssignments, setSavedAssignments] = useState(assignmentKey(initial.ids, initial.costs));
     const [assignmentCandidateAdopted, setAssignmentCandidateAdopted] = useState(false);
+    const [assignmentCandidateNeedsReload, setAssignmentCandidateNeedsReload] = useState(false);
     const [savedTemplate, setSavedTemplate] = useState(initial.templateId.trim());
     const changedTabs = [savedForm !== JSON.stringify(formItems),
         savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()];
@@ -211,7 +213,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
     };
 
     const save = () => run('save', async () => {
-        if (!changed || (tabIndex === 1 && assignmentsBlocked)) return;
+        if (!changed || (tabIndex === 1 && (assignmentsBlocked || assignmentCandidateNeedsReload))) return;
         if (tabIndex === 0) {
             await readActionResult(saveClientForm(orgId, clientId, formItems));
             setSavedForm(JSON.stringify(formItems));
@@ -220,6 +222,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             if (assignmentCandidateAdopted) {
                 const latest = await loadSettings(orgId, clientId);
                 if (!active.current || latest.assignmentsBlocked || assignmentKey(latest.ids, latest.costs) !== savedAssignments) {
+                    setAssignmentCandidateNeedsReload(true);
                     setMessage({ type: 'error', text: '担当設定が変わりました。画面を開き直して現在の担当を確認してください。' });
                     return;
                 }
@@ -227,7 +230,25 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             const costs = Object.fromEntries(assignedStaffIds
                 .filter(id => defaultTravelCosts[id])
                 .map(id => [id, Number(defaultTravelCosts[id])]));
-            await readActionResult(saveClientAssignments(orgId, clientId, assignedStaffIds, costs));
+            try {
+                await readActionResult(saveClientAssignments(orgId, clientId, assignedStaffIds, costs));
+                if (assignmentCandidateAdopted) {
+                    const verified = await loadSettings(orgId, clientId);
+                    if (!active.current) return;
+                    if (verified.assignmentsBlocked || assignmentKey(verified.ids, verified.costs) !== assignmentKey(assignedStaffIds, defaultTravelCosts)) {
+                        setAssignmentCandidateNeedsReload(true);
+                        setMessage({ type: 'error', text: '候補の保存結果を照合できません。再送信せず、画面を開き直して現在の担当と交通費を確認してください。' });
+                        return;
+                    }
+                }
+            } catch (error) {
+                if (assignmentCandidateAdopted) {
+                    setAssignmentCandidateNeedsReload(true);
+                    setMessage({ type: 'error', text: '候補の保存結果を照合できません。再送信せず、画面を開き直して現在の担当と交通費を確認してください。' });
+                    return;
+                }
+                throw error;
+            }
             setSavedAssignments(assignmentKey(assignedStaffIds, defaultTravelCosts));
             setAssignmentCandidateAdopted(false);
             setMessage({ type: 'success', text: '担当スタッフを更新しました！' });
@@ -454,8 +475,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                 ) : (
                     <>
                     <AssignmentMcpCandidate context={{organizationId:orgId,clientId,staff:allStaffs,ids:assignedStaffIds,costs:defaultTravelCosts}}
-                        disabled={unsaved || Boolean(busy)} onAdopt={raw => {
-                            if (unsaved || busy || locked.current || !active.current) throw Error('現在の設定を確認してください。');
+                        disabled={unsaved || Boolean(busy) || assignmentCandidateNeedsReload} onAdopt={raw => {
+                            if (unsaved || busy || locked.current || !active.current || assignmentCandidateNeedsReload) throw Error('現在の設定を確認してください。');
                             const plan = inspectAssignmentCandidate(raw,{organizationId:orgId,clientId,staff:allStaffs,ids:assignedStaffIds,costs:defaultTravelCosts});
                             setAssignedStaffIds(plan.ids); setDefaultTravelCosts(plan.costs); setAssignmentCandidateAdopted(true);
                         }} />
@@ -489,7 +510,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             </PageBody>
             <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, py: 1.5, borderTop: 1, borderColor: 'divider', display: 'flex', justifyContent: 'flex-start',
                 bgcolor: 'background.paper', flexShrink: 0 }}>
-                <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)}
+                <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && (assignmentsBlocked || assignmentCandidateNeedsReload))}
                     sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: '12rem' } }}>
                     {busy === 'save' ? '保存中...' : '設定を保存'}
                 </AppButton>

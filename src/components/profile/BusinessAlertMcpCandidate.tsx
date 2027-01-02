@@ -13,6 +13,7 @@ export function BusinessAlertMcpCandidate({organizationId,current,disabled,onAdo
   return <Box>
     <AppButton variant="outlined" intent="secondary" aria-expanded={open} onClick={()=>setOpen(!open)}>AIの通知設定候補を確認</AppButton>
     <Collapse in={open}><Stack spacing={1.5} mt={2}>
+      <Typography variant="body2">通知の有効化・停止・頻度の単純な変更は下の設定から直接できます。複数の希望条件をAIで比較した場合、作成された候補JSONを貼り付けます。</Typography>
       <AppTextField label="通知設定候補JSON" multiline minRows={3} maxRows={6} value={raw} disabled={disabled} onChange={e=>{setRaw(e.target.value);setPlan(null);setError('');}} slotProps={{htmlInput:{maxLength:250000}}}/>
       <AppButton variant="outlined" disabled={disabled||!raw.trim()} onClick={inspect}>差分を確認</AppButton>
       {error&&<Alert severity="warning">{error}</Alert>}

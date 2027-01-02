@@ -18,7 +18,7 @@ Deno.test('draft diff distinguishes null and zero and protects untouched supplie
   equal(result.snapshot_source, 'user_supplied_not_verified');
   equal(result.unchanged_count_in_supplied_snapshot, 1);
   equal(result.changes, [{ staff_id:a,operation:'change_cost',before:{default_travel_cost_yen:null},after:{default_travel_cost_yen:0} }]);
-  equal(result.web_url, 'https://example.invalid/app/clients/' + client);
+  equal(result.web_url, 'https://example.invalid/app/clients/' + client + '?tab=assignments');
 });
 Deno.test('incomplete, duplicates, unknown target and invalid amount fail closed', () => {
   equal(reviewClientAssignments({...input,snapshot:{...input.snapshot,completeness:'partial'}},null).state,'held');

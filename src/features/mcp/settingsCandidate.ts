@@ -106,3 +106,32 @@ export function inspectAccountRoleCandidate(raw:string,context:{
   if(next.size>100)mismatch();
   return {ids:[...next],changes};
 }
+
+// Only the user-selected, already authorized Web screen supplies these values.
+// No external read, storage or send. The empty change list is a comparison
+// input template, not a valid save or prepared MCP candidate.
+export function assignmentComparisonSource(context:Parameters<typeof inspectAssignmentCandidate>[1], selectedIds:string[]) {
+  const permitted = new Set(context.staff.map(staff=>staff.id));
+  const fields = [context.organizationId,context.clientId,...context.ids,...selectedIds];
+  if(fields.some(value=>!id.safeParse(value).success)||permitted.size!==context.staff.length||
+    new Set(context.ids).size!==context.ids.length||new Set(selectedIds).size!==selectedIds.length||
+    context.ids.length>200||selectedIds.length>200||[...context.ids,...selectedIds].some(value=>!permitted.has(value)))mismatch();
+  return {
+    input_template:{ organization_id:context.organizationId, client_id:context.clientId,
+      snapshot:{completeness:'complete_claimed' as const,assignments:context.ids.map(staff_id=>({staff_id,default_travel_cost_yen:normalizedCost(context.costs[staff_id])}))},
+      changes:[] },
+    selected_staff_ids:selectedIds,
+  };
+}
+export function roleComparisonSource(context:Parameters<typeof inspectAccountRoleCandidate>[1], selectedIds:string[]) {
+  const permitted=new Set(context.availableRoles.filter(role=>!role.is_dangerous).map(role=>role.id));
+  if(!context.isActive||context.isOwnerAccount||context.currentUserId===context.accountId||
+    [context.organizationId,context.accountId,...context.roleIds,...selectedIds].some(value=>!id.safeParse(value).success)||
+    new Set(context.roleIds).size!==context.roleIds.length||new Set(selectedIds).size!==selectedIds.length||
+    new Set(context.availableRoles.map(role=>role.id)).size!==context.availableRoles.length||
+    context.roleIds.length>100||selectedIds.length>100||[...context.roleIds,...selectedIds].some(value=>!permitted.has(value)))mismatch();
+  return {
+    input_template:{ organization_id:context.organizationId,account_id:context.accountId,current_role_ids:context.roleIds,changes:[] },
+    selected_role_ids:selectedIds,
+  };
+}

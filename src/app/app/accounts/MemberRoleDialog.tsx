@@ -11,8 +11,8 @@ import { readActionResult } from '@/utils/actionResult';
 import { useAccountOperation } from './useAccountOperation';
 import type { AccountProfile, OrgRoleOption } from './types';
 
-type Props = { orgId: string; selectedAccount: AccountProfile; currentUserId: string; availableRoles: OrgRoleOption[]; isOwner: boolean; onClose: () => void; onSuccess: () => Promise<void> };
-export function MemberRoleDialog({ orgId, selectedAccount, currentUserId, availableRoles, isOwner, onClose, onSuccess }: Props) {
+type Props = { orgId: string; selectedAccount: AccountProfile; currentUserId: string; availableRoles: OrgRoleOption[]; isOwner: boolean; canInspectRoles?: boolean; onClose: () => void; onSuccess: () => Promise<void> };
+export function MemberRoleDialog({ orgId, selectedAccount, currentUserId, availableRoles, isOwner, canInspectRoles=false, onClose, onSuccess }: Props) {
   const { showToast } = useToast();
   const roleRestrictionId = useId();
   const [editOrgRoleIds, setEditOrgRoleIds] = useState(selectedAccount.roles.map(role => role.id));
@@ -61,7 +61,7 @@ export function MemberRoleDialog({ orgId, selectedAccount, currentUserId, availa
                       selected={editOrgRoleIds} onChange={setEditOrgRoleIds} />
               {candidateRaw!==null&&<AppButton variant="text" intent="secondary" disabled={busy||candidateSaveFailed} onClick={()=>{setEditOrgRoleIds(context.roleIds);setCandidateRaw(null);}}>候補の反映を取り消す</AppButton>}
               {selectedAccount.membershipId&&selectedAccount.id!==currentUserId&&selectedAccount.role!=='owner'&&
-                <MemberRoleMcpCandidate context={context} disabled={busy||!idsEqual(editOrgRoleIds,context.roleIds)} onAdopt={raw=>{
+                <MemberRoleMcpCandidate context={context} canInspectRoles={canInspectRoles} disabled={busy||!idsEqual(editOrgRoleIds,context.roleIds)} onAdopt={raw=>{
                   if(busy||!idsEqual(editOrgRoleIds,context.roleIds))throw Error('現在の選択を確認してください。');
                   const plan=inspectAccountRoleCandidate(raw,context);
                   setEditOrgRoleIds(plan.ids);setCandidateRaw(raw);

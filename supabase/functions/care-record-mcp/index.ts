@@ -167,14 +167,20 @@ async function readShiftToolResult<S extends z.ZodType>(
 // PostgreSQL emits canonical UUIDs without constraining their version/variant.
 const formWorkspaces = z.array(z.object({ id: z.guid(), name: z.string() }));
 const formStaffNames = z.array(z.string());
-const capabilityPurpose = z.enum(['workspace', 'record_import', 'record_review', 'shifts', 'attendance', 'payroll', 'statistics', 'business_alerts']);
+const capabilityPurpose = z.enum(['workspace', 'record_import', 'record_review', 'shifts', 'attendance', 'payroll', 'statistics', 'business_alerts', 'own_work', 'admin_attendance', 'payroll_target', 'attendance_material', 'client_assignments', 'account_roles']);
 const capabilityGuidance: Record<z.infer<typeof capabilityPurpose>, { tool: string; path: string }> = {
   workspace: { tool: 'list_workspaces', path: '/app/profile' },
   record_import: { tool: 'get_record_form', path: '/app/record' },
   record_review: { tool: 'list_approval_queue', path: '/app/reports' },
   shifts: { tool: 'list_shifts', path: '/app/shifts/manage' },
-  attendance: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
-  payroll: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
+  attendance: { tool: 'read_my_work_overview', path: '/app/attendance-v2/me/connector' },
+  payroll: { tool: 'read_my_work_overview', path: '/app/attendance-v2/me/connector' },
+  own_work: { tool: 'read_my_work_overview', path: '/app/attendance-v2/me/connector' },
+  admin_attendance: { tool: 'read_admin_attendance', path: '/app/attendance-v2/me/connector' },
+  payroll_target: { tool: 'read_payroll_target_status', path: '/app/attendance-v2/payroll' },
+  attendance_material: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
+  client_assignments: { tool: 'prepare_client_assignments', path: '/app/clients' },
+  account_roles: { tool: 'prepare_role_update', path: '/app/accounts' },
   statistics: { tool: 'get_monthly_statistics', path: '/app/statistics' },
   business_alerts: { tool: 'get_business_alert_status', path: '/app/profile' },
 };
@@ -437,7 +443,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     // existing own-alert-preference RPC, which exposes no other user's state.
     server.registerTool('get_workspace_capabilities', {
       title: '事業所と機能の確認状況',
-      description: '指定事業所における目的別の確認状況を案内します。所属や読取の成功は個別機能の正式操作権限・外部AI提供条件を保証しません。確認できない状態を利用可と推測しません。',
+      description: '指定事業所における目的別の確認状況を案内します。本人の勤怠・給与明細日付と版は own_work、管理者の勤怠は admin_attendance、職員・契約別の給与状況は payroll_target、許可済み個別資料は attendance_material を選びます。所属や読取の成功は個別機能の正式操作権限・外部AI提供条件を保証しません。確認できない状態を利用可と推測しません。',
       inputSchema: z.strictObject({ organization_id: uuid, purpose: capabilityPurpose }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id, purpose }) => observeMcpTool('get_workspace_capabilities', async () => {
@@ -466,7 +472,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         if (ids.size !== workspaces.length) throw new Error(connectionError);
         member = ids.has(organization_id.toLowerCase());
       } catch {
-        return reply('unverified', '事業所の確認ができませんでした。接続状態を確認し、必要なら再接続してください。', capabilityGuidance.workspace, true);
+        return reply('unverified', '事業所を確認できませんでした。接続状態と事業所の選択を確認してください。接続に失敗している場合だけ再接続してください。', capabilityGuidance.workspace, true);
       }
       if (!member) {
         // Same answer for an unknown and a non-member organization.
@@ -485,8 +491,20 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         }
         return reply('available', '本人の業務通知設定を読み取れます。通知の有効状態・配信成功や設定変更権限は保証しません。' + workspaceNote, capabilityGuidance.business_alerts);
       }
-      if (purpose === 'attendance' || purpose === 'payroll') {
-        return reply('unverified', '所属は確認済みですが、指定用途・資料の照会許可と外部AI提供条件は未確認です。本人の「勤怠・給与データの照会許可」で接続先・資料・許可の期限を確認してください。一般の勤怠・給与管理権限や全明細の参照を許可するものではありません。' + workspaceNote, capabilityGuidance[purpose]);
+      if (purpose === 'attendance' || purpose === 'payroll' || purpose === 'own_work' || purpose === 'admin_attendance' || purpose === 'payroll_target' || purpose === 'attendance_material') {
+        const specific = {
+          attendance: '本人の日別勤務は read_my_work_overview、管理者の職員別勤務は admin_attendance を選んでください。',
+          payroll: '本人の公開明細の日付・版は read_my_work_overview、管理者の職員・契約別給与状況は payroll_target、許可済み個別資料は attendance_material を選んでください。',
+          own_work: '本人の勤務・休暇・更新状態または公開明細の日付・版の許可を別々に確認してください。給与金額・明細本文は含みません。',
+          admin_attendance: '事業所オーナー用の管理者勤怠照会が対象です。対象職員・期間を指定する read_admin_attendance を使用し、管理者用照会許可を確認してください。本人用許可と別です。',
+          payroll_target: '給与管理で対象職員・契約・期間を選び、read_payroll_target_status が返す対象固定の consent_url から許可を確認してください。一般の本人用許可では調べられません。',
+          attendance_material: '接続先・資料ID・用途を明示した既存の get_attendance_review のみが対象です。',
+        }[purpose];
+        return reply('unverified', '所属は確認済みですが、指定用途・資料の照会許可と外部AI提供条件は未確認です。「勤怠・給与データの照会許可」で接続先・資料・許可の期限を確認してください。一般の勤怠・給与管理権限や全明細の参照を許可するものではありません。' + specific + workspaceNote, capabilityGuidance[purpose]);
+      }
+      if (purpose === 'client_assignments' || purpose === 'account_roles') {
+        const detail = purpose === 'client_assignments' ? '対象利用者の担当スタッフ設定で現在の全担当・通常交通費を確認してください。' : '対象アカウントの権限変更画面で現在のロール・対象ロールの権限内容を確認してください。';
+        return reply('unverified', '所属は確認済みですが、対象・権限・外部AI提供条件は未確認です。この機能では現在値をMCPから直接取得しません。' + detail + '比較が必要な場合に限り、本人が許可された比較用の情報を確認・コピーし、候補を準備できます。正式保存はWebです。' + workspaceNote, capabilityGuidance[purpose]);
       }
       return reply('unverified', '所属は確認済みですが、個別機能の設定・権限・外部AI提供条件は確認できません。案内先は権限に応じた既存画面です。必要な対象と用途を確認してください。' + workspaceNote, capabilityGuidance[purpose]);
     }));
@@ -552,9 +570,13 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: z.object({ organization_id: uuid, kind: z.enum(['client', 'staff']), name: z.string().trim().min(1).max(100), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(10000).default(0) }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('search_people', async () => {
-      const { data, error } = await supabase.rpc('search_mcp_people', { p_organization_id: args.organization_id, p_kind: args.kind, p_name: args.name, p_limit: args.limit, p_offset: args.offset });
-      if (error) throw new Error(connectionError);
-      return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
+      try {
+        const { data, error } = await supabase.rpc('search_mcp_people', { p_organization_id: args.organization_id, p_kind: args.kind, p_name: args.name, p_limit: args.limit, p_offset: args.offset });
+        if (error) throw new Error();
+        return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
+      } catch {
+        throw new Error('対象を検索できませんでした。CareRecordで選択事業所・対象への権限・事業所設定のAI連携（利用者・スタッフ検索）の提供条件を確認してください。接続が失敗している場合だけ再接続してください。');
+      }
     }));
 
     server.registerTool('list_records', {

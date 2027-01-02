@@ -140,7 +140,7 @@ export function validateToolContract(tools) {
     || [...(capabilities.required ?? [])].sort().join(',') !== 'organization_id,purpose'
     || capabilities.additionalProperties !== false
     || capabilities.properties.organization_id?.format !== 'uuid'
-    || capabilities.properties.purpose?.enum?.join(',') !== 'workspace,record_import,record_review,shifts,attendance,payroll,statistics,business_alerts') fail('capabilities_input_changed');
+    || capabilities.properties.purpose?.enum?.join(',') !== 'workspace,record_import,record_review,shifts,attendance,payroll,statistics,business_alerts,own_work,admin_attendance,payroll_target,attendance_material,client_assignments,account_roles') fail('capabilities_input_changed');
   const workspace = tools.find(tool => tool.name === 'list_workspaces').inputSchema;
   if (Object.keys(workspace.properties ?? {}).length) fail('workspace_inputs_changed');
   const form = tools.find(tool => tool.name === 'get_record_form').inputSchema;

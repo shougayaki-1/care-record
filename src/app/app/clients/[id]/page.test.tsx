@@ -79,6 +79,7 @@ beforeEach(() => {
   mocks.workspace.userId = "actor";
   mocks.responses = {};
   mocks.params.id = 'client-1';
+  searchParams.delete('tab');
   mocks.workspace.currentOrg.id = 'org-1';
 });
 
@@ -278,7 +279,10 @@ it('adopts MCP assignment changes only against full current set, preserving unto
  mocks.workspace.currentOrg.id=org;mocks.params.id=client;
  mocks.responses.staffs={data:[{id:a,name:'職員A',user_id:null},{id:b,name:'職員B',user_id:null}],count:2,error:null};
  mocks.responses.assignments={data:[{staff_id:a,helper_id:null,default_travel_cost_yen:null},{staff_id:b,helper_id:null,default_travel_cost_yen:0}],count:2,error:null};
- vi.mocked(saveClientAssignments).mockResolvedValue({ok:true,data:{success:true}});
+ vi.mocked(saveClientAssignments).mockImplementationOnce(async()=>{
+  mocks.responses.assignments={data:[{staff_id:a,helper_id:null,default_travel_cost_yen:55},{staff_id:b,helper_id:null,default_travel_cost_yen:0}],count:2,error:null};
+  return {ok:true,data:{success:true}};
+ });
  render(<ClientSettingsPage />);
  fireEvent.click(await screen.findByText('担当スタッフ'));
  fireEvent.click(screen.getByRole('button',{name:'AIの担当候補を確認'}));
@@ -307,4 +311,31 @@ it('holds adopted candidate when the complete assignment set changed before norm
  fireEvent.click(saveButton());
  await screen.findByText('担当設定が変わりました。画面を開き直して現在の担当を確認してください。');
  expect(saveClientAssignments).not.toHaveBeenCalled();
+});
+
+it('holds candidate result when normal save is acknowledged but returned assignment state differs',async()=>{
+ const org='86300000-0000-4000-8000-000000000001',client='86300000-0000-4000-8000-000000000002',a='86300000-0000-4000-8000-000000000003';
+ mocks.workspace.currentOrg.id=org;mocks.params.id=client;
+ mocks.responses.staffs={data:[{id:a,name:'職員A',user_id:null}],count:1,error:null};
+ mocks.responses.assignments={data:[{staff_id:a,helper_id:null,default_travel_cost_yen:null}],count:1,error:null};
+ vi.mocked(saveClientAssignments).mockResolvedValueOnce({ok:true,data:{success:true}});
+ render(<ClientSettingsPage />);
+ fireEvent.click(await screen.findByText('担当スタッフ'));
+ fireEvent.click(screen.getByRole('button',{name:'AIの担当候補を確認'}));
+ fireEvent.change(screen.getByLabelText('担当候補JSON'),{target:{value:JSON.stringify({candidate:{organization_id:org,client_id:client,snapshot:{completeness:'complete_claimed',assignments:[{staff_id:a,default_travel_cost_yen:null}]},changes:[{operation:'change_cost',staff_id:a,default_travel_cost_yen:55}]}})}});
+ fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+ fireEvent.click(screen.getByRole('button',{name:'未保存の担当設定に反映'}));
+ fireEvent.click(saveButton());
+ await screen.findByText('候補の保存結果を照合できません。再送信せず、画面を開き直して現在の担当と交通費を確認してください。');
+ expect(saveButton().disabled).toBe(true);
+ expect(screen.queryByText('担当スタッフを更新しました！')).toBeNull();
+ fireEvent.click(saveButton());
+ expect(saveClientAssignments).toHaveBeenCalledOnce();
+});
+
+it('opens the explicit assignment tab from the MCP link',async()=>{
+ searchParams.set('tab','assignments');
+ render(<ClientSettingsPage />);
+ expect(await screen.findByRole('button',{name:'AIの担当候補を確認'})).toBeTruthy();
+ expect(screen.getByRole('tab',{name:'担当スタッフ'}).getAttribute('aria-selected')).toBe('true');
 });

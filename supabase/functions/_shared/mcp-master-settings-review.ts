@@ -27,7 +27,7 @@ export function reviewClientAssignments(input: AssignmentInput, appOrigin: strin
     authorization: 'web_recheck_required',
     snapshot_source: 'user_supplied_not_verified',
     saved: false,
-    web_url: appOrigin ? `${appOrigin}/app/clients/${client_id}` : null,
+    web_url: appOrigin ? `${appOrigin}/app/clients/${client_id}?tab=assignments` : null,
     next_step: 'CareRecordで指定事業所に切り替え、対象利用者の担当スタッフ設定を開いて最新の全担当・交通費を確認してください。',
   } as const;
   const held = (reason: string) => ({ ...base, state: 'held' as const, reason });
@@ -49,7 +49,8 @@ export function reviewClientAssignments(input: AssignmentInput, appOrigin: strin
   return {
     ...base, state: 'draft_only' as const, changes: diff,
     candidate: { organization_id, client_id, snapshot, changes },
+    copy_json: JSON.stringify({ organization_id, client_id, snapshot, changes }),
     unchanged_count_in_supplied_snapshot: current.size - diff.filter(row => row.before !== null).length,
-    message: '提示された情報だけの差分です。現在の担当・在籍・権限・未取得行は未確認です。画面の全件確認後に本人が編集・保存してください。通常交通費の未設定(null)と0円を区別し、当日の実績や給与は変更しません。',
+    message: '提示された情報だけの差分です。現在の担当・在籍・権限・未取得行は未確認です。「AIの担当候補を確認」に copy_json の内容を貼り付け、現在の全件と差分を確認して未保存の設定に反映し、本人が保存してください。保存後はWebの実際の担当・交通費を照合します。MCPから現在値の再照会はできません。通常交通費の未設定(null)と0円を区別し、当日の実績や給与は変更しません。',
   };
 }

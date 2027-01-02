@@ -40,3 +40,27 @@ describe('explicit account role assignment candidate',()=>{
    expect(()=>inspectAccountRoleCandidate(JSON.stringify({...draft,changes:[{operation:'add',role_id:a}]}),context)).toThrow();
  });
 });
+
+import {assignmentComparisonSource,roleComparisonSource} from './settingsCandidate';
+describe('explicit local comparison source',()=>{
+ it('copies complete one-client current set plus selected staff IDs only, retaining null/zero',()=>{
+  const extra='86300000-0000-4000-8000-000000000005';
+  const context={...ctx,staff:[...ctx.staff,{id:extra,name:'別の職員'}]};
+  const source=assignmentComparisonSource(context,[extra]);
+  expect(source).toEqual({input_template:{organization_id:org,client_id:client,
+    snapshot:{completeness:'complete_claimed',assignments:[{staff_id:a,default_travel_cost_yen:null},{staff_id:b,default_travel_cost_yen:0}]},changes:[]},selected_staff_ids:[extra]});
+  expect(JSON.stringify(source)).not.toContain('別の職員');
+  expect(()=>assignmentComparisonSource(context,[client])).toThrow();
+  expect(()=>assignmentComparisonSource({...context,ids:[a,'unknown']},[])).toThrow();
+ });
+ it('copies only selected ordinary role identifiers and blocks dangerous/current incomplete scope',()=>{
+  const context={organizationId:org,accountId:client,currentUserId:a,isActive:true,isOwnerAccount:false,roleIds:[b],
+   availableRoles:[{id:b,name:'介護職員',is_dangerous:false},{id:a,name:'危険ロール',is_dangerous:true}]};
+  const result=roleComparisonSource(context,[b]);
+  expect(result).toEqual({input_template:{organization_id:org,account_id:client,current_role_ids:[b],changes:[]},selected_role_ids:[b]});
+  expect(JSON.stringify(result)).not.toContain('介護職員');
+  expect(()=>roleComparisonSource(context,[a])).toThrow();
+  expect(()=>roleComparisonSource({...context,roleIds:[a]},[])).toThrow();
+  expect(()=>roleComparisonSource({...context,currentUserId:client},[])).toThrow();
+ });
+});

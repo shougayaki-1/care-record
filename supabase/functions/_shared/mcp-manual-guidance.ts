@@ -13,6 +13,16 @@ const businessEntrances: Record<string, readonly { label: string; path: string }
     { label: '事業所のAI記録承認・差戻し設定', path: '/app/settings?tab=ai&feature=report-transition' },
     { label: '未承認・差戻しの提供記録を確認', path: '/app/reports?status=unapproved' },
   ],
+  'client-assignment-help': [{ label: '利用者管理から対象の担当スタッフ設定を開く', path: '/app/clients' }],
+  'account-role-help': [
+    { label: 'アカウント管理から対象の権限を変更', path: '/app/accounts' },
+    { label: 'ロール詳細で権限内容を確認（権限がある場合）', path: '/app/settings/roles' },
+  ],
+  'business-alert-help': [{ label: '本人の業務通知設定', path: '/app/profile' }],
+  'payroll-release-help': [
+    { label: '給与管理から職員と期間を選択', path: '/app/attendance-v2/payroll' },
+    { label: '勤怠・給与データの照会許可', path: '/app/attendance-v2/me/connector' },
+  ],
   'work-payroll-setting-help': [
     { label: '事業所の勤怠・給与運用', path: '/app/attendance-v2/settings' },
     { label: '正式な勤務規則', path: '/app/attendance-v2/settings/work' },
@@ -38,12 +48,20 @@ export function searchManualGuidance(input: string, appOrigin?: string) {
   };
   const hits = searchManual(query, { screenId }).filter(({ guide }) => query.trim() || guide.screenIds.includes(screenId ?? ''));
   const articles = query.trim() ? searchManualArticles(query) : [];
+  const suggestedChecks: Record<string, { tool: string; purpose?: string; note?: string }> = {
+    'mcp-approval-help': { tool: 'get_workspace_capabilities', purpose: 'record_review' },
+    past: { tool: 'list_records', note: '対象事業所と実際に確認したい期間を明示して、許可範囲の記録のみ確認してください。' },
+    'client-assignment-help': { tool: 'prepare_client_assignments', note: '比較が必要な場合のみ、本人がWebで確認した対象の現在値を明示して候補を作成します。現在値はMCPから直接取得できません。' },
+    'account-role-help': { tool: 'prepare_role_update', note: '対象アカウント・現在ロール・増減する通常ロールを本人が確認した場合だけ候補を作成します。' },
+    'business-alert-help': { tool: 'get_business_alert_status', note: '本人の現在設定だけを確認できます。単純な変更・停止はWebで行い、必要なら prepare_business_alert_preferences の候補を比較します。' },
+    'payroll-release-help': { tool: 'prepare_payroll_operation', note: '対象職員・契約・給与期間を固定し、別途許可された状況に限り release を準備します。正式公開はWebです。' },
+  };
   const guidance = hits.slice(0, 8).map(({ guide, stepId, excerpt }) => ({
     guide_id: guide.id, title: guide.title, audience: guide.audience, summary: guide.summary,
     step_id: stepId, excerpt, manual_url: uri(manualHref(guide.id, stepId)),
     steps: guide.steps.map(step => ({ title: step.title, description: step.description })),
     web_links: (businessEntrances[guide.id] ?? []).map(({ label, path }) => ({ label, url: uri(path) })),
-    suggested_check: guide.id === 'mcp-approval-help' ? { tool: 'get_workspace_capabilities', purpose: 'record_review' } : guide.id === 'past' ? { tool: 'list_records', note: '対象事業所と実際に確認したい期間を明示して、許可範囲の記録のみ確認してください。' } : null,
+    suggested_check: suggestedChecks[guide.id] ?? null,
   }));
   return {
     source: 'public-manual', current_state: 'unverified', match_status: hits.length || articles.length ? 'matched' : 'no_match',
