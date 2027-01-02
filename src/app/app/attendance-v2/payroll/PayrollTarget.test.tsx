@@ -9,7 +9,7 @@ import { PayrollTarget } from './PayrollTarget';
 
 const mock = vi.hoisted(() => ({
   role: 'owner', paths: new Set<string>(), target: vi.fn(), apply: vi.fn(),
-  materials: vi.fn(), download: vi.fn(), work: vi.fn(), confirm: vi.fn(),
+  materials: vi.fn(), download: vi.fn(), preview: vi.fn(), work: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: 'fixture-office', role: mock.role } }),
@@ -19,7 +19,7 @@ vi.mock('@/features/attendance/AttendanceNavigation', () => ({
 }));
 vi.mock('@/app/actions/normalPayroll', () => ({
   getPayrollTarget: mock.target, applyPayrollOperation: mock.apply,
-  savePayrollMaterials: mock.materials, downloadPayrollStatement: mock.download,
+  savePayrollMaterials: mock.materials, downloadPayrollStatement: mock.download, previewPayrollHourlyRate: mock.preview,
 }));
 vi.mock('@/app/actions/attendanceWork', () => ({ readWork: mock.work }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => mock.confirm }));
@@ -288,4 +288,17 @@ describe('the next action in an authorized payroll detail', () => {
     await screen.findByText('計算の根拠と処理状況を確認してください。');
     expect(screen.getAllByRole('link').every(a => !contained(a))).toBe(true);
   });
+});
+
+it('compares a hypothetical rate through the explicit Web-only read, without invoking any save', async () => {
+  renderTarget(base);
+  fireEvent.click(await screen.findByText('未保存の時給比較'));
+  expect(mock.preview).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('仮の基本時給（円）'),{target:{value:'1700'}});
+  mock.preview.mockResolvedValue(ok({state:'ready',pin,currentRate:'1600',candidateRate:'1700',
+    currentGrossYen:16000,candidateGrossYen:17000,differenceYen:1000}));
+  fireEvent.click(screen.getByRole('button',{name:'保存せずに比較'}));
+  await waitFor(()=>expect(mock.preview).toHaveBeenCalledExactlyOnceWith('fixture-office',{...period,pin,candidateRate:'1700'}));
+  expect(await screen.findByText(/候補の控除前総額：17,000円/)).toBeTruthy();
+  expect(mock.apply).not.toHaveBeenCalled();expect(mock.materials).not.toHaveBeenCalled();expect(mock.download).not.toHaveBeenCalled();
 });

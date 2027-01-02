@@ -212,6 +212,30 @@ select is(pg_temp.detail()#>>'{detail,worked}','36000','09-14 and 15-20 hours');
 select is(pg_temp.detail()#>>'{detail,daily}','7200','two overtime hours');
 select is(pg_temp.detail()#>>'{detail,gross}','16800','1600 hourly plus 25 percent overtime');
 select is(pg_temp.detail()#>>'{detail,lines,0,until}','2026-01-16','the base line applies through the cut-off, not just the first day');
+-- #304 exact canonical Web preview without saving a new rate or facts.
+-- Synthetic 10h includes 2h overtime; the existing calculator must include
+-- that premium (separate pure test covers 10 ordinary hours without premium).
+reset role;
+select jsonb_build_array((select count(*) from private.payroll_period_inputs),(select count(*) from private.payroll_candidates),
+ (select count(*) from private.attendance_v2_statements),(select count(*) from private.attendance_v2_statement_events),
+ (select count(*) from private.attendance_v2_statement_terms),(select count(*) from private.attendance_period_closes)) as before_rate_trial \gset
+select ok(not has_function_privilege('mcp_import','public.preview_payroll_hourly_rate(uuid,uuid,uuid,date,date,text,text)','execute'),'no external trial amount permission');
+set local role authenticated;
+select pg_temp.actor(1);
+select pg_temp.detail()->>'pin' as trial_pin \gset
+select is(public.preview_payroll_hourly_rate(pg_temp.org(),pg_temp.staff(1),current_setting('test.contract')::uuid,
+ '2025-12-16','2026-01-16',:'trial_pin','1700')->>'state','ready','actual closed canonical hourly preview');
+select is(public.preview_payroll_hourly_rate(pg_temp.org(),pg_temp.staff(1),current_setting('test.contract')::uuid,
+ '2025-12-16','2026-01-16',:'trial_pin','1700')->>'differenceYen','1050','current 10h including legal daily premium');
+select is(public.preview_payroll_hourly_rate(pg_temp.org(),pg_temp.staff(1),current_setting('test.contract')::uuid,
+ '2025-12-16','2026-01-16',repeat('a',64),'1700')->>'reason','stale','changed evidence not previewed');
+reset role;
+select is(jsonb_build_array((select count(*) from private.payroll_period_inputs),(select count(*) from private.payroll_candidates),
+ (select count(*) from private.attendance_v2_statements),(select count(*) from private.attendance_v2_statement_events),
+ (select count(*) from private.attendance_v2_statement_terms),(select count(*) from private.attendance_period_closes)),
+ :'before_rate_trial'::jsonb,'no settings, inputs, candidate, close, statement or action records created');
+set local role authenticated;
+select pg_temp.actor(1);
 select is(pg_temp.act('finalize'),'review','confirmation cannot be skipped');
 select is(pg_temp.act('review','36e00000-0000-4000-8000-000000000102'),'recorded','owner may review own wages');
 select is(pg_temp.act('review','36e00000-0000-4000-8000-000000000102'),'unchanged','review replay');

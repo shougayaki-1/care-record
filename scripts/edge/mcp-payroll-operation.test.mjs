@@ -13,7 +13,7 @@ const row={...args,state:'finalized',reason:null,statement_id:id(4),csv_issued:f
 test('preparation matches each canonical stage and never invokes a write',async()=>{
  for(const [operation,state,reason,csv] of [
  ['materials','held','materials',null],['review','candidate',null,null],['finalize','reviewed',null,null],
- ['release','finalized',null,false],['csv_issue','published',null,false],['csv_retrieve','published',null,true]]){
+ ['release','finalized',null,false],['rate_comparison','reviewed',null,null],['csv_issue','published',null,false],['csv_retrieve','published',null,true]]){
   const calls=[];
   const result=await preparePayrollOperation({...args,operation},async p=>{calls.push(p);return {data:{...row,state,reason,statement_id:['published','finalized'].includes(state)?id(4):null,csv_issued:csv},error:null}},'https://fixture.invalid');
   assert.equal(calls.length,1);assert.equal(result.state,'web_confirmation_required');assert.equal(result.formal_write_supported,false);
@@ -31,4 +31,5 @@ test('receipt explicitly binds actor-authorized request, exact target, action an
   assert.equal((await readPayrollOperationReceipt(input,async()=>({data,error:null}))).state,'unavailable');
  }
  assert.equal(payrollOperationReceiptSelector.safeParse({...input,approve:true}).success,false);
+ assert.equal(payrollOperationReceiptSelector.safeParse({...input,operation:'rate_comparison'}).success,false);
 });

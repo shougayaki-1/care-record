@@ -4175,6 +4175,18 @@ export type Database = {
         Args: { p_former: boolean; p_month: string; p_org: string }
         Returns: Json
       }
+      preview_payroll_hourly_rate: {
+        Args: {
+          p_candidate_rate: string
+          p_contract: string
+          p_end: string
+          p_expected_pin: string
+          p_org: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
       read_payroll_target: {
         Args: {
           p_contract: string

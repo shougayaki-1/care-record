@@ -3,14 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { AppButton, AppTextField } from '@/components/ui';
 import { Alert, Box, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { useConfirm, type ConfirmOptions } from '@/components/ui/ConfirmProvider';
-import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials } from '@/app/actions/normalPayroll';
+import { applyPayrollOperation, downloadPayrollStatement, getPayrollTarget, savePayrollMaterials, previewPayrollHourlyRate } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { ActionResultError, readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { payrollHref, payrollReturnQuery, type PayrollLocation } from '@/features/attendance/payroll/location';
 import { PayrollSources } from './PayrollSources';
 import { StatementBreakdown } from '@/features/attendance/payroll/StatementBreakdown';
-import type { Adoption, Materials, PayrollOutcome, Revision, Row, Target } from '@/features/attendance/payroll/schema';
+import type { Adoption, Materials, PayrollOutcome, Revision, Row, Target, Period } from '@/features/attendance/payroll/schema';
 import {
   dateRange, difference, heldMessage, payrollResolution, periodOf, resultNotice, rowKey, stateLabel, timeLabel, unknownNotice, yen, type Notice,
 } from '@/features/attendance/payroll/presentation';
@@ -341,6 +341,8 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
           </Stack>}
         {hasMaterials && !materialsPrimary && <MaterialsForm key={target.basisPin + '/' + target.previousInput}
           target={target} disabled={locked || !target.basisPin} save={saveMaterials} />}
+        {canManage && target.pin && target.detail && <RateComparison key={target.pin} org={org} period={period}
+          pin={target.pin} disabled={locked} />}
         {(canOpenWork || canManage) && <Stack component="section" spacing={1} sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
           <Typography component="h3" variant="subtitle1">関連情報・設定</Typography>
           <Stack direction="row" useFlexGap gap={1} flexWrap="wrap">
@@ -417,4 +419,51 @@ function MaterialsForm({ target, disabled, save, priority = false }: {
     <summary>期間ごとの算定根拠</summary>
     {form}
   </details>;
+}
+
+function RateComparison({ org, period, pin, disabled }: { org: string; period: Period; pin: string; disabled: boolean }) {
+  type Preview = Awaited<ReturnType<typeof previewPayrollHourlyRate>>;
+  type Data = Extract<Preview, { ok: true }>['data'];
+  const [rate, setRate] = useState('');
+  const [result, setResult] = useState<Data>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const sequence = useRef(0);
+  const valid = /^[1-9][0-9]{0,8}$/.test(rate) && Number(rate) <= 100000000;
+  useEffect(() => () => { sequence.current++; }, []);
+  async function compare() {
+    if (!valid || disabled || loading) return;
+    const request = ++sequence.current;
+    const lifetime = captureWorkspaceSession();
+    setResult(undefined); setError(''); setLoading(true);
+    try {
+      const data = await readActionResult(previewPayrollHourlyRate(org, { ...period, pin, candidateRate: rate }));
+      if (!lifetime.aborted && request === sequence.current) setResult(data);
+    } catch {
+      if (!lifetime.aborted && request === sequence.current) setError('比較結果を確認できません。対象と現在の計算を確認してください。');
+    } finally {
+      if (!lifetime.aborted && request === sequence.current) setLoading(false);
+    }
+  }
+  return <Box component="details">
+    <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>未保存の時給比較</Typography>
+    <Stack spacing={1} sx={{ mt: 1 }}>
+      <Typography variant="body2" color="text.secondary">この締め済み期間の基本時給だけを変えた場合の控除前総額を比較します。設定・勤怠・確定済み給与は変更されません。</Typography>
+      <AppTextField label="仮の基本時給（円）" value={rate} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 9 } }}
+        disabled={disabled || loading} onChange={e => { sequence.current++; setRate(e.target.value); setResult(undefined); setError(''); }} />
+      <Box><AppButton type="button" variant="outlined" disabled={!valid || disabled} loading={loading}
+        onClick={compare}>保存せずに比較</AppButton></Box>
+      {error && <Alert severity="warning">{error}</Alert>}
+      {result?.state === 'held' && <Alert severity="info">{result.reason === 'unsupported'
+        ? '複数の適用期間、異なる給与区分、未確定根拠等があるため、この限定比較では計算できません。'
+        : heldMessage(result.reason)} 未計算です。</Alert>}
+      {result?.state === 'ready' && <Stack spacing={0.5} role="status">
+        <Typography>基本時給：{result.currentRate}円 → {result.candidateRate}円</Typography>
+        <Typography>現行の控除前総額：{yen(result.currentGrossYen)}</Typography>
+        <Typography>候補の控除前総額：{yen(result.candidateGrossYen)}</Typography>
+        <Typography>差額：{difference(result.differenceYen)}</Typography>
+        <Typography variant="body2" color="text.secondary">試算結果（未保存）。正式な給与確定・支給額ではありません。</Typography>
+      </Stack>}
+    </Stack>
+  </Box>;
 }
