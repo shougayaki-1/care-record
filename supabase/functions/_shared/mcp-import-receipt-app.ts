@@ -22,19 +22,20 @@ const question=q=>q&&typeof q.question==='string'&&q.question.length<=1000&&Arra
 const valid=r=>r&&Object.hasOwn(statuses,r.status)&&(['submitted','already_processed'].includes(r.status)?uuid(r.candidate_id):true)&&(r.status==='needs_clarification'?Array.isArray(r.questions)&&r.questions.length>=1&&r.questions.length<=5&&r.questions.every(question):true);
 function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function safeLink(raw){try{const u=new URL(raw);return origin&&u.origin===origin&&u.pathname==='/app/ai-candidates'&&!u.username&&!u.password&&!u.search&&!u.hash?u.href:null}catch{return null}}
-let hostOrigin=null,ready=false,disposed=false,finished=false,capabilities={},pending=new Map(),seq=0;
+let hostOrigin=null,ready=false,disposed=false,finished=false,capabilities={},pending=new Map(),seq=0,inputIds=null;
 function send(p){if(!disposed)window.parent.postMessage({jsonrpc:'2.0',...p},hostOrigin&&hostOrigin!=='null'?hostOrigin:'*')}
 function request(method,params){return new Promise((resolve,reject)=>{const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(new Error('timeout'))},15000);pending.set(id,{resolve,reject,timer});send({id,method,params})})}
 function context(c){const vars=c?.styles?.variables;if(!vars||typeof vars!=='object')return;const keys=['--color-background-primary','--color-text-primary','--color-text-secondary','--color-background-inverse','--color-text-inverse','--color-border-primary','--color-border-secondary','--color-ring-info'];const ok=k=>typeof vars[k]==='string'&&CSS.supports('color',vars[k]);const base=ok(keys[0])&&ok(keys[1]);document.documentElement.style.colorScheme=base&&c.theme==='dark'?'dark':'light';for(const k of keys){document.documentElement.style.removeProperty(k);if(base&&ok(k)&&(!k.endsWith('-inverse')||ok(keys[3])&&ok(keys[4])))document.documentElement.style.setProperty(k,vars[k])}}
 function unknown(){finished=true;view.replaceChildren();notice.textContent='受付結果を確認できません。正式記録の有無は不明です。自動で再送せず、CareRecordで確認してください。'}
 function render(result){
  const rows=Array.isArray(result?.items)?result.items:result?[result]:[];
- if(!rows.length||rows.length>10||!rows.every(valid)||(Array.isArray(result.items)&&(!rows.every(r=>uuid(r.request_id))||new Set(rows.map(r=>r.request_id.toLowerCase())).size!==rows.length))){unknown();return}
+ if(!rows.length||rows.length>10||!rows.every(valid)||(Array.isArray(result.items)&&(!rows.every(r=>uuid(r.request_id)&&(!['submitted','already_processed'].includes(r.status)||typeof r.replayed==='boolean'&&(r.status!=='already_processed'||r.replayed)))||new Set(rows.map(r=>r.request_id.toLowerCase())).size!==rows.length||(inputIds!==null&&(inputIds.length!==rows.length||rows.some((r,i)=>r.request_id.toLowerCase()!==inputIds[i])))))){unknown();return}
  finished=true;
- const n=rows.filter(x=>x.status==='submitted').length;
- notice.textContent=n+'件の候補受付を確認しました。正式記録の作成・承認はこの画面では行いません。';
+ const n=rows.filter(x=>x.status==='submitted'&&x.replayed!==true).length;
+ const replayed=rows.filter(x=>x.status==='submitted'&&x.replayed===true).length;
+ notice.textContent=n+'件の候補受付を確認しました。'+(replayed?'以前の受付を'+replayed+'件再確認しました。':'')+'正式記録の作成・承認はこの画面では行いません。';
  for(const [i,r] of rows.entries()){
-  const row=el('article',undefined,'row');row.append(el('h2',(i+1)+'件目　'+statuses[r.status]));
+  const row=el('article',undefined,'row');row.append(el('h2',(i+1)+'件目　'+(r.status==='submitted'&&r.replayed===true?'以前の候補受付を再確認':statuses[r.status])));
   if(r.candidate_id&&uuid(r.candidate_id))row.append(el('p','候補ID：'+r.candidate_id,'muted'));
   if(r.request_id&&uuid(r.request_id))row.append(el('small','再試行ID：'+r.request_id));
   if(r.status==='needs_clarification'){const list=el('ul');for(const q of r.questions){const li=el('li',q.question);li.append(el('p',q.options.join('／')+'／自由記入','muted'));list.append(li)}row.append(list,el('p','原本を確認し、会話で回答してください。「このまま送信」は候補受付のみです。'))}
@@ -44,7 +45,7 @@ function render(result){
  }
  view.append(el('p',Array.isArray(result.items)?'送信済みの再確認は同じ再試行IDと内容で行います。結果不明のまま別のIDで再送しないでください。':'結果が不明な場合は「自分の履歴」で確認し、確認せずに再送しないでください。','muted'));
  const link=safeLink(result.review_url);
- if(link&&(n||rows.some(r=>r.status==='already_processed'))){
+ if(link&&(n||replayed||rows.some(r=>r.status==='already_processed'))){
   view.append(el('p','管理者はMCPで選択した事業所に切り替え、原本と照合し、確認した候補だけを承認してください。'));
   if(capabilities.openLinks){const b=el('button','CareRecordで原本と照合','primary');b.type='button';b.onclick=async()=>{b.disabled=true;try{const r=await request('ui/open-link',{url:link});if(r?.isError)throw new Error('rejected')}catch{notice.textContent='リンクを開けません。下のURLをコピーして開いてください。'}finally{b.disabled=false}};view.append(b)}
   const field=el('textarea');field.readOnly=true;field.rows=2;field.value=link;field.setAttribute('aria-label','原本確認の正規URL');view.append(el('p','ブラウザで開く場合の正規URL','muted'),field);
@@ -59,6 +60,7 @@ window.addEventListener('message',e=>{
  if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;view.replaceChildren();notice.textContent='表示を終了しました。';pending.forEach(p=>{clearTimeout(p.timer);p.reject(new Error('ended'))});pending.clear();return}
  if(m.method==='ui/notifications/host-context-changed'){context(m.params);return}
  if(finished)return;
+ if(m.method==='ui/notifications/tool-input'&&Array.isArray(m.params?.arguments?.items)){const items=m.params.arguments.items;inputIds=items.every(x=>uuid(x?.request_id))?items.map(x=>x.request_id.toLowerCase()):[];return}
  if(m.method==='ui/notifications/tool-cancelled'){unknown();return}
  if(m.method==='ui/notifications/tool-result'){if(m.params?.isError)unknown();else render(m.params?.structuredContent)}
 });

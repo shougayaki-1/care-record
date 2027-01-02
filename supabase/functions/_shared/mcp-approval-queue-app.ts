@@ -203,7 +203,7 @@ async function checkResult(){
   if(disposed)return;
   if(r?.status==='confirmation_required'&&(!proposal.batch||r.count===details.length))message('本人確認待ちです。まだ'+verb()+'されていません。');
   else if(r?.status==='expired'||r?.status==='changed'){stage=r.status;message('この案の処理を続けることはできません。',true)}
-  else if((!proposal.batch&&r?.status===targetState()&&r.report_id===details[0].id)||(proposal.batch&&r?.status==='completed'&&r.count===details.length&&Array.isArray(r.items)&&r.items.length===details.length&&new Set(r.items.map(x=>x.report_id)).size===details.length&&r.items.every(x=>x.status===targetState()&&details.some(d=>d.id===x.report_id)))){stage='completed';message('全件の'+verb()+'結果を確認しました。')}
+  else if((!proposal.batch&&r?.status===targetState()&&r.report_id===details[0].id&&ints(r.version)&&r.version===details[0].current_version)||(proposal.batch&&r?.status==='completed'&&r.count===details.length&&Array.isArray(r.items)&&r.items.length===details.length&&new Set(r.items.map(x=>x.report_id)).size===details.length&&r.items.every(x=>x.status===targetState()&&ints(x.version)&&details.some(d=>d.id===x.report_id&&d.current_version===x.version)))){stage='completed';message('全件の'+verb()+'結果を確認しました。')}
   else message('結果を確認できません。未処理とは断定できません。再実行せず結果を照会してください。',true);
  }catch{message('結果を取得できません。再実行せず結果を照会してください。',true)}
  finally{busy=false;render()}

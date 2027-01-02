@@ -50,7 +50,7 @@ async function mount(browser,width,mode='normal') {
           data={status:'confirmation_required',proposal_id:batch,expires_at:'2027-01-02T12:00:00Z',review_url:url.replace('transition-batch','transition')};
         }
         if(m.params.name==='get_record_transition_result'){
-          data={result:{status:mode==='singlewrong'?'approved':window.approved?'remanded':'approved',report_id:mode==='singlewrong'?rows[1].id:rows[0].id,replayed:false}};
+          data={result:{status:mode==='singlewrong'?'approved':window.approved?'remanded':'approved',report_id:mode==='singlewrong'?rows[1].id:rows[0].id,version:mode==='singleversionwrong'?8:7,replayed:false}};
         }
         if(m.params.name==='prepare_record_transition_batch'){
           if(mode==='prepareerror'){send({id:m.id,error:{code:-32000,message:'synthetic'}});return}
@@ -58,7 +58,7 @@ async function mount(browser,width,mode='normal') {
         }
         if(m.params.name==='get_record_transition_batch_result'){
           window.step++;
-          data={result:window.step===1?null:{status:'completed',count:2,items:rows.map(r=>({status:window.approved?'remanded':'approved',report_id:mode==='batchwrong'?rows[0].id:r.id}))}};
+          data={result:window.step===1?null:{status:'completed',count:2,items:rows.map(r=>({status:window.approved?'remanded':'approved',report_id:mode==='batchwrong'?rows[0].id:r.id,version:mode==='batchversionwrong'&&r.id===rows[1].id?8:7}))}};
         }
         send({id:m.id,result:{structuredContent:data}});
       }
@@ -153,7 +153,7 @@ test('actual resource through a synthetic sandbox host: 2 widths, exact fixed pr
 test('R3 selection, quality evidence and remand/approval result identity',async t=>{
   const browser=await chromium.launch({headless:true});
   t.after(()=>browser.close());
-  for(const [width,kind,count,mode] of [[1280,'remand',2,'normal'],[390,'remand',1,'normal'],[390,'approve',1,'normal'],[390,'approve',1,'qualityerror'],[390,'approve',1,'singlewrong'],[390,'remand',2,'batchwrong'],[390,'remand',1,'approvederror']]) await t.test([width,kind,count,mode].join(':'),async()=>{
+  for(const [width,kind,count,mode] of [[1280,'remand',2,'normal'],[390,'remand',1,'normal'],[390,'approve',1,'normal'],[390,'approve',1,'qualityerror'],[390,'approve',1,'singlewrong'],[390,'approve',1,'singleversionwrong'],[390,'remand',2,'batchversionwrong'],[390,'remand',2,'batchwrong'],[390,'remand',1,'approvederror']]) await t.test([width,kind,count,mode].join(':'),async()=>{
     const {page,frame,errors}=await mount(browser,width,mode);
     try{
       await frame.getByText('未承認 1件　差戻し 1件').waitFor();
