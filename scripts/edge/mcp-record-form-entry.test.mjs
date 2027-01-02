@@ -69,7 +69,7 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
       assert.equal(output.source, 'public-manual');
       assert.equal(output.current_state, 'unverified');
       assert.equal(output.guides[0].guide_id, guide);
-      assert.equal(output.guides[0].web_url, 'https://fixture.invalid' + path);
+      assert.ok(output.guides[0].web_links.some(link => link.url === 'https://fixture.invalid' + path));
       assert.equal(output.guides[0].manual_url, `https://fixture.invalid/manual#${guide}/1`);
       assert.deepEqual(JSON.parse(result.content[0].text), output);
       if (guide === 'mcp-approval-help') assert.deepEqual(output.guides[0].suggested_check, { tool: 'get_workspace_capabilities', purpose: 'record_review' });
@@ -78,7 +78,17 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     assert.equal(result.structuredContent.guides.length, 0);
     assert.equal(result.structuredContent.match_status, 'no_match');
     assert.doesNotMatch(result.content[0].text, /synthetic-unknown-person-xyz/);
-    await assert.rejects(invoke([], 'search_manual', { query: ' ', screen_id: 'settings.ai' }), { name: 'ZodError' });
+    for (const [screen_id, expected] of [['settings.ai', 'mcp-approval-help'], ['settings.attendance', 'work-payroll-setting-help']]) {
+      const { result: { structuredContent } } = await (await invoke([], 'search_manual', { screen_id })).json();
+      assert.deepEqual(structuredContent.guides.map(guide => guide.guide_id), [expected]);
+    }
+    for (const [query, guideId, path] of [['接続済みAIアプリ', 'mcp-approval-help', '/app/ai-connections'], ['職員詳細', 'work-payroll-setting-help', '/app/staff']]) {
+      const { result: { structuredContent } } = await (await invoke([], 'search_manual', { query })).json();
+      const guide = structuredContent.guides.find(item => item.guide_id === guideId);
+      assert.ok(guide?.web_links.some(link => link.url === 'https://fixture.invalid' + path));
+    }
+    await assert.rejects(invoke([], 'search_manual', { query: ' ' }), { name: 'ZodError' });
+    await assert.rejects(invoke([], 'search_manual', { screen_id: 'unknown.screen' }), { name: 'ZodError' });
     await assert.rejects(invoke([], 'search_manual', { query: 'MCP', organization_id: organization }), { name: 'ZodError' });
     assert.equal(rpcCalls.length, before);
   });

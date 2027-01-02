@@ -12,7 +12,7 @@ import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
-import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
+import { isPublicManualScreen, searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
 import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
   parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
@@ -186,11 +186,12 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('search_manual', {
       title: '操作手順・設定先を探す',
-      description: '公開マニュアルの手順と正規リンクを検索します。個人名や記録内容を含めない一般的な検索語を使用してください。現在の事業所設定・権限・記録・給与条件は取得しません。必要なら get_workspace_capabilities と既存の許可済み照会を使用してください。',
-      inputSchema: z.strictObject({ query: z.string().trim().min(1).max(200), screen_id: z.string().max(80).optional() }),
+      description: '公開マニュアルの手順と正規リンクを検索します。個人名や記録内容を含めない一般的な検索語を使用してください。検索語を省略する場合は公開ガイドの画面ID（例 settings.ai または settings.attendance）を指定してください。現在の事業所設定・権限・記録・給与条件は取得しません。必要なら get_workspace_capabilities と既存の許可済み照会を使用してください。',
+      inputSchema: z.strictObject({ query: z.string().trim().max(200).optional(), screen_id: z.string().max(80).optional() })
+        .refine(({ query, screen_id }) => Boolean(query) || isPublicManualScreen(screen_id), { message: '検索語または公開ガイドの画面IDを指定してください。' }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ query, screen_id }) => observeMcpTool('search_manual', async () => {
-      const output = searchManualGuidance(query, appOrigin, screen_id);
+      const output = searchManualGuidance(query ?? '', appOrigin, screen_id);
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 

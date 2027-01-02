@@ -113,7 +113,7 @@ export function validateToolContract(tools) {
     || ['start_at', 'end_at'].some(key => importShifts.properties?.[key]?.format !== 'date-time' || !importShifts.required?.includes(key))) fail('import_shift_input_changed');
   const manual = tools.find(tool => tool.name === 'search_manual').inputSchema;
   if (manual.additionalProperties !== false || Object.keys(manual.properties ?? {}).sort().join(',') !== 'query,screen_id'
-    || manual.required?.join(',') !== 'query' || manual.properties.query?.type !== 'string' || manual.properties.query?.maxLength !== 200
+    || (manual.required?.length ?? 0) !== 0 || manual.properties.query?.type !== 'string' || manual.properties.query?.maxLength !== 200
     || manual.properties.screen_id?.maxLength !== 80) fail('manual_input_changed');
   const capabilities = tools.find(tool => tool.name === 'get_workspace_capabilities').inputSchema;
   if (Object.keys(capabilities.properties ?? {}).sort().join(',') !== 'organization_id,purpose'
