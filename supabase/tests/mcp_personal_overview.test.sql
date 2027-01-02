@@ -165,6 +165,19 @@ select set_config('test.mcp_review',public.review_attendance_internal(pg_temp.or
  current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1,'85600000-0000-4000-8000-000000000006')) r
  where r->>'id'=current_setting('test.mcp_internal')),'{"verb":"approve"}')::text,true);
 select is(current_setting('test.mcp_review')::jsonb->>'status','applied','ordinary Web internal approval actually succeeded');
+-- Seal the different employee's first eligible day with an actual confirmed
+-- nonwork event; there is no unresolved preceding employment in this fixture.
+select is(public.record_attendance_event(pg_temp.org(),'85600000-0000-4000-8000-000000000016',
+ current_setting('test.mcp_receipt_day')::date,'85600000-0000-4000-8000-000000000024',
+ public.read_attendance_work(pg_temp.org(),current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1,false,
+ '85600000-0000-4000-8000-000000000016')#>>'{staff,0,days,0,pin}',false,
+ '{"verb":"submit","kind":"nonwork"}')->>'status','applied','canonical nonwork confirmation for actual seal');
+select set_config('test.mcp_close',public.close_attendance_period(pg_temp.org(),'85600000-0000-4000-8000-000000000016',
+ current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1,
+ public.read_attendance_work(pg_temp.org(),current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1,false,
+ '85600000-0000-4000-8000-000000000016')#>>'{staff,0,period,pin}',
+ '85600000-0000-4000-8000-000000000025','','')::text,true);
+select is(current_setting('test.mcp_close')::jsonb->>'status','applied','ordinary Web period seal actually succeeded');
 select set_config('test.mcp_admin_work',public.read_attendance_work(pg_temp.org(),'2027-01-02','2027-01-03',false,
  '85600000-0000-4000-8000-000000000016')::text,true);
 select set_config('test.mcp_admin_recalc',public.read_attendance_recalculation(pg_temp.org(),
@@ -180,6 +193,15 @@ select pg_temp.oauth();
 select is(public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000006','85600000-0000-4000-8000-000000000023',
  'admin','internal',null,current_setting('test.mcp_internal')::uuid,null,null)->>'current_state','approved',
  'exact canonical internal approval and current status');
+select is(public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000016','85600000-0000-4000-8000-000000000025',
+ 'admin','close',null,null,current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1)->>'resource_id',
+ current_setting('test.mcp_close')::jsonb->>'id','exact canonical period seal receipt');
+select is(public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000016','85600000-0000-4000-8000-000000000025',
+ 'admin','close',null,null,current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1)->>'current_state','sealed',
+ 'canonical period seal is currently valid');
+select throws_ok($$select public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000016','85600000-0000-4000-8000-000000000025',
+ 'admin','close',null,null,current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+2)$$,'42501',null,
+ 'same request cannot disclose a different closing period');
 select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')#>>'{data,0,status}',
  current_setting('test.mcp_admin_work')::jsonb#>>'{staff,0,days,0,status}','actual status agrees with existing Web projection for target');
 select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')#>>'{data,0,plannedSeconds}',
