@@ -93,6 +93,9 @@ describe('client action authorization', () => {
     mocks.from.mockImplementation(table=>table==='clients'?query({id:'client-a',deleted_at:null}):query({client_id:'client-a',schema:changed,updated_at:'2027-01-02T00:00:00Z'}));
     expect(await appendClientFormCandidate('org-a','client-a',old,addition)).toMatchObject({ok:false,error:{code:'VERSION_CONFLICT'}});
     expect(mocks.rpc).toHaveBeenCalledTimes(4);
+    // Candidate saves are audited by the SQL transaction, not a second
+    // best-effort write after the transaction is committed.
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it('does not return database details when the target lookup fails', async () => {

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
-select plan(11);
+select plan(14);
 insert into auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) values
 ('85510000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','855-owner@example.invalid','x',now(),now()),
 ('85510000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000000','authenticated','authenticated','855-member@example.invalid','x',now(),now());
@@ -33,5 +33,15 @@ select throws_ok($$select public.append_client_form_candidate_authorized('855100
 reset role;
 select is((select jsonb_array_length(schema) from public.form_templates where client_id='85510000-0000-0000-0000-000000000005'),4,'first client exactly one addition');
 select ok(not exists(select 1 from public.form_templates where client_id='85510000-0000-0000-0000-000000000007'),'unselected foreign client unchanged');
+select is((select count(*) from public.audit_events where action_type='client.form_update' and organization_id='85510000-0000-0000-0000-000000000003'),2::bigint,'exactly one form update audit per successful candidate; stale/denied attempts do not create success events');
+select ok(exists(select 1 from public.audit_events where organization_id='85510000-0000-0000-0000-000000000003'
+  and actor_id='85510000-0000-0000-0000-000000000001' and session_id='form855-owner' and action_type='client.form_update'
+  and resource_type='client' and resource_id='85510000-0000-0000-0000-000000000005' and outcome='success'
+  and details='{"itemCount":4,"source":"document_candidate"}'::jsonb and event_hash is not null),'first client audit is bound to actual actor, session and resource, without candidate text');
+select ok(exists(select 1 from public.audit_events a join public.form_templates f on f.client_id::text=a.resource_id
+  where a.organization_id='85510000-0000-0000-0000-000000000003' and a.actor_id='85510000-0000-0000-0000-000000000001'
+    and a.session_id='form855-owner' and a.action_type='client.form_update' and a.resource_type='client'
+    and a.resource_id='85510000-0000-0000-0000-000000000006' and a.outcome='success'
+    and a.details=jsonb_build_object('itemCount',jsonb_array_length(f.schema),'source','document_candidate') and a.event_hash is not null),'second client audit identifies its own committed form and retained item count');
 select * from finish();
 rollback;

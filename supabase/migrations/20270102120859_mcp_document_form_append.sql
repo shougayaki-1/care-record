@@ -67,6 +67,12 @@ begin
   if private.is_session_active_at_write() is distinct from true or not private.has_management_permission(p_org,auth.uid(),'clients') then
     raise exception 'permission_denied' using errcode='42501';
   end if;
+  -- Keep the existing form_update event in the same transaction as the
+  -- formal save. Audit chain/append-only protection belongs to audit_events;
+  -- never record document text, question labels, values or the full schema.
+  insert into public.audit_events(organization_id,actor_id,session_id,action_type,resource_type,resource_id,outcome,details)
+    values(p_org,auth.uid(),auth.jwt()->>'session_id','client.form_update','client',p_client::text,'success',
+      jsonb_build_object('itemCount',jsonb_array_length(v_next),'source','document_candidate'));
   return v_next;
 end $$;
 revoke all on function public.append_client_form_candidate_authorized(uuid,uuid,jsonb,jsonb) from public,anon,authenticated,service_role,mcp_import;

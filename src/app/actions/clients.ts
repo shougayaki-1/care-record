@@ -141,7 +141,7 @@ export async function saveClientForm(organizationId: string, clientId: string, s
 // candidates. The database compares the latest schema under the existing lock.
 export async function appendClientFormCandidate(organizationId: string, clientId: string, expected: unknown[] | null, additions: unknown[]) {
   return withActionResult('appendClientFormCandidate', async () => {
-    const { userId } = await assertOrgPermission(organizationId, 'clients');
+    await assertOrgPermission(organizationId, 'clients');
     const supabase = await createSessionClient();
     await assertClientOrg(supabase, clientId, organizationId);
     if ((expected!==null&&(!Array.isArray(expected)||expected.length>200))||!Array.isArray(additions) || additions.length < 1 || additions.length > 100 || JSON.stringify(additions).length > 1_000_000) {
@@ -153,8 +153,8 @@ export async function appendClientFormCandidate(organizationId: string, clientId
     if (error?.code === 'CR409') throw new ExpectedActionError('VERSION_CONFLICT', 'フォームが変更されました。再読込して差分を確認してください。');
     if (error?.code === '22023' && error.message === 'form_tag_conflict') throw new ExpectedActionError('VALIDATION_ERROR', '既存の帳票タグと重複します。設問候補を確認してください。');
     if (error || !Array.isArray(data)) throw sanitizeDbError(error ?? new Error('保存結果を確認できませんでした'), 'action.clients.form_candidate');
-    await recordAuditEvent({ organizationId, actorId: userId, action: 'client.form_update', resourceType: 'client', resourceId: clientId,
-      details: { itemCount: data.length, source: 'document_candidate' } });
+    // The narrow RPC commits the existing audit event atomically with the
+    // form; a second Server Action event would duplicate it.
     // Read back the same specific client, never assume the last edited form.
     // A later edit or lost read is not evidence that our save did not occur.
     const { data: persisted, error: readError } = await supabase.from('form_templates').select('client_id, schema, updated_at').eq('client_id', clientId).maybeSingle();
