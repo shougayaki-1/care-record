@@ -58,7 +58,9 @@ test('Edge entry registers the existing MCP tool contract (synthetic SDK)', asyn
     method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }),
   }));
   const { resources } = await (await discover('resources/list')).json();
-  assert.equal(resources.length, 5);
+  assert.equal(resources.length, 6);
+  assert.equal(tools.find(t=>t.name==="review_import_candidates")._meta.ui.resourceUri,"ui://carerecord/candidate-review-v1.html");
+  assert.ok(resources.some(r=>r.uri==="ui://carerecord/candidate-review-v1.html"));
   const shiftResource = resources.find(r => r.uri === "ui://carerecord/shift-work-v1.html");
   assert.equal(shiftResource.mimeType, "text/html;profile=mcp-app");
   for (const name of ["list_shifts","propose_shift_create","prepare_shift_update","prepare_shift_updates_batch","prepare_shift_cancel"]) assert.equal(tools.find(t => t.name === name)._meta.ui.resourceUri,shiftResource.uri);

@@ -8,7 +8,7 @@ const endpoint = 'https://xhvvfovvlqzlkirpjocv.supabase.co/functions/v1/care-rec
 const token = 'synthetic-token';
 function contract() {
   const organization = { type: 'string', format: 'uuid' };
-  return ['prepare_record_prefill', 'prepare_internal_work_prefill', 'prepare_client_assignments', 'prepare_business_alert_preferences', 'review_supplied_policy', 'draft_shift_patterns', 'prepare_form_document_candidate', 'read_admin_attendance', 'read_payroll_target_status', 'read_my_work_overview', 'review_import_candidates', 'get_my_dashboard', 'search_manual', 'get_workspace_capabilities', 'get_business_alert_status', 'get_master_edit_result', 'prepare_master_edit', 'find_import_shift_candidates', 'submit_record_candidates_batch', 'prepare_record_transition_batch', 'get_record_transition_batch_result', 'prepare_record_transition', 'get_record_transition_result', 'get_record_edit_template', 'prepare_record_edit', 'get_record_edit_result', 'propose_shift_create', 'get_shift_create_result', 'get_shift_update_template', 'prepare_shift_update', 'prepare_shift_updates_batch', 'get_shift_update_result', 'get_monthly_statistics', 'list_billing_unrecorded_shifts', 'review_billing_records', 'check_record_quality', 'list_workspaces', 'get_record_form', 'submit_record_candidate', 'list_shifts', 'get_shift', 'search_people', 'list_records', 'get_record', 'list_approval_queue', 'list_staff_availability', 'propose_shift_change', 'prepare_shift_cancel', 'get_shift_cancel_result', 'get_attendance_review'].map(name => ({
+  return ['prepare_payroll_operation','get_payroll_operation_receipt','prepare_record_prefill', 'prepare_internal_work_prefill', 'prepare_client_assignments', 'prepare_business_alert_preferences', 'review_supplied_policy', 'draft_shift_patterns', 'prepare_form_document_candidate', 'read_admin_attendance', 'read_payroll_target_status', 'read_my_work_overview', 'review_import_candidates', 'get_my_dashboard', 'search_manual', 'get_workspace_capabilities', 'get_business_alert_status', 'get_master_edit_result', 'prepare_master_edit', 'find_import_shift_candidates', 'submit_record_candidates_batch', 'prepare_record_transition_batch', 'get_record_transition_batch_result', 'prepare_record_transition', 'get_record_transition_result', 'get_record_edit_template', 'prepare_record_edit', 'get_record_edit_result', 'propose_shift_create', 'get_shift_create_result', 'get_shift_update_template', 'prepare_shift_update', 'prepare_shift_updates_batch', 'get_shift_update_result', 'get_monthly_statistics', 'list_billing_unrecorded_shifts', 'review_billing_records', 'check_record_quality', 'list_workspaces', 'get_record_form', 'submit_record_candidate', 'list_shifts', 'get_shift', 'search_people', 'list_records', 'get_record', 'list_approval_queue', 'list_staff_availability', 'propose_shift_change', 'prepare_shift_cancel', 'get_shift_cancel_result', 'get_attendance_review'].map(name => ({
     name, ...(name === 'get_monthly_statistics' ? { _meta: { ui: { resourceUri: 'ui://carerecord/monthly-statistics-v1.html' } } } : {}), ...(name === 'get_my_dashboard' ? { _meta: { ui: { resourceUri: 'ui://carerecord/my-overview-v1.html' } } } : {}), ...(name === 'list_approval_queue' ? { _meta: { ui: { resourceUri: 'ui://carerecord/approval-queue-v1.html' } } } : {}), annotations: { readOnlyHint: !['submit_record_candidate', 'submit_record_candidates_batch', 'prepare_master_edit', 'prepare_record_transition_batch', 'prepare_record_transition', 'prepare_record_edit', 'prepare_shift_update', 'prepare_shift_updates_batch', 'prepare_shift_cancel', 'propose_shift_create'].includes(name), openWorldHint: false, destructiveHint: false },
     inputSchema: name === 'get_attendance_review' ? {
       type: 'object', additionalProperties: false, required: ['organization_id', 'purpose', 'resource_id'],
@@ -65,7 +65,7 @@ test('checks JSON and SSE metadata contracts without calling business tools', as
   for (const sse of [false, true]) {
     const server = fakeServer({ sse });
     assert.deepEqual(await checkMcpContract({ token, fetchImpl: server.fetchImpl }), {
-      status: 'passed', checked: 'initialize/tools/list', toolCount: 50,
+      status: 'passed', checked: 'initialize/tools/list', toolCount: 52,
     });
     assert.deepEqual(server.calls.map(call => call.method), ['initialize', 'notifications/initialized', 'tools/list']);
   }
@@ -194,7 +194,7 @@ test('offline CLI validates a tools/list snapshot without any credentials', () =
   const run = checkOffline(JSON.stringify(metadataResponse(contract())));
   assert.equal(run.status, 0);
   assert.equal(run.stderr, '');
-  assert.deepEqual(JSON.parse(run.stdout), { status: 'passed', checked: 'offline/tools/list', toolCount: 50 });
+  assert.deepEqual(JSON.parse(run.stdout), { status: 'passed', checked: 'offline/tools/list', toolCount: 52 });
 });
 
 test('offline CLI distinguishes incomplete, paginated and stale client metadata', () => {
@@ -260,7 +260,7 @@ test('offline comparison matches the same contract despite presentation order', 
   assert.equal(run.status, 0);
   assert.equal(run.stderr, '');
   assert.deepEqual(JSON.parse(run.stdout), {
-    status: 'matched', referenceCount: 50, observedCount: 50, missing: [], extraCount: 0,
+    status: 'matched', referenceCount: 52, observedCount: 52, missing: [], extraCount: 0,
     differentMetadata: [], unavailableMetadata: [],
   });
 });
@@ -275,7 +275,7 @@ test('offline comparison separates a limited client, missing metadata and a know
   assert.doesNotMatch(run.stdout, /unknown_not_echoed|synthetic-scope/);
   const result = JSON.parse(run.stdout);
   assert.equal(result.status, 'different');
-  assert.equal(result.referenceCount, 50);
+  assert.equal(result.referenceCount, 52);
   assert.equal(result.observedCount, 3);
   assert.equal(result.missing.length, tools.length - 2);
   assert.equal(result.extraCount, 1);
@@ -289,7 +289,7 @@ test('offline comparison does not count a same-name-only inventory as a contract
   assert.equal(run.status, 1);
   const result = JSON.parse(run.stdout);
   assert.equal(result.status, 'names_only');
-  assert.equal(result.unavailableMetadata.length, 50);
+  assert.equal(result.unavailableMetadata.length, 52);
   assert.deepEqual(result.missing, []);
 });
 
@@ -314,7 +314,7 @@ test('offline comparison refuses to infer comparability without matching labels'
     const run = compareOffline(reference, observed);
     assert.equal(run.status, 1);
     assert.deepEqual(JSON.parse(run.stdout), {
-      status: 'not_comparable', referenceCount: 50, observedCount: 50, reason: 'deployment_or_scope_unconfirmed',
+      status: 'not_comparable', referenceCount: 52, observedCount: 52, reason: 'deployment_or_scope_unconfirmed',
     });
   }
 });

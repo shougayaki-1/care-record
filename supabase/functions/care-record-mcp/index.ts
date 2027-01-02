@@ -38,6 +38,9 @@ import { internalWorkPrefillSelector, prepareInternalWorkPrefill } from '../_sha
 
 import { recordPrefillInput, prepareRecordPrefill } from '../_shared/mcp-record-prefill-tool.ts';
 
+import { candidateReviewResourceUri, candidateReviewHtml } from '../_shared/mcp-candidate-review-app.ts';
+import { preparePayrollOperationSelector,preparePayrollOperation,payrollOperationReceiptSelector,readPayrollOperationReceipt } from '../_shared/mcp-payroll-operation.ts';
+
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
 const shortText = z.string().max(255);
@@ -277,6 +280,24 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
     },async args=>observeMcpTool('read_admin_attendance',async()=>{
       const output=await readAdminAttendance(args,params=>supabase.rpc('read_mcp_admin_attendance',params),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
+    server.registerTool('prepare_payroll_operation', {
+      title:'給与の正規操作を準備',
+      description:'明示許可された同一職員・契約・期間について既存の状態と指定操作を照合し、正規Webで本人が操作するための入口を示します。給与額や正式処理を扱いません。',
+      inputSchema:preparePayrollOperationSelector,
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('prepare_payroll_operation',async()=>{
+      const output=await preparePayrollOperation(args,params=>supabase.rpc('read_mcp_payroll_target_status',params),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
+    server.registerTool('get_payroll_operation_receipt', {
+      title:'給与の正規操作結果を照会',
+      description:'同一対象・期間・本人がWebで実行した操作の照会用IDを指定して、実際の記録を確認します。給与金額、支給状態、端末のCSV保存は確認しません。',
+      inputSchema:payrollOperationReceiptSelector,
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async args=>observeMcpTool('get_payroll_operation_receipt',async()=>{
+      const output=await readPayrollOperationReceipt(args,params=>supabase.rpc('get_mcp_payroll_operation_receipt',params));
       return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
     }));
     server.registerTool('read_payroll_target_status', {
@@ -964,7 +985,11 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
+    server.registerResource('candidate-review-v1', candidateReviewResourceUri, {
+      title: 'AI取込候補の確認', mimeType: 'text/html;profile=mcp-app', _meta: {ui:{csp:{connectDomains:[],resourceDomains:[]},prefersBorder:true}},
+    }, () => ({contents:[{uri:candidateReviewResourceUri,mimeType:'text/html;profile=mcp-app',text:candidateReviewHtml(appOrigin),_meta:{ui:{csp:{connectDomains:[],resourceDomains:[]},prefersBorder:true}}}]}));
     server.registerTool('review_import_candidates', {
+      _meta:{ui:{resourceUri:candidateReviewResourceUri},'ui/resourceUri':candidateReviewResourceUri},
       title: 'AI取込候補を再確認',
       description: '許可済み事業所の確認待ち候補一覧、または確認済み候補IDの詳細・正式作成結果を確認します。担当制や未確認事業所では利用できません。候補は正式記録ではありません。管理者本人が正規Web画面で原本と照合して承認します。',
       inputSchema: importReviewInputSchema,

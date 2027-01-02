@@ -3284,6 +3284,18 @@ export type Database = {
         Args: { p_proposal: string }
         Returns: Json
       }
+      get_mcp_payroll_operation_receipt: {
+        Args: {
+          p_contract: string
+          p_end: string
+          p_operation: string
+          p_org: string
+          p_request: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
       get_mcp_person_search_control: {
         Args: { p_organization_id: string }
         Returns: Json
