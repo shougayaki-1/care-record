@@ -6,12 +6,12 @@ import { AppButton } from '@/components/ui';
 import { findWorkReceipts, saveWork, type WorkOutcome } from '@/app/actions/attendanceWork';
 import { refreshRecordFeeds } from '@/utils/recordFeedUpdates';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
-import type { WorkMutation } from './contract';
+import type { WorkEvent, WorkMutation } from './contract';
 import { workReason } from './format';
 import { workReceiptCoordinate,type ReceiptCoordinate } from './receiptCoordinate';
 import { ReceiptCoordinateView } from './ReceiptCoordinateView';
 
-type Job = { label: string; mutation: WorkMutation };
+type Job = { label: string; mutation: WorkMutation; eventKind?:WorkEvent['kind'] };
 type Row = { label: string; request: string; outcome: WorkOutcome; receipt?:ReceiptCoordinate };
 export type WorkOperations = ReturnType<typeof useWorkOperations>;
 
@@ -61,7 +61,7 @@ export function useWorkOperations(org: string) {
         return false;
       }
       const rows = await reconcile(jobs.map((job, i) => ({
-        label: job.label, request: job.mutation.request, receipt:workReceiptCoordinate(org,job.mutation),
+        label: job.label, request: job.mutation.request, receipt:workReceiptCoordinate(org,job.mutation,job.eventKind),
         outcome: result?.ok ? result.data[i] : {status:'unknown'},
       })));
       if (session.aborted) return false;

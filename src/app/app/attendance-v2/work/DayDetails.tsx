@@ -322,6 +322,7 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
   const candidatePrefill=employee&&staff.mine&&prefill?.staffId===staff.id?prefill:undefined;
   const save: Submit = command => day.pin ? operations.run([{
     label:staff.name+'　'+day.workDate,
+    eventKind:'eventId' in command?day.history.find(e=>e.active&&e.id===command.eventId)?.kind:undefined,
     mutation:{operation:'event', staff:staff.id,employee,date:day.workDate,pin:day.pin,request:crypto.randomUUID(),command},
   }]) : Promise.resolve(false);
   const disabled = !enabled || operations.disabled;

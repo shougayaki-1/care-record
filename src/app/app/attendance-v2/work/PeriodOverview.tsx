@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField, CheckboxGroupField, SectionCard } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
-import type { InternalReview, WorkMutation, WorkPeriod, WorkStaff } from '@/features/attendance/work/contract';
+import type { InternalReview, WorkEvent, WorkMutation, WorkPeriod, WorkStaff } from '@/features/attendance/work/contract';
 import { clock, dateShift, duration, nonworkCandidate, shortDate, timestamp, todayJst, workReason } from '@/features/attendance/work/format';
 import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
 
-type Target = {id:string; pin:string; label:string; build:(reason:string) => WorkMutation; individualReview?:boolean; reasonRequired?:boolean};
+type Target = {id:string; pin:string; label:string; build:(reason:string) => WorkMutation; individualReview?:boolean; reasonRequired?:boolean; eventKind?:WorkEvent['kind']};
 
 function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
   const noWork: Target[] = [];
@@ -28,7 +28,7 @@ function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
       if (!e.active || e.state!=='pending' || e.kind==='external') continue;
       const kind = e.nonworkCorrection && d.nonwork ? '非勤務を取り消して勤務に訂正' :
         e.kind==='work' ? '補完' : e.kind==='break' ? '休憩' : e.kind==='leave' ? '休暇' : '短縮';
-      pending.push({id:e.id,pin,label:shortDate(d.workDate)+' '+kind+' '+clock(e.start)+'〜'+clock(e.end)+' '+(e.reason || ''),
+      pending.push({id:e.id,pin,eventKind:e.kind,label:shortDate(d.workDate)+' '+kind+' '+clock(e.start)+'〜'+clock(e.end)+' '+(e.reason || ''),
         build: reason => ({operation:'event',staff:staff.id,employee:false,date:d.workDate,pin,request:crypto.randomUUID(),
           command:{verb:reason ? 'remand':'approve',eventId:e.id,reason}})});
     }
@@ -73,7 +73,7 @@ function Selection({subject, options, operations, mode}:{
     // A partial success cannot be submitted as the same batch again.
     setSelected([]);
     setReason('');
-    await operations.run(targets.map(t=>({label:action+'　'+subject+'　'+t.label,mutation:t.build(verb==='approve'?'':reason)})));
+    await operations.run(targets.map(t=>({label:action+'　'+subject+'　'+t.label,mutation:t.build(verb==='approve'?'':reason),eventKind:t.eventKind})));
   }
   return <Stack spacing={1.5}>
     <Stack direction="row" alignItems="center" flexWrap="wrap">
