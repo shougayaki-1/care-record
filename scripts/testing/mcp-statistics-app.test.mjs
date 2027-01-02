@@ -9,27 +9,27 @@ const byClient={plannedHours:8,actualHours:8,serviceHours:7,travelHours:1,intern
 const result={organization_id,month,byStaff,byClient,web_views:statisticsHandoff(origin,organization_id,month)};
 test('MCP statistics renders bounded aggregate, toggles comparison axis and opens same-scope Web detail',async t=>{
   const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
-  for(const mode of ['wide','mobile','noopen','invalid','error','foreign']) await t.test(mode,async()=>{
+  for(const mode of ['wide','mobile','noopen','invalid','error','foreign','prior','prior-denied']) await t.test(mode,async()=>{
     const page=await browser.newPage({viewport:{width:mode==='wide'?1280:390,height:900}});
     try{
       await page.route('**/*',r=>r.abort());
       await page.setContent('<iframe sandbox="allow-scripts" style="border:0;width:100%;height:850px"></iframe>');
-      await page.evaluate(({html,result,mode})=>{
+      await page.evaluate(({html,result,prior,mode})=>{
         const f=document.querySelector('iframe');window.calls=[];
         const send=m=>f.contentWindow.postMessage({jsonrpc:'2.0',...m},'*');
         window.addEventListener('message',e=>{
           if(e.source!==f.contentWindow)return;const m=e.data;
-          if(m.method==='ui/initialize')send({id:m.id,result:{protocolVersion:'2026-01-26',hostCapabilities:mode==='noopen'?{}:{openLinks:{}},hostContext:{}}});
+          if(m.method==='ui/initialize')send({id:m.id,result:{protocolVersion:'2026-01-26',hostCapabilities:mode==='noopen'?{}:{openLinks:{},...(['prior','prior-denied'].includes(mode)?{serverTools:{}}:{})},hostContext:{}}});
           if(m.method==='ui/notifications/initialized'){
             send({method:'ui/notifications/tool-input',params:{arguments:{organization_id:result.organization_id,month:result.month}}});
             const value=mode==='invalid'?{...result,month:'2026-12'}:mode==='foreign'?{...result,web_views:{staff:'https://foreign.invalid/app/statistics',client:'https://foreign.invalid/app/statistics',variance:'https://foreign.invalid/app/statistics'}}:result;
             send({method:'ui/notifications/tool-result',params:mode==='error'?{isError:true}:{structuredContent:value}});
           }
           if(m.method==='ui/open-link'){window.calls.push(m);send({id:m.id,result:{}})}
-          if(m.method==='tools/call')window.calls.push(m);
+          if(m.method==='tools/call'){window.calls.push(m);send({id:m.id,result:mode==='prior-denied'?{isError:true}:{structuredContent:prior}});}
         });
         f.srcdoc=html;
-      },{html:statisticsHtml(origin),result,mode});
+      },{html:statisticsHtml(origin),result,prior:{...result,month:'2026-12',byClient:{...byClient,actualHours:5},web_views:statisticsHandoff(origin,organization_id,'2026-12')},mode});
       const frame=page.frameLocator('iframe');
       if(mode==='invalid'||mode==='error'){
         await frame.getByText(/集計を取得できません/).waitFor();assert.equal(await frame.getByRole('button').count(),0);
@@ -51,7 +51,14 @@ test('MCP statistics renders bounded aggregate, toggles comparison axis and open
           }else assert.equal(await frame.getByRole('button',{name:'CareRecordで明細・CSV'}).count(),0);
         }
       }
-      assert.equal((await page.evaluate(()=>window.calls)).filter(m=>m.method==='tools/call').length,0);
+      if(['prior','prior-denied'].includes(mode)){
+        await frame.getByRole('button',{name:'前月と比較'}).click();
+        await page.waitForFunction(()=>window.calls.filter(m=>m.method==='tools/call').length===1);
+        const call=(await page.evaluate(()=>window.calls)).find(m=>m.method==='tools/call');
+        assert.deepEqual(call.params,{name:'get_monthly_statistics',arguments:{organization_id,month:'2026-12'}});
+        if(mode==='prior') {await frame.getByText('前月からの実績差 +3 時間').waitFor();assert.equal(await frame.getByRole('textbox',{name:'CareRecordで前月の明細・CSVの正規URL'}).inputValue(),statisticsHandoff(origin,organization_id,'2026-12').client)}
+        else {await frame.getByText(/前月の集計を確認できません/).waitFor();assert.equal(await frame.getByText(/前月からの実績差/).count(),0)}
+      }else assert.equal((await page.evaluate(()=>window.calls)).filter(m=>m.method==='tools/call').length,0);
     }finally{await page.close()}
   });
 });
