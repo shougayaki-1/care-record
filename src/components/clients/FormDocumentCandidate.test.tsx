@@ -68,3 +68,24 @@ it('requires independent field selection for each client and holds an unconfirme
     ui.unmount();
   }
 });
+
+it('edits only a new candidate before saving; repeats compatibility check against existing tags',async()=>{
+  const save=vi.fn(async()=>true);
+  render(<FormDocumentCandidate base={[old]} disabled={false} onSave={save}/>);
+  fireEvent.click(screen.getByRole('button',{name:'帳票から設問候補を確認'}));
+  fireEvent.change(screen.getByRole('textbox',{name:'設問候補JSON'}),{target:{value:JSON.stringify(candidate)}});
+  fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+  expect(screen.getAllByRole('button',{name:'追加候補を編集'})).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:'追加候補を編集'}));
+  fireEvent.change(screen.getByRole('textbox',{name:'設問名'}),{target:{value:'既存'}});
+  fireEvent.click(screen.getByRole('button',{name:'候補の差分を更新'}));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.getByRole('button',{name:'0件の設問を追加して保存'})).toHaveProperty('disabled',true);
+  fireEvent.click(screen.getByRole('button',{name:'追加候補を編集'}));
+  fireEvent.change(screen.getByRole('textbox',{name:'設問名'}),{target:{value:'追加（修正済）'}});
+  fireEvent.click(screen.getByRole('button',{name:'候補の差分を更新'}));
+  expect(screen.getAllByText('数値 ／ 必須')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('checkbox',{name:'追加（修正済）'}));
+  fireEvent.click(screen.getByRole('button',{name:'1件の設問を追加して保存'}));
+  await waitFor(()=>expect(save).toHaveBeenCalledWith([expect.objectContaining({label:'追加（修正済）',type:'number',required:true})]));
+});

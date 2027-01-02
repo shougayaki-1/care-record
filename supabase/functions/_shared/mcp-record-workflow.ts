@@ -27,9 +27,9 @@ export function recordWorkflowGuidance(data: unknown, recordId: string, appOrigi
   const base = origin(appOrigin);
   const web_url = base ? base + '/app/record/' + record.client_id + '?reportId=' + record.id : null;
   const options = {
-    draft: { next: 'edit_or_submit_draft', message: '下書きです。変更案を作成する場合は get_record_edit_template で最新の版と項目を取得してください。正式提出はCareRecordで行います。' },
-    pending: { next: 'web_review_or_edit', message: '承認待ちです。MCPの変更案はこの状態に対応していません。修正可能な操作はCareRecordで確認してください。' },
-    remanded: { next: 'web_correct_and_resubmit', message: '差戻し済みです。CareRecordで差戻し理由を確認し、修正して再提出してください。MCPではこの状態の変更案・再提出はできません。' },
+    draft: { next: 'edit_or_submit_draft', message: '下書きです。最新の原本ID・版と利用者別フォームを確認し、prepare_record_prefill で入力候補を作成できます（または既存の get_record_edit_template から変更案）。CareRecordで本人が候補を反映・保存・正式提出してください。' },
+    pending: { next: 'web_review_or_edit', message: '承認待ちです。最新の原本ID・版と利用者別フォームを確認して prepare_record_prefill で修正候補を作成できる場合があります。CareRecordで本人が修正資格を確認し、候補反映・変更保存を行ってください。' },
+    remanded: { next: 'web_correct_and_resubmit', message: '差戻し済みです。CareRecordで差戻し理由を確認した後、最新の原本ID・版と利用者別フォームを確認して prepare_record_prefill で修正候補を作成できる場合があります。本人がCareRecordで候補を反映し、確認して再提出してください。MCPだけで正式保存・再提出は行いません。' },
     approved: { next: 'propose_correction', message: '承認済みです。変更案を作成する場合は get_record_edit_template で最新の版と項目を取得してください。本人確認後も訂正案の保存であり原本は変更されません。' },
   } as const;
   const state = record.status;

@@ -467,7 +467,7 @@ describe('useRecordForm', () => {
     await act(async()=>{if(status==='pending') await result.current.handlePendingSave(); else await result.current.handleSubmit();});
     expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:id,expectedVersion:1,status:'pending',
       values:expect.objectContaining({note:'candidate',count:0,unknown:'keep'})}));
-    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({title:'記録の保存結果',message:expect.stringContaining(id)}));
+    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({title:'記録の保存結果',message:expect.objectContaining({props:{receipt:expect.objectContaining({record_id:id})}})}));
   });
 
   it('opens a new ordinary candidate and saves a draft through the existing normal action', async () => {
@@ -489,7 +489,7 @@ describe('useRecordForm', () => {
     vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:id,revisionId:'revision',version:1,replayed:false}});
     await act(async()=>{await result.current.handleDraftSave();});
     expect(saveReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({reportId:null,expectedVersion:0,status:'draft',values:expect.objectContaining({note:'candidate'})}));
-    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({title:'記録の保存結果',message:expect.stringContaining(id)}));
+    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({title:'記録の保存結果',message:expect.objectContaining({props:{receipt:expect.objectContaining({record_id:id})}})}));
   });
 
   it('uses the exact new shift segment and selected IDs in the ordinary submit, and real receipt rather than another record',async()=>{
@@ -528,8 +528,8 @@ describe('useRecordForm', () => {
       values:expect.objectContaining({service_time:'1',travel_time:'0',travel_expenses:[expect.objectContaining({staff_id:staff,amount_yen:0})]})}));
     const receipt=testState.confirm.mock.calls.at(-1)?.[0];
     expect(receipt?.title).toBe('記録の保存結果');
-    expect(JSON.parse(receipt.message)).toMatchObject({record_id:saved,revision_id:uid(10),current_version:1,requested_status:'pending'});
-    expect(receipt.message).not.toContain(otherReport);
+    expect(receipt.message.props.receipt).toMatchObject({record_id:saved,revision_id:uid(10),current_version:1,requested_status:'pending'});
+    expect(JSON.stringify(receipt.message.props.receipt)).not.toContain(otherReport);
     expect(testState.requestedReports).not.toContain(otherReport);
   });
 
@@ -553,7 +553,7 @@ describe('useRecordForm', () => {
     vi.mocked(saveReport).mockResolvedValueOnce({ok:true,data:{success:true,reportId:target,revisionId:uid(26),version:1,replayed:false}});
     await act(async()=>{await first.result.current.handleDraftSave();});
     expect(saveReport).toHaveBeenLastCalledWith(expect.objectContaining({reportId:null,status:'draft',expectedVersion:0}));
-    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({message:expect.stringContaining(target)}));
+    expect(testState.confirm).toHaveBeenLastCalledWith(expect.objectContaining({message:expect.objectContaining({props:{receipt:expect.objectContaining({record_id:target})}})}));
     const originalPayload=vi.mocked(saveReport).mock.calls.at(-1)![0].values;
     first.unmount();
     const savedRecord=report(target,times.start_at);
@@ -589,7 +589,7 @@ describe('useRecordForm', () => {
     expect(testState.requestedReports).not.toContain(other);
     const receipt=testState.confirm.mock.calls.at(-1)?.[0];
     expect(receipt?.title).toBe('記録の保存結果');
-    expect(JSON.parse(receipt.message)).toMatchObject({record_id:target,revision_id:uid(28),current_version:3,requested_status:'pending'});
+    expect(receipt.message.props.receipt).toMatchObject({record_id:target,revision_id:uid(28),current_version:3,requested_status:'pending'});
   });
 
   it('does not generate an MCP receipt or automatically retry an unknown ordinary save',async()=>{

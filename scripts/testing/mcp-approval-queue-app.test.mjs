@@ -7,7 +7,7 @@ const org = '00000000-0000-4000-8000-000000000001';
 const ids = ['00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003'];
 const batch = '00000000-0000-4000-8000-000000000004';
 const input = { organization_id:org,start_date:'2027-01-01',end_date:'2027-01-31' };
-const rows = ids.map((id,i)=>({ id,client_id:org,service_date:'2027-01-02',start_at:'2027-01-01T16:00:00Z',end_at:'2027-01-01T16:30:00Z',status:i===0?'pending':'remanded' }));
+const rows = ids.map((id,i)=>({ id,client_id:'00000000-0000-4000-8000-00000000001'+i,helper_id:'00000000-0000-4000-8000-00000000002'+i,service_date:'2027-01-02',start_at:'2027-01-01T16:00:00Z',end_at:'2027-01-01T16:30:00Z',status:i===0?'pending':'remanded' }));
 const output = { start_date:input.start_date,end_date:input.end_date,status:null,counts:{pending:1,remanded:1},records:rows,has_more:false,limit:50,offset:0 };
 const expected = { organization_id:org,records:ids.map(record_id=>({record_id,expected_version:7})),transition:'approve' };
 const url = 'https://example.invalid/app/mcp-record-transition-batch/'+batch;
@@ -33,6 +33,7 @@ async function mount(browser,width,mode='normal') {
       if(m.method==='tools/call'){
         window.calls.push(m.params);
         let data;
+        if(m.params.name==='list_approval_queue'){data={...output,offset:m.params.arguments.offset,limit:m.params.arguments.limit};}
         if(m.params.name==='list_records'){
           window.approved=true;
           data={records:rows.map(r=>({...r,status:'approved'})),has_more:m.params.arguments.offset===0,limit:50,offset:m.params.arguments.offset};
@@ -85,13 +86,15 @@ test('actual resource through a synthetic sandbox host: 2 widths, exact fixed pr
       assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
       assert.deepEqual(await frame.locator('html').evaluate(e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color,getComputedStyle(e).colorScheme]),width===390?['rgb(37, 37, 37)','rgb(250, 250, 250)','dark']:['rgb(255, 255, 255)','rgb(32, 33, 36)','light']);
       assert.equal(await frame.getByRole('button',{name:'0件の内容を確認'}).evaluate(e=>getComputedStyle(e).backgroundColor),width===390?'rgb(213, 213, 213)':'rgb(34, 85, 204)');
+      assert.equal(await frame.getByText('利用者 00000010 ／ 担当 00000020').count(),1);
+      assert.equal(await frame.getByText('利用者 00000011 ／ 担当 00000021').count(),1);
       await selectBoth(frame);
       await frame.getByText('2件の承認案').waitFor();
       assert.equal((await page.evaluate(()=>window.calls)).length,4);
       await frame.getByRole('button',{name:'本人確認用の案を作成'}).click();
       await frame.getByRole('heading',{name:'本人確認待ち 2件'}).waitFor();
       assert.deepEqual((await page.evaluate(()=>window.calls))[4],{name:'prepare_record_transition_batch',arguments:expected});
-      assert.equal(await frame.getByRole('textbox',{name:'本人確認の正規URL'}).inputValue(),url);
+      assert.equal(await frame.getByRole('textbox',{name:'本人確認の正規URL'}).count(),0);
       await frame.getByRole('button',{name:'CareRecordで本人確認'}).click();
       await frame.getByText('CareRecordで本人確認した後、処理結果を確認してください。').waitFor();
       assert.equal((await page.evaluate(()=>window.calls))[5].params.url,url);
@@ -198,7 +201,10 @@ test('R3 selection, quality evidence and remand/approval result identity',async 
       const expectedArgs={organization_id:org,transition:kind,...(kind==='remand'?{reason:'日時を確認'}:{}),...(count===2?{records:ids.map(record_id=>({record_id,expected_version:7}))}:{record_id:ids[0],expected_version:7})};
       const calls=await page.evaluate(()=>window.calls);
       assert.deepEqual(calls.at(-1),{name:count===2?'prepare_record_transition_batch':'prepare_record_transition',arguments:expectedArgs});
-      assert.equal(await frame.getByRole('textbox',{name:'本人確認の正規URL'}).inputValue(),count===2?url:url.replace('transition-batch','transition'));
+      assert.equal(await frame.getByRole('textbox',{name:'本人確認の正規URL'}).count(),0);
+      await frame.getByRole('button',{name:'CareRecordで本人確認'}).click();
+      await frame.getByText('CareRecordで本人確認した後、処理結果を確認してください。').waitFor();
+      assert.equal((await page.evaluate(()=>window.calls)).at(-1).params.url,count===2?url:url.replace('transition-batch','transition'));
       await frame.getByRole('button',{name:'処理結果を確認'}).click();
       if(count===2){
         await frame.getByText('結果を確認できません。未処理とは断定できません。再実行せず結果を照会してください。').waitFor();
@@ -212,4 +218,20 @@ test('R3 selection, quality evidence and remand/approval result identity',async 
       assert.deepEqual(errors,[]);
     }finally{await page.close()}
   });
+});
+
+test('same-time different targets expose references and exact Web original, pending refresh clears selection',async t=>{
+  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+  const {page,frame}=await mount(browser,390);
+  try{
+    const buttons=frame.getByRole('button',{name:'CareRecordで対象を確認'});
+    await buttons.nth(1).click();
+    await page.waitForFunction(()=>window.calls.length===1);
+    assert.equal((await page.evaluate(()=>window.calls))[0].params.url,'https://example.invalid/app/record/'+rows[1].client_id+'?reportId='+rows[1].id);
+    await frame.getByRole('checkbox').first().check();
+    await frame.getByRole('button',{name:'一覧を再取得'}).click();
+    await frame.getByText('最新の一覧から対象を選択してください。').waitFor();
+    assert.equal(await frame.getByRole('checkbox').first().isChecked(),false);
+    assert.equal((await page.evaluate(()=>window.calls)).at(-1).name,'list_approval_queue');
+  }finally{await page.close()}
 });

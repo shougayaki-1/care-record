@@ -73,7 +73,7 @@ export function RecordMcpPrefill({template,answers,review,apply,verify,disabled,
     {!applied&&<Button variant="text" onClick={()=>setOpen(!open)} aria-expanded={open}>AIの入力候補を確認</Button>}
     <Collapse in={open}>
       <Stack spacing={2} mt={1}>
-        <Typography variant="body2">MCPが返した入力候補JSONを貼り付けます。本人の確認後に入力欄へ反映します。正式保存・提出は通常の操作で行います。</Typography>
+        <Typography variant="body2">AIとの会話で「入力候補JSONだけをコピーできる形で表示して」と依頼し、ここに貼り付けます。反映後は通常どおり保存・提出します。</Typography>
         <TextField label="入力候補JSON" multiline minRows={3} maxRows={8} value={raw} disabled={verifying} slotProps={{htmlInput:{maxLength:250000}}} onChange={event=>{setRaw(event.target.value);setCandidate(null);setError('');}} />
         <Button onClick={inspect} disabled={!raw.trim()||disabled||verifying}>候補を確認</Button>
         {error&&<Alert severity="warning">{error}</Alert>}

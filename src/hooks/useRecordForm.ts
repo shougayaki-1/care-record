@@ -5,7 +5,7 @@ import { recordEntryId, returnToRecordEntry } from './recordForm/recordSwitchHis
 import { readActionResult } from '@/utils/actionResult';
 
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useTransition } from 'react';
+import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useTransition } from 'react';
 import type { ChangeEvent } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 
@@ -14,6 +14,7 @@ import {
 } from '@/app/actions/reports';
 import { getLinkedShifts, getShiftSuggestions } from '@/app/actions/reportShifts';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { RecordMcpReceipt } from '@/components/record/RecordMcpReceipt';
 import { useToast } from '@/components/ui/ToastProvider';
 import { linkPersonalShiftDraft, personalShiftPosition } from '@/features/shifts/personalShiftReturn';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -597,7 +598,7 @@ export function useRecordForm({ imageRecoveryEnabled = false, review }: {
     target.record=receipt.reportId;
     // This is an informational result after existing formal save succeeds,
     // not an extra approval. Both closing options leave the save intact.
-    return confirm({title:'記録の保存結果',message:JSON.stringify({record_id:receipt.reportId,revision_id:receipt.revisionId,current_version:receipt.version,requested_status:receipt.status,replayed:receipt.replayed},null,2),
+    return confirm({title:'記録の保存結果',message:createElement(RecordMcpReceipt,{receipt:{record_id:receipt.reportId,revision_id:receipt.revisionId,current_version:receipt.version,requested_status:receipt.status,replayed:receipt.replayed}}),
       confirmText:'閉じる',cancelText:'後で確認'}).then(()=>undefined);
   },[confirm,currentOrg?.id,userId,clientId,currentReportId]);
   const {

@@ -85,6 +85,8 @@ test('record workflow entry uses existing RPCs and truthful state receipts', asy
     const out = await call('get_record', args, { data: record });
     assert.deepEqual(out.record, record);
     assert.equal(out.workflow.next, next);
+    if(['draft','pending','remanded'].includes(status))assert.match(out.workflow.message,/prepare_record_prefill/);
+    if(status==='approved')assert.doesNotMatch(out.workflow.message,/prepare_record_prefill/);
     assert.equal(out.workflow.web_url, origin + '/app/record/' + client + '?reportId=' + report);
   }
   assert.deepEqual((await call('get_record', args, { data: null })), { record: null, workflow: null });

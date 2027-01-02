@@ -40,7 +40,7 @@ export async function prepareRecordPrefill(input:z.infer<typeof recordPrefillInp
     }
     const candidate=makeRecordPrefill({organization_id,client_id,record_id,expected_version,status,...(target_shift_id?{target_shift_id,target_segment_id}:{})},form.form,answers,Date.now(),meta);
     if(web_url){const target=new URL(web_url);target.searchParams.set('mcpPrefill','1');if(target_shift_id)target.searchParams.set('shiftId',target_shift_id);if(target_segment_id)target.searchParams.set('segmentId',target_segment_id);web_url=target.href;}
-    const output={status:'candidate_only',candidate,web_url,message:'未保存の入力候補です。対象のCareRecord記録画面を開き、入力候補JSONへ候補を貼り付けて確認・反映してください。日時・担当者・区間・交通費の候補はWebで現在の選択肢と照合し、通常の下書き保存または送信を行ってください。候補の返却だけでは記録は保存されていません。'};
+    const output={status:'candidate_only',candidate,web_url,message:'未保存の入力候補です。対象のCareRecord記録画面を開き、入力候補JSONへ candidate オブジェクトのみ（またはこのJSON全体）をコピーして貼り付け、確認・反映してください。日時・担当者・区間・交通費の候補はWebで現在の選択肢と照合し、通常の下書き保存または送信を行ってください。候補の返却だけでは記録は保存されていません。'};
     return {structuredContent:output,content:[{type:'text' as const,text:JSON.stringify(output)}]};
   }catch{throw new Error('入力候補を作成できません。対象・現在の版・フォーム・回答値を確認してください。');}
 }
