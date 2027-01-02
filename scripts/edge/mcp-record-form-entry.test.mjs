@@ -86,6 +86,46 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
       await reject([{ data: [workspace] }, reply], connectionError);
     }
   });
+  await t.test('capability checks reveal no other workspace, never infer a feature approval, and do not query feature controls', async () => {
+    async function capability(purpose, outcomes, expectedStatus, expectedCalls, failedRead = false) {
+      const before = rpcCalls.length;
+      const response = await invoke(outcomes, 'get_workspace_capabilities', { organization_id: organization, purpose });
+      const { result } = await response.json();
+      assert.equal(result.structuredContent.status, expectedStatus);
+      assert.equal(result.structuredContent.purpose, purpose);
+      assert.equal(result.isError === true, failedRead);
+      assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+      assert.deepEqual(rpcCalls.slice(before), expectedCalls);
+      assert.equal(outcomeQueue.length, 0);
+      assert.doesNotMatch(JSON.stringify(result), /合成事業所|別の合成事業所|private_marker/);
+      return result.structuredContent;
+    }
+    const unavailable = await capability('payroll', [{ data: [nonMember] }], 'unavailable', [workspaceCall]);
+    const absent = await capability('payroll', [{ data: [] }], 'unavailable', [workspaceCall]);
+    assert.deepEqual(unavailable, absent);
+    await capability('workspace', [{ data: [workspace] }], 'available', [workspaceCall]);
+    for (const purpose of ['record_import', 'record_review', 'shifts', 'attendance', 'payroll', 'statistics']) {
+      await capability(purpose, [{ data: [workspace] }], 'unverified', [workspaceCall]);
+    }
+    for (const reply of [{ data: null }, { data: [workspace, workspace] }, { data: [workspace, null] },
+      { reject: 'private_marker' }, { error: { code: '42501', message: 'private_marker' } }]) {
+      await capability('workspace', [reply], 'unverified', [workspaceCall], true);
+    }
+    const alertsCall = ['get_mcp_business_alert_status', { p_organization_id: organization }];
+    for (const enabled of [true, false]) {
+      await capability('business_alerts', [{ data: [workspace] },
+        { data: { enabled, frequency: 'daily', pending_reports: false, unassigned_shifts: false } }],
+      'available', [workspaceCall, alertsCall]);
+    }
+    await capability('business_alerts', [{ data: [workspace] }, { error: { message: 'private_marker' } }],
+      'unverified', [workspaceCall, alertsCall], true);
+    await capability('business_alerts', [{ data: [workspace] }, { data: null }],
+      'unverified', [workspaceCall, alertsCall], true);
+    const before = rpcCalls.length;
+    await assert.rejects(invoke([], 'get_workspace_capabilities', { organization_id: organization, purpose: 'arbitrary' }), { name: 'ZodError' });
+    await assert.rejects(invoke([], 'get_workspace_capabilities', { organization_id: organization, purpose: 'workspace', extra: true }), { name: 'ZodError' });
+    assert.equal(rpcCalls.length, before);
+  });
   await t.test('workspace records use the same public fields and order through the registered read', async () => {
     for (const [data, workspaces] of [
       [[{ ...nonMember, metadata: 'must not be returned' }, workspace], [nonMember, workspace]],

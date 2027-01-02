@@ -14,6 +14,7 @@ export const failures = new Map();
 export const wiring = [];
 
 export class McpServer {
+  registerResource() { /* static resource not exercised in this tool-only fixture */ }
   tools = new Map();
 
   registerTool(name, config, run) {

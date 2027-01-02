@@ -6,11 +6,12 @@ export const rpcCalls = [];
 export const adapters = [];
 
 export class McpServer {
+  registerResource() { /* static resource not exercised in this tool-only fixture */ }
   tools = new Map();
 
   registerTool(name, config, run) {
     const candidate = name === 'submit_record_candidate' || name === 'submit_record_candidates_batch';
-    if (!candidate && name !== 'get_record_form' && name !== 'list_workspaces') return;
+    if (!candidate && name !== 'get_record_form' && name !== 'list_workspaces' && name !== 'get_workspace_capabilities') return;
     assert.ok(!this.tools.has(name));
     assert.deepEqual(config.annotations, { readOnlyHint: !candidate, openWorldHint: false, destructiveHint: false });
     this.tools.set(name, args => run(config.inputSchema.parse(args)));
@@ -35,7 +36,7 @@ export function withSupabase(options, handler) {
   return request => handler(request, { supabase: Object.freeze({
     async rpc(name, ...args) {
       rpcCalls.push([name, ...args]);
-      assert.ok(['list_mcp_workspaces', 'get_mcp_self_staff_names'].includes(name));
+      assert.ok(['list_mcp_workspaces', 'get_mcp_self_staff_names', 'get_mcp_business_alert_status'].includes(name));
       const next = outcomeQueue.shift();
       assert.ok(next, 'unexpected or implicitly retried RPC');
       if (next.reject) throw new Error(next.reject);
