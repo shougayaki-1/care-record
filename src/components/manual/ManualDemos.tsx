@@ -2,7 +2,6 @@
 
 import { Box, Checkbox, Chip, Divider, IconButton, LinearProgress, Stack, Tab, Tabs, Tooltip, Typography } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
-import ArchiveIcon from '@mui/icons-material/Archive';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -12,7 +11,6 @@ import KeyIcon from '@mui/icons-material/Key';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import PeopleIcon from '@mui/icons-material/People';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
-import SettingsIcon from '@mui/icons-material/Settings';
 import SyncIcon from '@mui/icons-material/Sync';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import WorkHistoryIcon from '@mui/icons-material/WorkHistory';
@@ -34,28 +32,27 @@ export function ManualDemo({ kind }: { kind: DemoKind }) {
 
 function ClientsDemo() {
   const rows = [
-    { id: '1', name: '山田 太郎', status: '有効', assignments: '2名' },
-    { id: '2', name: '鈴木 花子', status: '有効', assignments: '担当未設定' },
+    { id: '1', name: '山田 太郎', status: '表示中', assignments: '2名' },
+    { id: '2', name: '鈴木 花子', status: '表示中', assignments: '担当未設定' },
   ];
   return (
     <ManualDemoFrame title="利用者管理一覧">
       <PageHeader
         title={<Stack direction="row" alignItems="center" gap={1}><PeopleIcon color="action" />利用者管理</Stack>}
-        actions={<><SwitchField checked={false} onChange={() => undefined} label="アーカイブを表示" /><AppButton startIcon={<AddIcon />}>新規登録</AppButton></>}
+        actions={<><SwitchField checked={false} onChange={() => undefined} label="非表示の利用者も表示" /><AppButton startIcon={<AddIcon />}>新規登録</AppButton></>}
       />
       <ManualScreenHighlight number={1} label="一覧で状態と担当者数を確認">
         <DataTable
           rows={rows}
           getRowKey={(row) => row.id}
           columns={[
-            { key: 'name', header: '利用者氏名', render: (row) => row.name },
+            { key: 'name', header: '利用者氏名', render: (row) => <AppButton variant="text" aria-label={row.name + 'の詳細設定'}>{row.name}</AppButton> },
             { key: 'status', header: '状態', render: (row) => <StatusChip label={row.status} tone="success" /> },
             { key: 'assignments', header: '担当者数', render: (row) => row.assignments === '担当未設定' ? <StatusChip label="担当未設定" tone="warning" /> : row.assignments },
             { key: 'actions', header: '操作', align: 'right', render: () => (
               <Stack direction="row" justifyContent="flex-end" spacing={1}>
                 <Tooltip title="氏名を編集"><IconButton size="small"><EditIcon fontSize="small" /></IconButton></Tooltip>
-                <Tooltip title="詳細設定"><IconButton size="small" color="primary"><SettingsIcon fontSize="small" /></IconButton></Tooltip>
-                <Tooltip title="アーカイブ"><IconButton size="small"><ArchiveIcon fontSize="small" /></IconButton></Tooltip>
+                <AppButton variant="text" intent="secondary">一覧から非表示</AppButton>
               </Stack>
             ) },
           ]}
@@ -164,7 +161,7 @@ function ShiftEvent({ time, title, overnight = false }: { time: string; title: s
 
 function ReportsDemo() {
   const rows = [
-    { id: '1', date: '2026/07/04', client: '山田 太郎', staff: '佐藤 花子', status: '未承認' },
+    { id: '1', date: '2026/07/04', client: '山田 太郎', staff: '佐藤 花子', status: '承認待ち' },
     { id: '2', date: '2026/07/03', client: '鈴木 花子', staff: '田中 一郎', status: '承認済み' },
   ];
   return (
@@ -181,7 +178,7 @@ function ReportsDemo() {
             { key: 'date', header: '日付', render: (row) => row.date },
             { key: 'client', header: '利用者', render: (row) => row.client },
             { key: 'staff', header: '担当', render: (row) => row.staff },
-            { key: 'status', header: '状態', render: (row) => <StatusChip label={row.status} tone={row.status === '未承認' ? 'warning' : 'success'} /> },
+            { key: 'status', header: '状態', render: (row) => <StatusChip label={row.status} tone={row.status === '承認待ち' ? 'warning' : 'success'} /> },
             { key: 'actions', header: '操作', align: 'right', render: () => <AppButton size="small" variant="outlined">詳細</AppButton> },
           ]}
         />

@@ -20,10 +20,19 @@ const meta = {
 } satisfies Meta<typeof BackupPage>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+const NO_EXECUTION_MESSAGE = '自動バックアップの実行記録を確認できません。運用担当者に確認してください。';
 
 export const NoExecution: Story = {
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('実行記録がありません');
+    const canvas = within(canvasElement);
+    const alert = await canvas.findByRole('alert');
+    await expect(alert).toHaveTextContent(NO_EXECUTION_MESSAGE);
+    await expect(canvas.queryByRole('button', { name: '再試行' })).not.toBeInTheDocument();
+    const details = within(alert).getByText('運用担当者向けの詳細').closest('details')!;
+    await expect(details).not.toHaveAttribute('open');
+    await userEvent.click(within(details).getByText('運用担当者向けの詳細'));
+    await expect(details).toHaveAttribute('open');
+    await expect(within(details).getByText(/cronの実行状況/)).toBeVisible();
   },
 };
 export const ExecutionReadFailure: Story = {
@@ -33,10 +42,12 @@ export const ExecutionReadFailure: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole('alert')).toHaveTextContent('最終実行情報を取得できませんでした');
-    await expect(canvas.queryByText(/実行記録がありません/)).not.toBeInTheDocument();
+    await expect(canvas.queryByText(NO_EXECUTION_MESSAGE)).not.toBeInTheDocument();
     mocked(getLastBackupRun).mockResolvedValue({ ok: true, data: null });
     await userEvent.click(canvas.getByRole('button', { name: '再試行' }));
-    await expect(await canvas.findByText(/実行記録がありません/)).toBeVisible();
+    await expect(await canvas.findByText(NO_EXECUTION_MESSAGE)).toBeVisible();
+    await expect(canvas.queryByText('最終実行情報を取得できませんでした')).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('button', { name: '再試行' })).not.toBeInTheDocument();
   },
 };
 export const OldExecution: Story = {
@@ -46,7 +57,7 @@ export const OldExecution: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole('alert')).toHaveTextContent('最終実行から30時間以上経過しています');
-    await expect(canvas.queryByText(/実行記録がありません/)).not.toBeInTheDocument();
+    await expect(canvas.queryByText(NO_EXECUTION_MESSAGE)).not.toBeInTheDocument();
   },
 };
 export const ListReadFailure: Story = {
@@ -78,7 +89,9 @@ export const WorkAreaWidths: Story = {
     await expect(await canvas.findByText('合成利用者')).toBeVisible();
     const area = canvas.getByTestId('backup-work-area');
     const filters = canvas.getByRole('group', { name: '記録の検索・絞り込み' });
-    const selector = canvas.getByRole('heading', { name: 'バックアップ選択', level: 2 }).parentElement!;
+    const selector = canvas.getByRole('heading', { name: '保存済みバックアップ', level: 2 }).parentElement!;
+    await expect(within(selector).getByText('選択中：架空世代')).toBeVisible();
+    await expect(within(selector).queryByRole('combobox')).not.toBeInTheDocument();
     const root = document.documentElement;
     const previousSize = root.style.fontSize;
     try {

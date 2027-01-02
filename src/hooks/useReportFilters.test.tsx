@@ -141,6 +141,16 @@ describe('saved report filters', () => {
     expect(restored.result.current).toMatchObject({ onlyPending: true, startDate: '2026-01-01', endDate: '2026-10-20' });
   });
 
+  it('restores legacy pending-only preferences even when an individual status was also saved', () => {
+    saveFilters();
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), onlyPending: true }));
+    const hook = renderHook(() => useReportFilters(options));
+    expect(hook.result.current).toMatchObject({ filterStatus: 'all', onlyPending: true });
+    hook.unmount();
+    navigation.params = new URLSearchParams('recordStatus=approved&status=unapproved');
+    expect(renderHook(() => useReportFilters(options)).result.current).toMatchObject({ filterStatus: 'all', onlyPending: true });
+  });
+
   it('continues updating the URL if storage writes exceed quota', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     const hook = renderHook(() => useReportFilters(options));

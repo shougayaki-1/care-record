@@ -90,7 +90,7 @@ it('opens the JST month with one personal read and keeps the same date through d
   await screen.findByText('公開された給与明細はありません');
   expect(mock.payroll).toHaveBeenCalledExactlyOnceWith('org', '2027-01');
   expect(screen.getByRole('link', { name: '自分の勤務' }).getAttribute('href')).toBe(
-    destinations.personal + '?day=2027-01-07&view=list');
+    destinations.personal + '?day=2027-01-07&view=list&statementMonth=2027-01');
   expect(screen.queryByRole('button', { name: /公開する|給与を確定|CSV/ })).toBeNull();
 });
 
@@ -128,5 +128,31 @@ it('keeps a denied month distinct from zero and does not offer a stale source', 
   await screen.findByText('参照できません。');
   expect(screen.queryByText(/実働のある暦日|0分/)).toBeNull();
   expect(screen.queryByRole('link', { name: /原本/ })).toBeNull();
+  expect(mock.write).not.toHaveBeenCalled();
+});
+
+it('retains an independently selected statement closing month and the explicit all-period choice', async () => {
+  show(destinations.statements + '?day=2027-01-07&view=list&month=2027-01');
+  const page = render(<MyAttendance />);
+  await screen.findByText('公開された給与明細はありません');
+  fireEvent.change(screen.getByLabelText('締め月で絞り込む'), { target: { value: '2026-11' } });
+  await waitFor(() => expect(mock.payroll).toHaveBeenLastCalledWith('org', '2026-11'));
+  page.rerender(<MyAttendance />);
+  const workLink = screen.getByRole('link', { name: '自分の勤務' }).getAttribute('href')!;
+  expect(workLink).toContain('day=2027-01-07');
+  expect(workLink).toContain('statementMonth=2026-11');
+  show(workLink);
+  page.rerender(<MyAttendance />);
+  await screen.findByText('2027年1月の勤務');
+  expect(screen.getByRole('link', { name: '勤務予定を確認' }).getAttribute('href')).toBe('/app/shifts/my?month=2027-01');
+  const payLink = screen.getByRole('link', { name: '自分の給与明細' }).getAttribute('href')!;
+  expect(new URL(payLink, 'https://example.invalid').searchParams.get('month')).toBe('2026-11');
+  show(payLink);
+  page.rerender(<MyAttendance />);
+  await screen.findByText('公開された給与明細はありません');
+  fireEvent.click(screen.getByRole('button', { name: '全期間' }));
+  await waitFor(() => expect(mock.payroll).toHaveBeenLastCalledWith('org', null));
+  page.rerender(<MyAttendance />);
+  expect(screen.getByRole('link', { name: '自分の勤務' }).getAttribute('href')).toContain('statementMonth=all');
   expect(mock.write).not.toHaveBeenCalled();
 });

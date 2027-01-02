@@ -51,9 +51,9 @@ export function PasswordRecoveryForm({ mode, validLink = true }: { mode: 'reques
       setPassword(''); setConfirmation(''); setBusy(false); inFlight.current = false;
     }
   };
-  return <Box sx={{ maxWidth: 440, mx: 'auto', px: 3, py: 6 }}>
-    <Stack spacing={3}>
-      <Typography variant="h5" component="h1">{mode === 'request' ? 'パスワードを忘れた方' : 'パスワードの再設定'}</Typography>
+  return <Box sx={{ height: '100dvh', overflowY: 'auto', bgcolor: 'background.paper' }}>
+    <Stack spacing={3} sx={{ maxWidth: 440, mx: 'auto', px: { xs: 2, sm: 3 }, py: 4 }}>
+      <Typography variant="h5" component="h1" sx={{ fontSize: '1.125rem', fontWeight: 500 }}>{mode === 'request' ? 'パスワードを忘れた方' : 'パスワードの再設定'}</Typography>
       {message && <Alert severity={message.severity}>{message.text}</Alert>}
       {mode === 'reset' && !validLink
         ? <Alert severity="error">リンクが無効、または有効期限が切れています。再設定用メールをもう一度取得してください。</Alert>

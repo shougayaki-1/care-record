@@ -62,6 +62,26 @@ function formatInternalWorkRange(startAt: string, endAt: string): string {
   return `${startLabel} 〜 ${endLabel}`;
 }
 
+function InternalRecordDetails({ record, organizationId, original }: {
+  record: InternalWorkRecord; organizationId: string; original: boolean;
+}) {
+  // Once opened, keep this record's editor mounted even while collapsed. A
+  // review, resubmission or unknown outcome must not reset on ordinary closing.
+  const [opened, setOpened] = useState(original);
+  const content = <Stack spacing={1.5} sx={{ pt: 1 }}>
+    <Typography variant="body2">種別　{internalWorkTypes.find(t => t.value === record.work_type)?.label ?? '—'}</Typography>
+    {record.note && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{record.note}</Typography>}
+    {record.review && <InternalHistoryReview organizationId={organizationId} review={record.review} />}
+  </Stack>;
+  if (original) return content;
+  return <Box component="details" name="internal-record-details" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+    <Box component="summary" aria-label={record.title + 'の詳細'} sx={{ color: 'primary.main' }}>
+      詳細・履歴
+    </Box>
+    {opened && content}
+  </Box>;
+}
+
 function currentJstMonth(): string {
   const { year, month } = Object.fromEntries(jstDate.formatToParts(new Date()).map(
     ({ type, value }) => [type, value],
@@ -82,7 +102,7 @@ function monthRange(month: string) {
   };
 }
 
-const labels = { approved: '承認済', pending: '未承認', remanded: '差戻し' };
+const labels = { approved: '承認済み', pending: '承認待ち', remanded: '差戻し' };
 
 function subscribeHash(changed: () => void) {
   window.addEventListener('hashchange', changed);
@@ -162,7 +182,9 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
 
   return (
     <PageLayout>
-      <InnerPageHeader icon={<WorkHistoryIcon />} title={recordId ? '内勤原本' : '内勤を記録'} titleComponent="h1" />
+      <InnerPageHeader icon={<WorkHistoryIcon />} title={recordId ? '内勤原本' : '内勤記録'} titleComponent="h1"
+        actions={!recordId && canCreateInternalWork ? <AppButton startIcon={<AddIcon />}
+          onClick={() => setOpenDialog(true)} disabled={loading || !!loadError || staffOptions.length === 0}>新規記録</AppButton> : undefined} />
       <PageBody maxWidth={900}>
         <Stack spacing={2} sx={{ minWidth: 0, '& summary': { cursor: 'pointer', minHeight: 44, py: 1 } }}>
           {recordId ? <PageToolbar>
@@ -171,11 +193,6 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
             </AppButton>}
             <AppButton LinkComponent={Link} href={'/app/internal-work?month=' + targetMonth} variant="text">内勤履歴へ</AppButton>
           </PageToolbar> : <>
-            {canCreateInternalWork && <PageToolbar>
-              <AppButton startIcon={<AddIcon />} onClick={() => setOpenDialog(true)} disabled={staffOptions.length === 0}>
-                内勤を記録
-              </AppButton>
-            </PageToolbar>}
             {!loading && !loadError && canCreateInternalWork && !staffOptions.length && (
               <Alert severity="warning">記録できるスタッフがいません。管理者にスタッフ名簿の登録とアカウントの紐付けを確認してください。</Alert>
             )}
@@ -228,11 +245,7 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
                     </Box>
                     <Typography variant="subtitle1">{Number(record.work_hours).toFixed(2)}h</Typography>
                   </Stack>
-                  {recordId && <>
-                    <Typography variant="body2">種別　{internalWorkTypes.find(t => t.value === record.work_type)?.label ?? '—'}</Typography>
-                    {record.note && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{record.note}</Typography>}
-                  </>}
-                  {record.review && <InternalHistoryReview organizationId={currentOrg.id} review={record.review} />}
+                  <InternalRecordDetails record={record} organizationId={currentOrg.id} original={Boolean(recordId)} />
                 </Box>
               ))}
             </Stack>

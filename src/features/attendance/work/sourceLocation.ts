@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { buildRecordPath } from '@/utils/recordNavigation';
-import { destinations, listLocation } from '../navigation';
+import { destinations, listLocation, personalStatementMonth } from '../navigation';
 import { payrollHref, payrollLocation } from '../payroll/location';
 import type { WorkDay } from './contract';
 import { monthOf } from './format';
@@ -36,6 +36,9 @@ export function sourceReturnHref(params: Params): string | null {
     if (!id.safeParse(params.get('staff')).success) return null;
     const work = listLocation(destinations.work, params);
     for (const [key, value] of new URLSearchParams(work?.split('?')[1])) query.set(key, value);
+  } else {
+    const closingMonth = personalStatementMonth(params);
+    if (closingMonth !== undefined) query.set('statementMonth', closingMonth);
   }
   const view = params.get('view');
   if (view === 'list' || view === 'calendar') query.set('view', view);

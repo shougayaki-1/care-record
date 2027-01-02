@@ -13,6 +13,7 @@ import { InvitationDialog } from './InvitationDialog';
 import { MemberRoleDialog } from './MemberRoleDialog';
 import { AccountRemovalDialog } from './AccountRemovalDialog';
 import { useOwnerAddFlow } from './useOwnerAddFlow';
+import { AttendanceSettingsPanel } from '@/features/attendance/AttendanceSettingsPanel';
 
 type Props = { currentOrg: Workspace; data: AccountsData; isFetching: boolean; onSuccess: () => Promise<void>; refreshWorkspace: () => Promise<void> };
 export function AccountOperations({ currentOrg, data, isFetching, onSuccess, refreshWorkspace }: Props) {
@@ -46,11 +47,6 @@ export function AccountOperations({ currentOrg, data, isFetching, onSuccess, ref
     catch { showToast('リンクのコピーに失敗しました', 'error'); }
   };
   return <>
-    <PageToolbar>
-      <Typography component="h2" variant="subtitle1">システムログインアカウント</Typography>
-      <AppButton startIcon={<PersonAddIcon />} disabled={isFetching || !data.currentUserId}
-        onClick={() => { clearRequest(); setInviteOpen(true); }}>新しい人を招待</AppButton>
-    </PageToolbar>
     {data.staffLinksFailed && <Alert severity="warning" action={<AppButton variant="text" onClick={onSuccess}>再試行</AppButton>}>
       職員名簿との紐付けを確認できませんでした。
     </Alert>}
@@ -59,7 +55,16 @@ export function AccountOperations({ currentOrg, data, isFetching, onSuccess, ref
       {pending ? 'この職員はすでに招待中です。' : '指定した職員を確認できません。名簿と紐付けを確認してください。'}
     </Alert>}
     <AccountList {...data} isFetching={isFetching} canManageAccounts canManageStaff={canManageStaff} canManageRoles={canManageRoles}
-      isOwner={isOwner} onEditRoles={setRoleTarget} onRemove={openRemoval} onAddOwner={openOwnerAdd} onCopyInvitation={copyInvitation} />
+      isOwner={isOwner} onEditRoles={setRoleTarget} onRemove={openRemoval} onAddOwner={openOwnerAdd} onCopyInvitation={copyInvitation}
+      toolbar={<PageToolbar>
+        <Typography component="h2" variant="subtitle1">アカウント</Typography>
+        {isOwner && <AppButton href="/app/accounts/attendance" variant="text" intent="secondary">勤怠・給与の権限</AppButton>}
+        <AppButton startIcon={<PersonAddIcon />} disabled={isFetching || !data.currentUserId}
+          onClick={() => { clearRequest(); setInviteOpen(true); }}>新しい人を招待</AppButton>
+      </PageToolbar>}
+      renderAttendancePermissions={isOwner ? membershipId => <AttendanceSettingsPanel key={membershipId}
+        organizationId={currentOrg.id} section="member" initialMember={membershipId} embedded /> : undefined}
+    />
     {inviteOpen && <InvitationDialog currentOrg={currentOrg} initialStaff={candidate}
       availableRoles={data.availableRoles} inviteStaffCandidates={data.inviteStaffCandidates}
       onClose={() => { setInviteOpen(false); clearRequest(); }} onSuccess={onSuccess} />}

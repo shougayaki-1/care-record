@@ -3,8 +3,8 @@
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 
-import { DateTimeField, MultiSelectField, UnitAdornment } from '@/components/ui';
-import { Box, Button, MenuItem, Stack, TextField, Typography } from '@/components/ui/mui';
+import { DateTimeField, MultiSelectField, SelectField, UnitAdornment } from '@/components/ui';
+import { Box, Button, Stack, TextField, Typography } from '@/components/ui/mui';
 import { getRecordDateErrors } from '@/hooks/recordForm/recordFieldValidation';
 import type { ActualStaffInput, HelperProfile, ServiceTypeOption, StaffRoleOption, TravelExpense } from '@/hooks/useRecordForm';
 
@@ -91,11 +91,8 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
     <Box sx={{ p: { xs: 2, sm: 4 }, borderRadius: 1, bgcolor: 'background.paper' }}>
       <Stack spacing={3}>
         <Box sx={{ p: 1, mx: -1, borderRadius: 1 }}>
-          <Typography variant="subtitle2" color="text.secondary" fontWeight="bold" gutterBottom>実績サービス種別</Typography>
-          <TextField select fullWidth label="実績サービス種別" value={actualServiceTypeId} onChange={(event) => onServiceTypeChange(event.target.value)} disabled={disabled} helperText="予定と異なる場合は実際に提供したサービス種別を選択してください">
-            <MenuItem value="">未設定</MenuItem>
-            {serviceTypes.map((serviceType) => <MenuItem key={serviceType.id} value={serviceType.id}>{serviceType.name}</MenuItem>)}
-          </TextField>
+          <SelectField label="提供したサービス" value={actualServiceTypeId} onChange={onServiceTypeChange} disabled={disabled} helperText="予定と異なる場合は実際に提供したサービス種別を選択してください"
+            options={[{ value: '', label: '未設定' }, ...serviceTypes.map(serviceType => ({ value: serviceType.id, label: serviceType.name }))]} />
         </Box>
 
         <Box data-record-invalid={selectionError ? '担当スタッフ' : undefined} tabIndex={selectionError ? -1 : undefined} sx={{ bgcolor: aiFilledFields.has('_helpers') ? 'background.aiHighlight' : 'transparent', p: 1, mx: -1, borderRadius: 1 }}>
@@ -137,10 +134,8 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
                 return (
                   <Stack key={actualStaff.staff_id} direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
                     <Typography variant="body2" sx={{ minWidth: 140, fontWeight: 'bold' }}>{getStaffLabel(actualStaff.staff_id)}</Typography>
-                    <TextField select size="small" fullWidth label="実績役割" value={actualStaff.staff_role_id ?? ''} onChange={(event) => onActualStaffsChange((previous) => previous.map((item) => item.staff_id === actualStaff.staff_id ? { ...item, staff_role_id: event.target.value || null } : item))} disabled={disabled}>
-                      <MenuItem value="">未設定</MenuItem>
-                      {staffRoles.map((role) => <MenuItem key={role.id} value={role.id}>{role.name}</MenuItem>)}
-                    </TextField>
+                    <SelectField size="small" label="実績役割" value={actualStaff.staff_role_id ?? ''} onChange={(value) => onActualStaffsChange((previous) => previous.map((item) => item.staff_id === actualStaff.staff_id ? { ...item, staff_role_id: value || null } : item))} disabled={disabled}
+                      options={[{ value: '', label: '未設定' }, ...staffRoles.map(role => ({ value: role.id, label: role.name }))]} />
                   </Stack>
                 );
               })}
@@ -176,9 +171,8 @@ export function RecordMetaForm(props: RecordMetaFormProps) {
               const expense = travelExpenses[actualStaff.staff_id] ?? { method: 'car', amountYen: applyDefaultTravelCosts && staff?.defaultTravelCostYen != null ? String(staff.defaultTravelCostYen) : '' };
               return <Stack key={actualStaff.staff_id} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
                 <Typography variant="body2" sx={{ minWidth: 120, fontWeight: 'bold' }}>{getStaffLabel(actualStaff.staff_id)}</Typography>
-                <TextField select size="small" label="移動手段" value={expense.method} onChange={(event) => { const method = event.target.value as TravelExpense['method']; onTravelExpenseChange(actualStaff.staff_id, { method, amountYen: method === 'none' ? '0' : method === 'car' ? (staff?.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen)) : '' }); }} disabled={disabled} sx={{ minWidth: 150 }}>
-                  <MenuItem value="car">車</MenuItem><MenuItem value="public_transport">公共交通機関</MenuItem><MenuItem value="other">その他</MenuItem><MenuItem value="none">交通費なし</MenuItem>
-                </TextField>
+                <SelectField<TravelExpense['method']> size="small" label="移動手段" value={expense.method} onChange={(method) => { onTravelExpenseChange(actualStaff.staff_id, { method, amountYen: method === 'none' ? '0' : method === 'car' ? (staff?.defaultTravelCostYen == null ? '' : String(staff.defaultTravelCostYen)) : '' }); }} disabled={disabled} sx={{ minWidth: { xs: 0, sm: 150 } }}
+                  options={[{ value: 'car', label: '車' }, { value: 'public_transport', label: '公共交通機関' }, { value: 'other', label: 'その他' }, { value: 'none', label: '交通費なし' }]} />
                 <TextField data-record-invalid={errors[`travel_${actualStaff.staff_id}`] ? `交通費（${index + 1}人目）` : undefined} tabIndex={errors[`travel_${actualStaff.staff_id}`] ? -1 : undefined} size="small" type="number" label="精算額" value={expense.amountYen} onChange={(event) => onTravelExpenseChange(actualStaff.staff_id, { ...expense, amountYen: event.target.value })} disabled={disabled || expense.method === 'none'} error={Boolean(errors[`travel_${actualStaff.staff_id}`])} helperText={errors[`travel_${actualStaff.staff_id}`]} slotProps={{ input: { endAdornment: <UnitAdornment>円</UnitAdornment> }, htmlInput: { inputMode: 'numeric', step: 1, min: 0, max: 100000 } }} />
               </Stack>;
             })}

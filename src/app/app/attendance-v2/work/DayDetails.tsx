@@ -1,8 +1,10 @@
 'use client';
 
+import CloseIcon from '@mui/icons-material/Close';
+
 import { useState } from 'react';
 import Link from 'next/link';
-import { Alert, Divider, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Divider, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField, DateTimeField, SectionCard, SelectField, SwitchField } from '@/components/ui';
 import type { EventCommand, InternalReview, WorkDay, WorkEvent, WorkStaff } from '@/features/attendance/work/contract';
 import { clock, clockSeconds, dateShift, dayLabel, duration, holidayLabels, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
@@ -77,7 +79,7 @@ function Sources({day,staff,operations,enabled,returnHref,reviews,onSource}:{
         <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
         <Stack flex="1 1 13rem" sx={{minWidth:0}}>
           <Typography variant="body2">{s.kind==='visit'?'提供記録':'内勤'}　{clock(s.start)}〜{clock(s.end)}　{sourceStates[s.state]}</Typography>
-          <Typography variant="caption" color="text.secondary">根拠版 {s.revision}
+          <Typography variant="caption" color="text.secondary">記録の版 {s.revision}
             {s.continued && <>　{s.origin}から継続</>}{s.continues && '　翌日へ継続'}
             {s.breaks>0 && <>　原本の休憩 {duration(s.breaks)}</>}
           </Typography>
@@ -275,8 +277,9 @@ export function DayDetails({day,staff,employee,approval,enabled,today,operations
           <Typography component="h2" variant="h6" tabIndex={-1}>{shortDate(day.workDate)}の勤務</Typography>
           <Typography variant="body2">{dayLabel(day)}</Typography>
           {day.holiday && <Typography variant="body2">法定休日</Typography>}
-          {onClose && <AppButton variant="text" intent="secondary" sx={{ml:'auto'}} onClick={onClose}
-            aria-label="日別の内訳を閉じる">閉じる</AppButton>}
+          {onClose && <Tooltip title="日別の内訳を閉じる">
+            <IconButton sx={{ml:'auto'}} onClick={onClose} aria-label="日別の内訳を閉じる"><CloseIcon /></IconButton>
+          </Tooltip>}
           {day.pairedDate && day.holidayKind && day.holidayKind!=='restore' &&
             <Typography variant="body2">{holidayLabels[day.holidayKind]}　{day.originalSide?'対応日':'元の休日'} {day.pairedDate}</Typography>}
         </Stack>

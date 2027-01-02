@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ManualPortalPage from './page';
+import { manualArticles } from '@/lib/manual/articles';
 import { manualHref, searchManual } from '@/lib/manual/catalog';
 
 function move(hash = '') {
@@ -112,7 +113,7 @@ describe('public /manual → static contextual help example', () => {
     move('#example:unknown');
     expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.getByText(/リンク先の手順を開けません/)).toBeTruthy();
-    expect(within(screen.getByRole('navigation')).getAllByRole('link')).toHaveLength(20);
+    expect(within(screen.getByRole('navigation')).getAllByRole('link')).toHaveLength(manualArticles.length + 1);
   });
 
   it('starts from the public chapter itself, returns to the selected result, and never carries input between chapters', () => {

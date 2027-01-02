@@ -70,6 +70,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 import AppLayout from './AppLayout';
+import { PeopleViewNavigation } from './PeopleViewNavigation';
 import { logoutAndRedirect } from '@/utils/clientLogout';
 
 beforeEach(() => {
@@ -568,7 +569,7 @@ describe('workspace drawer navigation', () => {
         const visible = screen.queryAllByRole('link', { name: /^(ログ|バックアップ閲覧)$/ });
         expect(visible.map(link => link.getAttribute('href'))).toEqual(links);
         expect(screen.queryByRole('link', { current: 'page' })?.getAttribute('href')).toBe(selected);
-        expect(visible[0]?.closest('ul')?.previousElementSibling?.textContent).toBe(links.length ? '管理' : undefined);
+        expect(visible[0]?.closest('ul')?.previousElementSibling?.textContent).toBe(links.length ? '事業所管理' : undefined);
       };
       check([]);
       expect(screen.queryByText('Application')).toBeNull();
@@ -597,7 +598,7 @@ describe('workspace drawer navigation', () => {
       management('second', false, false);
       view.rerender(application());
       check([]);
-      expect(screen.queryByText('管理')).toBeNull();
+      expect(screen.queryByText('事業所管理')).toBeNull();
       const permissions = state.workspace!.effectivePermissions;
       state.workspace = { ...state.workspace!, effectivePermissions: {
         ...permissions, management: { ...permissions.management, roles: true },
@@ -614,15 +615,32 @@ describe('workspace drawer navigation', () => {
       ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, roles: true },
     } };
     state.pathname = '/app/settings/roles';
-    const view = render(application());
-    expect(await screen.findByText('Application')).toBeTruthy();
+    const peoplePage = () => <ThemeProvider theme={theme}><AppLayout aiImportEnabled={false}>
+      <h1>Application</h1><PeopleViewNavigation />
+    </AppLayout></ThemeProvider>;
+    const view = render(peoplePage());
+    const title = await screen.findByRole('heading', { name: 'Application' });
+    const nav = screen.getByRole('navigation', { name: '職員・アカウント管理' });
+    expect(title.nextElementSibling).toBe(nav);
     expect(screen.getByRole('link', { name: 'ロール・権限' }).getAttribute('aria-current')).toBe('page');
     expect(screen.queryByRole('link', { name: /^(職員|アカウント|事業所設定)$/ })).toBeNull();
     for (const path of ['/app/settings', '/app/accounts', '/app/staff']) {
       state.pathname = path;
-      view.rerender(application());
+      view.rerender(peoplePage());
       expect(screen.queryByText('Application')).toBeNull();
     }
+  });
+
+  it('groups the three authorized management routes without duplicating personal attendance', async () => {
+    state.access.mockResolvedValue({ ok: true, data: {
+      staffId: 'staff-fixture', own: true, attendance: true, payroll_manage: true, work_settings: true,
+    } });
+    render(application());
+    const work = await screen.findByRole('link', { name: '勤怠管理' });
+    const management = work.closest('ul')!;
+    expect(management.previousElementSibling?.textContent).toBe('勤怠・給与管理');
+    expect(Array.from(management.querySelectorAll('a'), item => item.textContent)).toEqual(['勤怠管理', '給与管理', '勤怠・給与設定']);
+    expect(screen.getByRole('link', { name: 'マイ勤怠' }).closest('ul')).not.toBe(management);
   });
 
   it('keeps independent shifts and direct-only group access out of the attendance and payroll menu', async () => {

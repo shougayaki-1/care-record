@@ -71,10 +71,10 @@ function ReviewContent({ id }: { id: string }) {
     {loading ? <CircularProgress aria-label="読み込み中" /> : details ? <>
       <Typography>事業所: {details.references.organization.name}</Typography>
       <Typography>利用者: {details.references.client.name}</Typography>
-      <Typography>対象: 1件 ／ 記録ID: {details.references.report.id}</Typography>
-      <Typography>記録日: {details.references.report.service_date ?? '未設定'} ／ 版: {details.expected_version}</Typography>
+      <Typography>対象: 1件</Typography>
+      <Typography>記録日: {details.references.report.service_date ?? '未設定'}</Typography><details><summary>記録の識別情報</summary><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>記録ID: {details.references.report.id} ／ 版: {details.expected_version}</Typography></details>
       <Typography>開始: {details.references.report.start_at ? dateTime(details.references.report.start_at) : '未設定'} ／ 終了: {details.references.report.end_at ? dateTime(details.references.report.end_at) : '未設定'}（日本時間）</Typography>
-      <Typography>現在の状態: {details.references.report.status === 'approved' ? '承認済み' : details.references.report.status === 'pending' ? '未承認' : '差戻し'}</Typography>
+      <Typography>現在の状態: {details.references.report.status === 'approved' ? '承認済み' : details.references.report.status === 'pending' ? '承認待ち' : '差戻し'}</Typography>
       <Typography>操作: {details.transition === 'approve' ? '承認' : '差戻し'}</Typography>
       {details.reason && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>差戻し理由: {details.reason}</Typography>}
       <Typography>確認期限: {dateTime(details.expires_at)}（日本時間）</Typography>
@@ -87,7 +87,7 @@ function ReviewContent({ id }: { id: string }) {
       : review?.status === 'expired' ? <Alert severity="warning">確認期限が切れました。新しい案を作成してください。</Alert>
       : review?.status === 'changed' ? <Alert severity="warning">対象が変更されました。新しい案を作成してください。</Alert> : null}
     {!details && recordLink}
-    <AppButton component={Link} href="/app" variant="outlined">戻る</AppButton>
+    <AppButton component={Link} href="/app" variant="outlined">ホームへ戻る</AppButton>
   </Stack></PageBody></PageLayout>;
 }
 

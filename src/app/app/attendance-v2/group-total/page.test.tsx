@@ -46,7 +46,7 @@ describe('fixed attendance totals', () => {
     expect(session.rpc).toHaveBeenLastCalledWith('read_attendance_group_total', {
       p_org: office, p_release: release, p_operation: 'web',
     });
-    fireEvent.click(screen.getByRole('button', { name: '作成済みの集計を確認' }));
+    fireEvent.click(screen.getByRole('button', { name: '作成済み版を見る' }));
     await screen.findByText(/集計を表示できません/);
     expect(session.rpc).toHaveBeenLastCalledWith('read_attendance_group_total', {
       p_org: office, p_release: release, p_operation: 'cache',

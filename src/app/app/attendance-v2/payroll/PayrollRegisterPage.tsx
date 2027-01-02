@@ -1,11 +1,15 @@
 'use client';
 
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import { monthOf, monthRange } from '@/features/attendance/work/format';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   AppButton, CheckboxGroupField, DataTable, MonthField, PageBody, PageHeader, PageLayout, SelectField,
 } from '@/components/ui';
-import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import { applyPayrollOperation, getPayrollRegister, getPayrollTarget } from '@/app/actions/normalPayroll';
@@ -292,7 +296,7 @@ function Register({ org }: { org: string }) {
           value={selected[key] ? [key] : []} onChange={() => void check(row)} />}
         {periodOf(row) ? <AppButton id={id} variant="text" disabled={locked} onClick={() => open(row)}
           aria-description={[personLabel(row, rows), contractLabel(row), periodLabel(periodKey(row))].filter(Boolean).join('　')}
-          aria-expanded={active === row} aria-controls={active === row ? 'payroll-detail' : undefined}>計算・履歴</AppButton> :
+          aria-expanded={active === row} aria-controls={active === row ? 'payroll-detail' : undefined}>詳細</AppButton> :
           row.canManage && <AppButton id={id} disabled={locked} variant="text"
             href={'/app/attendance-v2/settings/payroll?staff=' + row.staffId + '&month=' + month + '&' + back}>給与条件を設定</AppButton>}
       </Stack>
@@ -312,18 +316,26 @@ function Register({ org }: { org: string }) {
   const parallel = '@container (min-width: 63rem)';
   return <PageLayout><PageBody maxWidth={false} ref={body} sx={{ containerType: 'inline-size' }}>
     <PageHeader title="給与管理" actions={<Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ minWidth: 0, maxWidth: '100%' }}>
+      <Tooltip title="前の締め月"><span><IconButton aria-label="前の締め月" disabled={busy} onClick={() => {
+        const previous = monthOf(monthRange(month, -1).start);
+        if (validMonth(previous)) changeScope({ month: previous, filter: 'all' });
+      }}><ChevronLeftIcon /></IconButton></span></Tooltip>
       <MonthField label="締め月" value={month} disabled={busy} helperText={month.replace('-', '年') + '月'}
         sx={{ width: '13rem', maxWidth: '100%', '& .MuiFormHelperText-root': {
           display: 'none', '@container (max-width: 13rem)': { display: 'block' },
         } }} onChange={e => {
           if (validMonth(e.target.value)) changeScope({ month: e.target.value, filter: 'all' });
         }} />
-      <AppButton variant="outlined" disabled={busy} aria-disabled={locked}
+      <Tooltip title="次の締め月"><span><IconButton aria-label="次の締め月" disabled={busy} onClick={() => {
+        const next = monthOf(monthRange(month, 1).start);
+        if (validMonth(next)) changeScope({ month: next, filter: 'all' });
+      }}><ChevronRightIcon /></IconButton></span></Tooltip>
+      <Tooltip title="給与一覧を更新"><span><IconButton disabled={busy} aria-disabled={locked} aria-label="給与一覧を更新"
         sx={{ '&[aria-disabled="true"]': { color: 'text.secondary', cursor: 'progress' } }} onClick={() => {
         if (locked) return;
         if (active && !active.canManage) viewerReload.current++;
         void query.refresh();
-      }}>一覧を再読</AppButton>
+      }}><RefreshIcon /></IconButton></span></Tooltip>
     </Stack>} />
     <Box sx={{ display: 'grid', minWidth: 0, gap: 2, gridTemplateColumns: 'minmax(0,1fr)',
       ...(active && { [parallel]: { gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' } }) }}>
@@ -381,10 +393,12 @@ function Register({ org }: { org: string }) {
               {controls(row)}
             </Stack>} />
           {filtered.length > pageSize && <Stack direction="row" spacing={1} justifyContent="center" mt={2} alignItems="center">
-            <AppButton disabled={locked || page === 0} variant="text" onClick={() => changeScope({ page: page - 1 })}>前へ</AppButton>
+            <Tooltip title="前のページ"><span><IconButton aria-label="前のページ" disabled={locked || page === 0}
+              onClick={() => changeScope({ page: page - 1 })}><ChevronLeftIcon /></IconButton></span></Tooltip>
             <Typography>{page + 1} / {Math.ceil(filtered.length / pageSize)}</Typography>
-            <AppButton disabled={locked || (page + 1) * pageSize >= filtered.length} variant="text"
-              onClick={() => changeScope({ page: page + 1 })}>次へ</AppButton>
+            <Tooltip title="次のページ"><span><IconButton aria-label="次のページ"
+              disabled={locked || (page + 1) * pageSize >= filtered.length}
+              onClick={() => changeScope({ page: page + 1 })}><ChevronRightIcon /></IconButton></span></Tooltip>
           </Stack>}
         </Box>}
       </Stack>

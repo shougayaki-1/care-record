@@ -6,7 +6,7 @@ import { RecordListTable, type RecordListRow } from './RecordListTable';
 
 const rows: RecordListRow[] = [
   { id: '1', status: '承認待ち', statusColor: 'warning', start: '2026/09/28 09:00', end: '2026/09/28 10:00', client: '山田 太郎', helper: '佐藤 花子', actions: <Button size="small" variant="outlined">詳細</Button> },
-  { id: '2', status: '承認済', statusColor: 'success', start: '2026/09/27 13:00', end: '2026/09/27 14:00', client: '鈴木 一郎', helper: '田中 次郎', actions: <Button size="small" variant="outlined">詳細</Button> },
+  { id: '2', status: '承認済み', statusColor: 'success', start: '2026/09/27 13:00', end: '2026/09/27 14:00', client: '鈴木 一郎', helper: '田中 次郎', actions: <Button size="small" variant="outlined">詳細</Button> },
 ];
 
 const meta = {
@@ -23,7 +23,7 @@ export const Reports: Story = {
     sort: { active: true, order: 'desc', onChange: fn() } },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    const preview = canvas.getByRole('button', { name: /鈴木 一郎.*概要/ });
+    const preview = canvas.getByRole('button', { name: /鈴木 一郎.*原本を確認/ });
     await expect(preview).toHaveAttribute('aria-pressed', 'true');
     preview.focus();
     await userEvent.keyboard('{Enter}');

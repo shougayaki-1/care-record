@@ -1,6 +1,6 @@
 'use client';
 
-import React, { forwardRef } from 'react';
+import React, { forwardRef, useEffect, useRef } from 'react';
 import { AppButton } from '@/components/ui';
 import { designTokens } from '@/theme';
 import { Box, Typography, useMediaQuery } from '@/components/ui/mui';
@@ -45,6 +45,27 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
     onEventMount, onEventClick, onDateSelect, onEventDrop, onEventResize, onDatesSet, noEventsText
 }, ref) => {
     const touch = useMediaQuery('(any-pointer: coarse), (hover: none)');
+
+    const calendarRoot = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const root = calendarRoot.current;
+        if (!root) return;
+        // FullCalendar v6 assigns role=img to an unlabeled decorative built-in
+        // arrow. Its contextual title comes from buttonHints. Give the parent
+        // control that name and hide the redundant icon from assistive tech.
+        const labelArrows = () => {
+            root.querySelectorAll<HTMLButtonElement>('.fc-prev-button, .fc-next-button').forEach(button => {
+                const hint = button.title;
+                if (hint) button.setAttribute('aria-label', hint);
+                button.querySelector('.fc-icon')?.setAttribute('aria-hidden', 'true');
+            });
+        };
+        labelArrows();
+        if (typeof MutationObserver === 'undefined') return;
+        const observer = new MutationObserver(labelArrows);
+        observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+        return () => observer.disconnect();
+    }, []);
 
     const handleEventMount = (info: EventMountArg) => {
         // FullCalendar handles Enter/Space. Only label the interactive grid events it creates.
@@ -103,7 +124,7 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
     };
 
     return (
-        <Box sx={(theme) => ({
+        <Box ref={calendarRoot} sx={(theme) => ({
             display: 'flex',
             flexDirection: 'column',
             height: { xs: '72vh', md: 'calc(100vh - 252px)' },
@@ -264,8 +285,13 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 initialView={initialView}
                 initialDate={initialDate}
                 headerToolbar={headerToolbar}
-                buttonIcons={false}
-                buttonText={{ prev: '前へ', next: '次へ', today: '今日', ...buttonText }}
+                // Use the calendar's native previous/next chevrons. Keep
+                // the labels contextual (month/week) for its own navigation buttons.
+                buttonHints={{
+                    prev: (_: string, unit: string) => unit === 'month' ? '前月' : unit === 'week' ? '前週' : '前の期間',
+                    next: (_: string, unit: string) => unit === 'month' ? '翌月' : unit === 'week' ? '翌週' : '次の期間',
+                }}
+                buttonText={{ today: '今日', ...buttonText }}
                 locale="ja"
                 events={events}
                 selectable={selectable}

@@ -16,6 +16,9 @@ it.each(['FORBIDDEN', 'SESSION_EXPIRED'])('keeps agreement reviewable after %s a
   mocks.agree.mockResolvedValue({ ok: false, error: { code, message: '安全な失敗文言' } });
   render(<TermsAgreementModal />);
   const checkbox = await screen.findByRole('checkbox');
+  expect(screen.getByRole('link', { name: '利用規約を確認' }).getAttribute('href')).toBe('/terms.html');
+  expect(screen.getByRole('link', { name: 'プライバシーポリシーを確認' }).getAttribute('href')).toBe('/privacy.html');
+  expect(screen.getByRole('button', { name: '同意してサービスを利用する' })).toHaveProperty('disabled', true);
   fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole('button', { name: '同意してサービスを利用する' }));
   expect((await screen.findByRole('alert')).textContent).toContain('安全な失敗文言');

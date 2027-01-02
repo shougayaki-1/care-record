@@ -17,12 +17,15 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 it('presents account settings as a single page with semantic section headings and preserves the AI connection link', async () => {
     render(<ConfirmProvider><ProfilePage /></ConfirmProvider>);
-    await screen.findByRole('heading', { level: 2, name: 'AIアプリとの接続' });
-    for (const name of ['基本情報', 'セキュリティ設定', '外部アカウント連携', '退会エリア']) {
+    await screen.findByRole('heading', { level: 2, name: '外部サービスへのアクセス許可' });
+    for (const name of ['基本情報', 'ログインとセキュリティ', 'ログイン方法', 'アカウントの退会']) {
         expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
     }
     expect(screen.getByRole('heading', { level: 3, name: 'メールアドレス変更' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '接続を管理' }).getAttribute('href')).toBe('/app/ai-connections');
+    expect(screen.getByRole('link', { name: '接続済みAIアプリ' }).getAttribute('href')).toBe('/app/ai-connections');
+    const save = screen.getByRole('button', { name: '基本情報・パスワードを保存' });
+    const links = screen.getByRole('heading', { name: '外部サービスへのアクセス許可' });
+    expect(save.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it.each(['取消', '中断', '失敗', '成功'])('退会申請の説明と終了条件 %s', async outcome => {

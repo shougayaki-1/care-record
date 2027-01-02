@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { 
     Box, Typography, ListItemButton, Stack, Avatar,
     Alert
@@ -13,7 +13,7 @@ import TodayIcon from '@mui/icons-material/Today';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace, type Workspace } from '@/context/WorkspaceContext';
-import { AppButton, InnerPageHeader, PageLayout, TablePageSkeleton } from '@/components/ui';
+import { AppButton, AppTextField, InnerPageHeader, PageLayout, TablePageSkeleton } from '@/components/ui';
 import { getMyShiftsWithStatus, type MyShiftItem } from '@/app/actions/shift';
 import { checkRecordPermission, checkShiftPermission } from '@/utils/permissions';
 import { getReportStatusLabel } from '@/utils/reportStatus';
@@ -56,6 +56,7 @@ export default function RecordSelectPage() {
 }
 
 function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: string | null }) {
+    const [clientNameQuery, setClientNameQuery] = useState('');
     const router = useRouter();
     const { id: organizationId, effectivePermissions } = workspace;
     const createScope = effectivePermissions.records.create;
@@ -135,13 +136,14 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
         return `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')} - ${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
     };
 
+    const visibleClients = clients.filter(client => client.name.toLocaleLowerCase().includes(clientNameQuery.trim().toLocaleLowerCase()));
     if (clientsLoading && clients.length === 0 && shiftsLoading && todayShifts.length === 0) return <TablePageSkeleton />;
 
     return (
         <PageLayout>
             <InnerPageHeader icon={<EditNoteIcon />} title="記録を作成" />
 
-            <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 } }}>
+            <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 3 }, containerType: 'inline-size', containerName: 'record-selection' }}>
                 {canViewShifts && (
                     needsActionRecovery(shiftsError) ? (
                         <Alert severity="error" sx={{ mb: 2 }} action={<RecoveryLogoutButton />}>
@@ -193,6 +195,9 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
                 )}
 
                 <Typography variant="subtitle1" fontWeight="bold" gutterBottom sx={{ mb: 2 }}>利用者を選択</Typography>
+                {clients.length >= 8 && <AppTextField size="small" label="利用者名で検索" value={clientNameQuery}
+                    onChange={event => setClientNameQuery(event.target.value)} sx={{ maxWidth: '24rem', mb: 2 }} />}
+                {!clientsLoading && clients.length > 0 && visibleClients.length === 0 && <Typography role="status" color="text.secondary">該当する利用者がいません</Typography>}
                 {clientsError ? (
                     <LoadError message="利用者を取得できませんでした。" retryLabel="利用者を再取得" retry={retryClients} />
                 ) : clientsLoading && (
@@ -206,11 +211,14 @@ function RecordSelection({ workspace, userId }: { workspace: Workspace; userId: 
                             </Typography>
                         ) : null
                 )}
-                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
-                    {clients.map((client) => {
+                <Box component="ul" sx={{
+                    listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2, alignItems: 'start',
+                    '@container record-selection (min-width: 64rem)': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))' },
+                }}>
+                    {visibleClients.map((client) => {
                         const drafts = clientDrafts[client.id] || [];
                         return (
-                            <Box component="li" key={client.id}>
+                            <Box component="li" key={client.id} sx={{ minWidth: 0 }}>
                                 <ListItemButton component="button" type="button" onClick={() => router.push(buildRecordPath(client.id))} sx={selectionCardStyle}>
                                     <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 2, flex: '1 1 10rem', minWidth: 0 }}>
                                         <Avatar sx={{ bgcolor: 'background.tint', color: 'primary.dark', flexShrink: 0 }}><PersonIcon /></Avatar>

@@ -4,7 +4,7 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
     Box, Typography, Stack,
-    IconButton, Alert, CircularProgress, Divider,
+    IconButton, Tooltip, Alert, CircularProgress, Divider,
     Tabs, Tab, List, ListItem, ListItemButton, ListItemText, ListItemIcon,
 } from '@/components/ui/mui';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -333,9 +333,9 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
         <PageLayout>
             <PageBody maxWidth="md">
                 <Stack direction="row" alignItems="center" spacing={1} mb={1}>
-                    <IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る" disabled={!!busy}>
+                    <Tooltip title="利用者一覧に戻る"><span><IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る" disabled={!!busy}>
                         <ArrowBackIcon />
-                    </IconButton>
+                    </IconButton></span></Tooltip>
                     <Box sx={{ minWidth: 0 }}>
                         <Typography variant="body2" color="text.secondary">利用者設定</Typography>
                         <Typography component="h1" variant="h5" sx={{ fontSize: '1.125rem', fontWeight: 500, overflowWrap: 'anywhere' }}>{clientName} 様</Typography>
@@ -343,9 +343,9 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                 </Stack>
                 <Tabs aria-label="利用者設定" value={tabIndex} onChange={(_, v) => { if (!busy) { setTabIndex(v); setMessage(null); } }}
                     variant="scrollable" allowScrollButtonsMobile sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
-                    <Tab label="記録フォーム" />
-                    <Tab label="担当スタッフ" />
-                    <Tab label="帳票・連携" />
+                    <Tab label="記録フォーム" id="client-settings-tab-0" aria-controls="client-settings-panel-0" />
+                    <Tab label="担当スタッフ" id="client-settings-tab-1" aria-controls="client-settings-panel-1" />
+                    <Tab label="帳票・連携" id="client-settings-tab-2" aria-controls="client-settings-panel-2" />
                 </Tabs>
                 <Box inert={!!busy} sx={{ minWidth: 0 }}>
                 {message && (message.type === 'error' || !changed || message.preview) && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
@@ -359,6 +359,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                     </Alert>
                 )}
 
+                <Box role="tabpanel" id="client-settings-panel-0" aria-labelledby="client-settings-tab-0" hidden={tabIndex !== 0}>
                 {tabIndex === 0 && (
                     <FormBuilderTab
                         formItems={formItems}
@@ -375,6 +376,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         onMoveOption={moveOption}
                     />
                 )}
+                </Box>
+                <Box role="tabpanel" id="client-settings-panel-1" aria-labelledby="client-settings-tab-1" hidden={tabIndex !== 1}>
                 {tabIndex === 1 && (assignmentsBlocked ? (
                     <Alert severity="warning">現在の担当者一覧では確認できない割当があります。既存の割当を保護するため、担当スタッフの変更・保存を保留しています。記録フォームと帳票・連携は設定できます。</Alert>
                 ) : (
@@ -387,6 +390,8 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         permissionHints={permissionHints}
                     />
                 ))}
+                </Box>
+                <Box role="tabpanel" id="client-settings-panel-2" aria-labelledby="client-settings-tab-2" hidden={tabIndex !== 2}>
                 {tabIndex === 2 && (
                     <IntegrationsTab
                         templateId={templateId}
@@ -399,6 +404,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         tagGroups={renderTagList()}
                     />
                 )}
+                </Box>
             </Box>
 
             </PageBody>

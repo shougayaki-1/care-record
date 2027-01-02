@@ -28,7 +28,8 @@ vi.mock('@/components/settings/McpImportSettings', () => ({ McpImportSettings: (
     return <input aria-label="AI提供先" />;
 } }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access, getAttendanceSettings: state.office }));
-vi.mock('@/features/attendance/AttendanceNavigation', () => ({ OfficeChanged: React.createContext(null) }));
+vi.mock('@/features/attendance/AttendanceNavigation', () => ({ OfficeChanged: React.createContext(null), useAttendancePermission: () => ({}) }));
+vi.mock('../attendance-v2/settings/payroll/PayrollSettingsPage', () => ({ PayrollSettingsPage: () => null }));
 vi.mock('../attendance-v2/settings/work/WorkSettingsEditor', () => ({
     WorkSettingsEditor: ({ onStaffLoaded }: { onStaffLoaded?: (rows: {id: string; name: string}[]) => void }) => {
         React.useEffect(() => {
@@ -95,7 +96,7 @@ it.each([['all', 'tab=rules'], ['assigned', 'tab=rules&shiftTab=byStaff']])(
 it('opens Drive settings and carries only a fixed, authorized export return marker across tabs', async () => {
     state.params = new URLSearchParams('tab=google&from=report-export&clientId=private&returnTo=https://example.test');
     await act(async () => { render(<SettingsPage />); });
-    expect(screen.getByRole('tab', { name: '外部連携' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Google連携' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Googleドライブ連携')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
     expect(state.router.replace).toHaveBeenCalledWith('/app/settings?tab=rules&from=report-export', { scroll: false });
@@ -157,6 +158,8 @@ it('mounts integration settings without duplicate sibling keys', async () => {
     const error = vi.spyOn(console, 'error');
     try {
         await act(async () => { render(<SettingsPage />); });
+        expect(screen.queryByText(/外部AIサービスの選定/)).toBeNull();
+        fireEvent.click(screen.getByRole('tab', { name: 'AI連携' }));
         expect(screen.getByText(/外部AIサービスの選定/)).toBeTruthy();
         expect(error.mock.calls.some(call => call.join(' ').includes('same key'))).toBe(false);
     } finally {
@@ -209,8 +212,9 @@ it('hides revoked sections and their search results before attempting any reads'
     try {
         await act(async () => { render(<SettingsPage />); });
         fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Google' } });
-        expect(screen.queryByRole('tab', { name: '外部連携' })).toBeNull();
-        expect(screen.queryByRole('button', { name: '外部連携' })).toBeNull();
+        expect(screen.queryByRole('tab', { name: 'Google連携' })).toBeNull();
+        expect(screen.queryByRole('tab', { name: 'AI連携' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Google連携' })).toBeNull();
         expect(state.details).not.toHaveBeenCalled();
         expect(state.mcp).not.toHaveBeenCalled();
     } finally {
@@ -224,7 +228,8 @@ it('consumes an OAuth callback once and does not combine it with ordinary naviga
     await act(async () => page.rerender(<SettingsPage />));
     expect(state.toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('カレンダー'), 'success');
     expect(screen.queryByRole('button', { name: '帳票・出力に戻る' })).toBeNull();
-    expect(state.details).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: 'Google連携' }).getAttribute('aria-selected')).toBe('true');
+    expect(state.details).toHaveBeenCalledTimes(1);
 });
 
 it('does not resume a step-up payload against a different organization', async () => {
@@ -236,4 +241,21 @@ it('does not resume a step-up payload against a different organization', async (
     expect(state.grant).toHaveBeenCalledExactlyOnceWith('external_secret_change');
     expect(state.disconnect).not.toHaveBeenCalled();
     expect(state.sections).not.toHaveBeenCalled();
+});
+
+it('uses AI and Google tabs separately, retaining the selected AI editor and its draft', async () => {
+    state.params = new URLSearchParams('tab=ai&feature=import');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.getByRole('tab', { name: 'AI連携' }).getAttribute('aria-selected')).toBe('true');
+    const draft = screen.getByRole<HTMLInputElement>('textbox', { name: 'AI提供先' });
+    fireEvent.change(draft, { target: { value: '合成入力' } });
+    expect(state.details).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'シフト参照' }));
+    expect(state.router.replace).toHaveBeenLastCalledWith('/app/settings?tab=ai&feature=shift-read', { scroll: false });
+    fireEvent.click(screen.getByRole('tab', { name: 'Google連携' }));
+    await waitFor(() => expect(state.details).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('tab', { name: 'AI連携' }));
+    expect(state.router.replace).toHaveBeenLastCalledWith('/app/settings?tab=ai&feature=shift-read', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: '記録送信' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'AI提供先' }).value).toBe('合成入力');
 });

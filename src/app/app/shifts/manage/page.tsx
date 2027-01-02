@@ -275,18 +275,16 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                 </>} />
                 {canUseOrgWideTabs && <Tabs value={activeTab} onChange={handleTabChange} variant="scrollable" allowScrollButtonsMobile
                     aria-label="シフトの表示" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-                    <Tab label="全体カレンダー" value="fullCalendar" />
-                    <Tab label="スタッフ別" value="byStaff" />
-                    <Tab label="利用者別" value="byClient" />
-                    <Tab label="基本パターン(ひな形)" value="patterns" />
+                    <Tab label="全体カレンダー" value="fullCalendar" id="shift-tab-fullCalendar" aria-controls="shift-panel-fullCalendar" />
+                    <Tab label="スタッフ別" value="byStaff" id="shift-tab-byStaff" aria-controls="shift-panel-byStaff" />
+                    <Tab label="利用者別" value="byClient" id="shift-tab-byClient" aria-controls="shift-panel-byClient" />
+                    <Tab label="基本パターン(ひな形)" value="patterns" id="shift-tab-patterns" aria-controls="shift-panel-patterns" />
                 </Tabs>}
-                {isPending && <LinearProgress sx={{ position: 'absolute', top: 0, left: 0, width: '100%', zIndex: 10 }} />}
-                {isFetching && !initialLoading && (
-                    <Box sx={{ position: 'absolute', top: 16, right: 30, zIndex: 10 }}>
-                        <CircularProgress size={24} />
-                    </Box>
-                )}
+                {(isPending || (isFetching && !initialLoading)) && <LinearProgress aria-label="シフトを更新中" sx={{ mb: 1 }} />}
 
+                {canUseOrgWideTabs && (['fullCalendar', 'byStaff', 'byClient', 'patterns'] as const)
+                    .filter(tab => tab !== activeTab).map(tab => <Box key={tab} role="tabpanel" id={'shift-panel-' + tab} aria-labelledby={'shift-tab-' + tab} hidden />)}
+                <Box sx={{ minWidth: 0 }} {...(canUseOrgWideTabs ? { role: 'tabpanel', id: 'shift-panel-' + activeTab, 'aria-labelledby': 'shift-tab-' + activeTab } : {})}>
                 {canUseOrgWideTabs && canCreateShift && month.generationFailures && (
                     <Alert severity="warning" sx={{ mb: 2 }} closeText="閉じる" onClose={month.dismissGenerationFailures}>
                         <Typography variant="subtitle2">
@@ -435,6 +433,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                         )}
                     </>
                 )}
+                </Box>
             </PageBody>
 
             <ShiftSyncProgress syncProgress={month.syncProgress ?? syncProgress} />

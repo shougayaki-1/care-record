@@ -337,7 +337,7 @@ const practiceActions: Record<string, Record<number, { label: string; before: st
     4: { label: '詳細', before: '検索結果1件：11月18日 10:00・記録サンプル', after: recordDetail },
   },
   shift: {
-    1: { label: 'リスト表示', before: '11月のシフト・カレンダー表示', after: '予定一覧：11月18日 10:00・記録あり' },
+    1: { label: '一覧', before: '11月のシフト・カレンダー表示', after: '予定一覧：11月18日 10:00・記録あり' },
     2: { label: '記録を確認', before: '予定一覧：11月18日 10:00・記録あり', after: 'シフト内の記録：11月18日 10:00・記録サンプル' },
     3: { label: '詳細', before: 'シフト内の記録：11月18日 10:00・記録サンプル', after: recordDetail },
   },

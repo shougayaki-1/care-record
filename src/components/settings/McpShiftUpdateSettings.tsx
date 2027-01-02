@@ -58,8 +58,9 @@ function McpShiftUpdateSettingsForOrg({ organizationId }: { organizationId: stri
       <McpControlReadStatus feature="AIシフト変更" loading={loading} retryLoad={retryLoad} />
     ) : <Stack spacing={2}>
       <Alert severity={enabled ? 'success' : 'info'}>事業所の設定: {enabled ? '有効' : '停止中'}。環境全体の設定によっては利用できない場合があります。シフト参照と人物検索も別途有効である必要があります。</Alert>
+      {enabled && <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト変更を停止' : '確認して有効化'}</AppButton></Box>}
       {fields.map(([key, label]) => <AppTextField key={key} label={`${label}の確認結果・根拠`} value={conditions[key]} onChange={event => setConditions({ ...conditions, [key]: event.target.value })} slotProps={{ htmlInput: { maxLength: 500 } }} disabled={saving} multiline />)}
-      <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト変更を停止' : '確認して有効化'}</AppButton></Box>
+      {!enabled && <Box><AppButton onClick={() => void change(!enabled)} disabled={saving} intent={enabled ? 'warning' : 'primary'}>{enabled ? 'AIシフト変更を停止' : '確認して有効化'}</AppButton></Box>}
     </Stack>}
   </Box>;
 }

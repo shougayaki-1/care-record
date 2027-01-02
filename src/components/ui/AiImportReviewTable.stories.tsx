@@ -12,7 +12,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 const openReview: Story['play'] = async ({ canvasElement }) => {
-  await userEvent.click(within(canvasElement).getAllByRole('button', { name: '内容を確認・修正' })[0]);
+  await userEvent.click(within(canvasElement).getAllByRole('button', { name: '確認・修正' })[0]);
   const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog', { name: '提供記録の確認・修正' });
   await waitFor(() => expect(within(dialog).getByRole('group', { name: '記録操作' })).toBeVisible());
   await expect(within(dialog).getByLabelText(/利用者/)).toBeVisible();
@@ -40,7 +40,7 @@ export const SubmittedInvalidDate: Story = {
 };
 export const Processing: Story = { args: { workflow: 'review_submissions', saving: true }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  await expect(canvas.getAllByRole('button', { name: '内容を確認・修正' })[0]).toBeDisabled();
+  await expect(canvas.getAllByRole('button', { name: '確認・修正' })[0]).toBeDisabled();
   await expect(canvas.getByRole('button', { name: '却下' })).toBeDisabled();
 } };
 export const SaveFailure: Story = { args: { rows: [{ ...sampleRow, status: 'confirmed', saveStatus: 'error', saveError: '保存に失敗しました。入力内容を確認して再試行してください。' }] }, play: async (context) => {
@@ -55,8 +55,8 @@ export const CandidatesUnavailable: Story = { args: { clients: [], helpers: [], 
   const canvas = within(canvasElement);
   await expect(canvas.getAllByText('利用者未選択').length).toBeGreaterThan(0);
   await expect(canvas.getAllByText('スタッフ未選択').length).toBeGreaterThan(0);
-  await expect(canvas.getByRole('button', { name: '選択した記録を下書き保存' })).toBeDisabled();
-  for (const button of canvas.getAllByRole('button', { name: '内容を確認・修正' })) await expect(button).toBeDisabled();
+  await expect(canvas.getByRole('button', { name: '確認済み1件を下書き保存' })).toBeDisabled();
+  for (const button of canvas.getAllByRole('button', { name: '確認・修正' })) await expect(button).toBeDisabled();
 } };
 
 export const PartialSaveFailure: Story = { args: { rows: [
@@ -73,6 +73,6 @@ export const PartialSaveFailure: Story = { args: { rows: [
   };
   await expect(record('09:00').getByText('保存済み')).toBeVisible();
   await expect(record('11:00').getByText('保存に失敗しました。入力内容を確認して再試行してください。')).toBeVisible();
-  await userEvent.click(canvas.getByRole('button', { name: '選択した記録を下書き保存' }));
+  await userEvent.click(canvas.getByRole('button', { name: '確認済み1件を下書き保存' }));
   await expect(args.onSaveSelected).toHaveBeenCalledWith(['failed']);
 } };

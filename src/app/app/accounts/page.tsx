@@ -12,6 +12,7 @@ import { useFetchData } from '@/hooks/useFetchData';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { AccountOperations } from './AccountOperations';
 import type { AccountsData, AccountProfile } from './types';
+import { PeopleViewNavigation } from '@/components/layout/PeopleViewNavigation';
 
 const initialAccountsData: AccountsData = { accountList: [], currentUserId: '', availableRoles: [], inviteStaffCandidates: [] };
 export default function AccountsPage() {
@@ -70,10 +71,8 @@ function Accounts({ currentOrg }: { currentOrg: Workspace }) {
 
   return <PageLayout>
     <InnerPageHeader title="職員・アカウント管理" titleComponent="h1" />
+    <PeopleViewNavigation />
     <PageBody maxWidth={false} data-directory-scroll>
-      {currentOrg.role === 'owner' && <AppButton href="/app/accounts/attendance" variant="text" sx={{ mb: 1 }}>
-        勤怠・給与の権限
-      </AppButton>}
       {fetchError != null ? <Alert severity="error" action={needsActionRecovery(fetchError) ? <RecoveryLogoutButton /> :
         <AppButton variant="text" intent="secondary" onClick={() => void fetchData()}>再試行</AppButton>}>
         {getActionErrorMessage(fetchError)}

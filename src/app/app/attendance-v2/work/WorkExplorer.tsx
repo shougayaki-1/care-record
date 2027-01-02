@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 import EventNoteIcon from '@mui/icons-material/EventNote';
-import { Alert, Box, Divider, Stack, Typography } from '@/components/ui/mui';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import { Alert, Box, Divider, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import {
   AppButton, AppTextField, DataTable, DateTimeField, FormPageSkeleton, InnerPageHeader,
   MonthField, PageBody, PageLayout, SectionCard, SelectField, type DataTableColumn,
@@ -85,11 +88,11 @@ function PeriodPicker({query,compact,children}:{query:WorkQuery;compact:boolean;
   </>;
   return <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" columnGap={1} rowGap={compact?0.5:'0.75rem'}
     sx={{'@container (max-width: 19rem)':{rowGap:'0.75rem'}}}>
-    <AppButton variant="outlined" onClick={()=>move(monthRange(month,-1))}>前月</AppButton>
+    <Tooltip title="前月"><IconButton aria-label="前月" onClick={()=>move(monthRange(month,-1))}><ChevronLeftIcon /></IconButton></Tooltip>
     <Box sx={{width:'min(100%, 11.75rem)'}}>
       <MonthField label="対象月" value={month} onChange={e=>{if (validMonth(e.target.value)) move(monthRange(e.target.value));}}/>
     </Box>
-    <AppButton variant="outlined" onClick={()=>move(monthRange(month,1))}>翌月</AppButton>
+    <Tooltip title="翌月"><IconButton aria-label="翌月" onClick={()=>move(monthRange(month,1))}><ChevronRightIcon /></IconButton></Tooltip>
     <AppButton variant="text" onClick={()=>move(monthRange(monthOf(todayJst())))}>今月</AppButton>
     {compact ? <Box component="details" sx={{'& > summary':{display:'list-item',lineHeight:1.75}}}>
       <summary>期間を指定{query.start!==monthRange(month).start || query.end!==monthRange(month).end
@@ -156,7 +159,7 @@ function RosterPane({rows,selected,onOpen}:{rows:RosterRow[];selected:string;onO
       sx={{flexDirection:'column',alignItems:'flex-start',textAlign:'left',py:1,
         '&[aria-current]':{bgcolor:'action.selected',borderLeft:3,borderRadius:0,borderColor:'primary.main'}}}
       onClick={()=>{if (selected!==staff.id) onOpen(staff.id,'');}}>
-      <span>{staff.name}　{staff.id.slice(-8)}</span>
+      <span>{staff.name}{rows.some(r => r.staff.id !== staff.id && r.staff.name === staff.name) && '（' + staff.id.slice(-8) + '）'}</span>
       <Typography component="span" variant="body2" color="text.primary">
         {total}{held>0 && '　要確認 '+held+'日'}{awaiting>0 && '　承認待ち '+awaiting+'日'}
         {checkSources && '　原本確認'}{internal>0 && '　内勤承認待ち '+internal+'件'}
@@ -178,7 +181,7 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
     <AppButton variant="text" data-work-staff={s.id} onClick={()=>onOpen(s.id,'')}
       aria-describedby={'identity-'+s.id} sx={{overflowWrap:'anywhere',px:0}}>{s.name}</AppButton>
     <Typography id={'identity-'+s.id} variant="caption" color="text.secondary">
-      {s.mine?'本人　':''}{s.group}　識別番号 {s.id.slice(-8)}
+      {s.mine?'本人　':''}{s.group}{roster.some(other => other.id !== s.id && other.name === s.name) && '　識別番号 ' + s.id.slice(-8)}
     </Typography>
   </Stack>;
   const state = ({ready,held,awaiting,checkSources,internal}:RosterRow) => <Stack>
@@ -238,9 +241,11 @@ function WorkTable({data,rows,query,focus,status,onFilter,onOpen,operations,toda
           {r.staff.days.length>0 && <Box>{shortDate(focus)}　{cell(r)}</Box>}
         </Stack>}/>
       {(query.page>0 || data.count>12) && <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={1}>
-        <AppButton variant="outlined" disabled={query.page===0} onClick={()=>navigate({page:String(query.page-1)})}>前へ</AppButton>
+        <Tooltip title="前のページ"><span><IconButton aria-label="前のページ" disabled={query.page===0}
+          onClick={()=>navigate({page:String(query.page-1)})}><ChevronLeftIcon /></IconButton></span></Tooltip>
         <Typography>{query.page+1} / {Math.max(1,Math.ceil(data.count/12))}</Typography>
-        <AppButton variant="outlined" disabled={(query.page+1)*12>=data.count} onClick={()=>navigate({page:String(query.page+1)})}>次へ</AppButton>
+        <Tooltip title="次のページ"><span><IconButton aria-label="次のページ" disabled={(query.page+1)*12>=data.count}
+          onClick={()=>navigate({page:String(query.page+1)})}><ChevronRightIcon /></IconButton></span></Tooltip>
       </Stack>}
       {data.enabled && <BulkRosterActions key={[query.start,query.end,query.page,status].join('/')}
         roster={roster} reviews={data.reviews} today={today} operations={operations} start={query.start} end={query.end}/>}
@@ -430,19 +435,21 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
     navigate({staff:'',day:visible(date)?date:'',view:'',payrollMonth:'',payrollStaff:'',payrollPage:'',payrollPeriod:'',
       payrollStatus:'',payrollRow:'',payrollStatement:'',payrollDay:''});
   }
-  const compactPersonal = Boolean(employee && embedded && path!==destinations.personal);
-  const reload = <AppButton variant="text" disabled={loading || operations.busy} onClick={()=>{
-    void refresh();
-    if (beside) void roster.refresh();
-  }}>最新の勤務を読み込む</AppButton>;
+  const compactPersonal = Boolean(employee && embedded);
+  const reload = <Tooltip title="勤務実績を更新"><span>
+    <IconButton aria-label="勤務実績を更新" disabled={loading || operations.busy} onClick={()=>{
+      void refresh();
+      if (beside) void roster.refresh();
+    }}><RefreshIcon /></IconButton>
+  </span></Tooltip>;
   const reviewLink = reviews.length>0 && <AppButton variant="text" onClick={()=>document.getElementById('work-internal-reviews')?.focus()}>
-    {employee?'内勤の申請状況へ':'内勤の原本承認へ'}
+    {employee?'内勤申請を確認':'内勤承認を確認'}
   </AppButton>;
   return <Stack spacing={compactPersonal?0.5:1.5} sx={{minWidth:0,containerType:'inline-size',maxWidth:detail?'176rem':'87rem',overflowWrap:'anywhere',
     '& summary':{cursor:'pointer',py:1,minHeight:44},
     '& input':{minWidth:0},'& .MuiFormControl-root':{minWidth:0}}}>
     <SectionCard sx={{pb:0}}>
-      <PeriodPicker query={query} compact={Boolean(selected || compactPersonal)}>
+      <PeriodPicker query={query} compact>
         {compactPersonal && reload}
         {compactPersonal && reviewLink}
       </PeriodPicker>
@@ -452,7 +459,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
           <AppButton variant="text" LinkComponent={Link} href={payrollHref(payroll)}>給与管理へ戻る</AppButton>}
         {staffLink && <AppButton variant="text" LinkComponent={Link} href={staffLink}>所属・在籍期間を確認</AppButton>}
         {reviewLink}
-        {staff?.period && <AppButton variant="text" onClick={()=>document.getElementById('work-period')?.focus()}>勤務の締めへ</AppButton>}
+        {staff?.period && <AppButton variant="text" onClick={()=>document.getElementById('work-period')?.focus()}>締めを確認</AppButton>}
         {reload}
       </Stack>}
     </SectionCard>
@@ -479,7 +486,10 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
           <SectionCard>
           <Stack spacing={2}>
             <Typography tabIndex={-1} variant="h6" component="h1">{staff.name}　{staff.group}</Typography>
-            {!employee && <Typography variant="caption">識別番号 {staff.id.slice(-8)}</Typography>}
+            {!employee && <Box component="details">
+              <summary>識別情報</summary>
+              <Typography variant="caption">識別番号 {staff.id.slice(-8)}</Typography>
+            </Box>}
             {staff.days.length>0 && <>
               <WorkLimits limits={staff.limits}/>
               {activeStart<activeEnd && (activeStart!==start || activeEnd!==end) &&

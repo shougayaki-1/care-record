@@ -78,7 +78,7 @@ function AiImportWorkspace({ organizationId }: { organizationId: string | undefi
           setRows([]);
         }}>クリア</AppButton>}
         <AppButton size="small" startIcon={<AutoFixHighIcon />} disabled={fileEntries.length === 0 || !organizationId || !candidatesReady || saving || (pending && operationKind === 'close')} loading={processing} onClick={() => void handleProcess()}>
-          {processing ? '処理中...' : '処理開始'}
+          {processing ? '処理中...' : 'AIで読み取る'}
         </AppButton>
       </>} />
       <RecordFormBody>

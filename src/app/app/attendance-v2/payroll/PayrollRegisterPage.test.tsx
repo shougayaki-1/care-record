@@ -98,7 +98,7 @@ describe('給与台帳と勤務原本', () => {
   it('opens only the selected contract and reads actual dates once on explicit expansion, then returns to the same day', async () => {
     go(payrollHref({ ...scope, filter: periodKey(row) }));
     const view = render(<PayrollRegisterPage />);
-    const open = await screen.findAllByRole('button', { name: '計算・履歴' });
+    const open = await screen.findAllByRole('button', { name: '詳細' });
     fireEvent.click(open[1]);
     view.rerender(<PayrollRegisterPage />);
     const button = await screen.findByRole('button', { name: '勤務原本を確認' });
@@ -107,7 +107,7 @@ describe('給与台帳と勤務原本', () => {
     expect(pane.getByText('契約 00000002')).toBeTruthy();
     expect(pane.queryByText('契約 00000005')).toBeNull();
     expect(mock.work).not.toHaveBeenCalled();
-    const terms = parse(screen.getByRole('link', { name: '給与条件を確認' }));
+    const terms = parse(screen.getByRole('link', { name: '給与条件' }));
     expect(terms.searchParams.get('contract')).toBe(contractId);
     expect(payrollLocation(terms.searchParams)).toEqual(locationForRow);
     expect(payrollLocation(parse(screen.getByRole('link', { name: '勤怠・締めを確認' })).searchParams)).toEqual(locationForRow);
@@ -129,7 +129,7 @@ describe('給与台帳と勤務原本', () => {
     expect(mock.target).toHaveBeenLastCalledWith('one', period);
     fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
     returned.rerender(<PayrollRegisterPage />);
-    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('button', { name: '計算・履歴' })[1]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('button', { name: '詳細' })[1]));
   });
 
   it('leaves focus on a newly chosen link when the detail closes', async () => {
@@ -224,7 +224,7 @@ describe('給与の一括選択と再読', () => {
   const revised = { ...row, statementId: recordId, revision: 2, confirmed: 2700, pin: 'b'.repeat(64) };
   const candidate: Row = { ...row, statementId: null, revision: null, confirmed: null, calculated: 2400, state: 'reviewed' };
   const reviewed = { ...target, state: 'reviewed', canPublish: false, history: [] };
-  const refresh = () => fireEvent.click(screen.getByRole('button', { name: '一覧を再読' }));
+  const refresh = () => fireEvent.click(screen.getByRole('button', { name: '給与一覧を更新' }));
   const submit = () => screen.queryByRole('button', { name: /^選択した/ });
   async function select(rowToCheck: Row, action: '公開' | '確定') {
     mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [rowToCheck] }));
@@ -319,7 +319,7 @@ describe('給与の一括選択と再読', () => {
     for (const line of screen.getAllByText(/基本給.*2,400円/)) fireEvent.click(line);
     fireEvent.click(screen.getByRole('button', { name: '勤務原本を確認' }));
     await originalLink();
-    const reload = screen.getByRole('button', { name: '一覧を再読' });
+    const reload = screen.getByRole('button', { name: '給与一覧を更新' });
     reload.focus();
     refresh();
     await waitFor(() => expect(mock.target).toHaveBeenCalledTimes(2));
@@ -350,7 +350,7 @@ describe('給与の一括選択と再読', () => {
     render(<PayrollRegisterPage />);
     const group = await screen.findByRole('group', { name: '2027-01-05の原本' });
     await waitFor(() => expect(document.activeElement).toBe(group));
-    const reload = screen.getByRole('button', { name: '一覧を再読' });
+    const reload = screen.getByRole('button', { name: '給与一覧を更新' });
     reload.focus();
     refresh();
     expect(reload.getAttribute('aria-disabled')).toBe('true');
@@ -427,7 +427,7 @@ describe('給与の一括選択と再読', () => {
     const field = await screen.findByLabelText(/確認した根拠の参照番号/);
     fireEvent.change(field, { target: { value: '合成参照番号' } });
     refresh();
-    await waitFor(() => expect(screen.getByRole('button', { name: '一覧を再読' }).getAttribute('aria-disabled')).toBe('false'));
+    await waitFor(() => expect(screen.getByRole('button', { name: '給与一覧を更新' }).getAttribute('aria-disabled')).toBe('false'));
     expect(screen.getByDisplayValue('合成参照番号')).toBe(field);
     expect(mock.register).toHaveBeenCalledTimes(2);
     expect(mock.target).toHaveBeenCalledTimes(1);

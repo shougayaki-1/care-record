@@ -5,17 +5,18 @@ import { useEffect, useState, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Box, Typography, CircularProgress, Stack,
-  IconButton, ToggleButton, ToggleButtonGroup
+  IconButton, ToggleButton, ToggleButtonGroup, Tooltip
 } from '@/components/ui/mui';
 import { AppButton, CalendarPageSkeleton, PageBody, PageHeader, PageLayout } from '@/components/ui';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import type FullCalendar from '@fullcalendar/react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { checkManagementPermission } from '@/utils/permissions';
 import { clearPersonalShift, personalShiftPosition, rememberPersonalShift } from '@/features/shifts/personalShiftReturn';
+import { shiftMonth as linkedMonth } from '@/features/shifts/rulesNavigation';
 import { getMyShiftsWithStatus, type MyShiftItem } from '@/app/actions/shift';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { convertToCalendarEvents } from '@/utils/shiftHelper';
@@ -47,12 +48,15 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
   organizationId: string; userId: string | null; canViewReports: boolean;
 }) {
   const router = useRouter();
+  const params = useSearchParams();
   const calendarRef = useRef<FullCalendar>(null);
   const [origin] = useState(() => personalShiftPosition(userId, organizationId));
   useEffect(() => { clearPersonalShift(); }, []);
   const restored = useRef(false);
-  const [viewMode, setViewMode] = useState<ViewMode>(origin?.mode ?? 'list');
-  const [currentMonth, setCurrentMonth] = useState(() => origin?.month ?? shiftMonth(new Date()));
+  // Older return hints may refer to the duplicate FullCalendar list.
+  // Restore that shift in the single primary list instead.
+  const [viewMode, setViewMode] = useState<ViewMode>(origin?.calendarView === 'listMonth' ? 'list' : origin?.mode ?? 'list');
+  const [currentMonth, setCurrentMonth] = useState(() => origin?.month ?? linkedMonth(params, 'month') ?? shiftMonth(new Date()));
 
   const scope = `${userId}:${organizationId}:${currentMonth}`;
   const { data, loading: fetching, refetch } = useFetchData(async () => {
@@ -127,19 +131,19 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
             exclusive
             onChange={(_, v) => { if (v) setViewMode(v as ViewMode); }}
           >
-            <ToggleButton aria-label="リスト表示" value="list">リスト</ToggleButton>
+            <ToggleButton aria-label="一覧表示" value="list">一覧</ToggleButton>
             <ToggleButton aria-label="カレンダー表示" value="calendar">カレンダー</ToggleButton>
           </ToggleButtonGroup>
         } />
 
         {viewMode === 'list' && (
           <Stack direction="row" alignItems="center" spacing={1} mb={1} flexWrap="wrap" useFlexGap
-            sx={{ '& button': { minWidth: 44, minHeight: 44 } }}>
-            <IconButton size="small" aria-label="前の月" onClick={() => setCurrentMonth(shiftMonth(new Date(year, month - 2, 1)))}><ChevronLeftIcon /></IconButton>
+            sx={{ '& button': { minWidth: 44, minHeight: 44, '@media (any-pointer: coarse), (hover: none)': { minWidth: 48, minHeight: 48 } } }}>
+            <Tooltip title="前の月"><IconButton size="small" aria-label="前の月" onClick={() => setCurrentMonth(shiftMonth(new Date(year, month - 2, 1)))}><ChevronLeftIcon /></IconButton></Tooltip>
             <Typography component="h2" variant="h6" sx={{ minWidth: 100, textAlign: 'center' }}>
               {monthLabel}
             </Typography>
-            <IconButton size="small" aria-label="次の月" onClick={() => setCurrentMonth(shiftMonth(new Date(year, month, 1)))}><ChevronRightIcon /></IconButton>
+            <Tooltip title="次の月"><IconButton size="small" aria-label="次の月" onClick={() => setCurrentMonth(shiftMonth(new Date(year, month, 1)))}><ChevronRightIcon /></IconButton></Tooltip>
             <AppButton variant="text" onClick={() => setCurrentMonth(shiftMonth(new Date()))}>今月</AppButton>
           </Stack>
         )}
@@ -179,7 +183,7 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
           <ShiftCalendarViewer
             calendarRef={calendarRef}
             events={calendarEvents}
-            initialView={origin?.calendarView ?? 'dayGridMonth'}
+            initialView="dayGridMonth"
             onEventMount={({ event, el }) => {
               if (origin?.shiftId !== event.id || origin.clientId !== event.extendedProps.clientId) return;
               // FullCalendar can mount the event before its React content is visible.
@@ -191,8 +195,7 @@ function PersonalShifts({ organizationId, userId, canViewReports }: {
               });
             }}
             initialDate={`${currentMonth}-01`}
-            headerToolbar={{ left: 'prev,next today', center: 'title', right: 'listMonth,dayGridMonth' }}
-            buttonText={{ listMonth: 'リスト', dayGridMonth: '月間' }}
+            headerToolbar={{ left: 'prev,next today', center: 'title', right: '' }}
             noEventsText="この月のシフトはありません"
             onDatesSet={(info) => {
               // `info.start` is the active range and may be in the previous month.

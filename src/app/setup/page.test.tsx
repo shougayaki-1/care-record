@@ -7,6 +7,7 @@ import type { ButtonHTMLAttributes } from 'react';
 const mocks = vi.hoisted(() => ({
   callback: null as ((event: AuthChangeEvent, session: Session | null) => void | Promise<void>) | null,
   name: '', inviteCode: null as string | null,
+  profileError: null as { code: string } | null, membershipError: null as { code: string } | null,
   preview: vi.fn(), replace: vi.fn(), push: vi.fn(),
   query: vi.fn(),
 }));
@@ -23,8 +24,8 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
   from: (table: string) => {
     mocks.query(table);
     return { select: () => ({ eq: () => table === 'profiles'
-    ? { single: async () => ({ data: { name: mocks.name }, error: null }) }
-    : Promise.resolve({ data: [] }),
+    ? { single: async () => ({ data: mocks.profileError ? null : { name: mocks.name }, error: mocks.profileError }) }
+    : Promise.resolve({ data: mocks.membershipError ? null : [], error: mocks.membershipError }),
     }) };
   },
 } }));
@@ -43,6 +44,8 @@ import SetupPage from './page';
 beforeEach(() => {
   mocks.name = '';
   mocks.inviteCode = null;
+  mocks.profileError = null;
+  mocks.membershipError = null;
   mocks.preview.mockReset().mockResolvedValue({ ok: true, data: { valid: false } });
   mocks.query.mockClear();
 });
@@ -164,5 +167,56 @@ describe('setup auth notifications preserve wizard progress', () => {
     expect(screen.getByRole('button', { name: '作成して開始' })).toBeTruthy();
     expect((screen.getByLabelText('事業所名') as HTMLInputElement).value).toBe('入力中の事業所');
     expect(screen.getByText('現在ログイン中: updated@example.com')).toBeTruthy();
+  });
+});
+
+describe('setup distinguishes missing information from failed reads', () => {
+  it.each(['profile', 'membership'] as const)('recovers explicitly when %s cannot be read', async resource => {
+    if (resource === 'profile') mocks.profileError = { code: 'network' };
+    else mocks.membershipError = { code: 'network' };
+    render(<SetupPage />);
+    await loadUser('合成職員');
+    expect(screen.getByText(/セットアップ情報を取得できませんでした/)).toBeTruthy();
+    expect(screen.queryByText('ようこそ！')).toBeNull();
+    expect(screen.queryByText('事業所の設定')).toBeNull();
+    expectRecoveryForm();
+    mocks.profileError = null;
+    mocks.membershipError = null;
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }));
+    await loadUser('合成職員');
+    expect(await screen.findByText('事業所の設定')).toBeTruthy();
+  });
+
+  it('still distinguishes an absent first-use profile from a failed read', async () => {
+    mocks.profileError = { code: 'PGRST116' };
+    render(<SetupPage />);
+    await loadUser();
+    expect(screen.getByText('ようこそ！')).toBeTruthy();
+    expect(screen.queryByText(/セットアップ情報を取得できませんでした/)).toBeNull();
+  });
+
+  it('uses one invited preview to choose the initial step and show the organization', async () => {
+    mocks.inviteCode = 'synthetic-invite';
+    mocks.preview.mockResolvedValue({ ok: true, data: { valid: true, targetName: '合成職員', orgName: '合成事業所' } });
+    render(<SetupPage />);
+    await loadUser();
+    expect(screen.getByText('合成事業所')).toBeTruthy();
+    expect(screen.getByText('合成職員')).toBeTruthy();
+    expect(mocks.preview).toHaveBeenCalledExactlyOnceWith('synthetic-invite');
+  });
+
+  it('does not guess the invited name when the preview fails; a retry restores it', async () => {
+    mocks.inviteCode = 'synthetic-invite';
+    mocks.preview.mockRejectedValueOnce(new Error('synthetic preview failure'));
+    render(<SetupPage />);
+    await loadUser();
+    expect(screen.getByText(/セットアップ情報を取得できませんでした/)).toBeTruthy();
+    expect(screen.queryByText('ようこそ！')).toBeNull();
+    expect(screen.queryByRole('button', { name: '参加する' })).toBeNull();
+    mocks.preview.mockResolvedValue({ ok: true, data: { valid: true, targetName: '合成職員', orgName: '合成事業所' } });
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }));
+    await loadUser();
+    expect(screen.getByText('合成事業所')).toBeTruthy();
+    expect(mocks.preview).toHaveBeenCalledTimes(2);
   });
 });

@@ -7,7 +7,7 @@ import {
   AppButton, AppTextField, DateTimeField, MultiSelectField, PageBody, PageHeader, PageLayout,
   SectionCard, SelectField, SwitchField,
 } from '@/components/ui';
-import { Alert, LinearProgress, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, LinearProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
@@ -61,9 +61,9 @@ function MemberEditor({ member, data, saving, save }: Editor & { member: Member 
   return <Stack spacing={2.5}>
     {!member.available && <Alert severity="warning">現在このアカウントには権限を追加できません。</Alert>}
     <Typography variant="body2" color="text.secondary">
-      職務ごとに担当する所属・職員を選びます。空欄の職務は付与されません。給与管理には同じ範囲の給与閲覧を含みます。
-      本人の勤務と公開済み明細は名簿の紐付けで閲覧できます。
+      各業務を担当できる範囲を指定します。空欄は権限なし。給与管理には同じ範囲の給与閲覧を含みます。
     </Typography>
+    <Typography variant="body2" color="text.secondary">自分の勤務・公開済み明細の閲覧は、職員との連携によって別に決まります。</Typography>
     {ATTENDANCE_PERMISSIONS.map(permission => {
       const assigned = permissions.filter(item => item.permission === permission);
       const selected = options.filter(option => assigned.some(item =>
@@ -117,12 +117,16 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
     (rehire && (!startsOn || !staff.endsBefore || startsOn < staff.endsBefore)),
   );
   return <Stack spacing={2}>
-    <Typography variant="body2" color="text.secondary">
-      {member ? '本人のアカウント　' + distinctLabel(member, data.members) :
-        '本人のアカウントが未連携です。管理者は勤務の確認や給与計算を行えます。'}
-    </Typography>
-    {member && <Typography variant="body2">事業所のアカウント　{member.available ? '利用可能' : '利用不可'}</Typography>}
-    <Typography variant="body2">シフト・提供記録の担当候補　{staff.archived ? 'アーカイブ' : '名簿に表示'}</Typography>
+    <Typography component="h3" variant="subtitle1">現在の状態</Typography>
+    <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 1.5, m: 0, overflowWrap: 'anywhere' }}>
+      <Typography component="dt" variant="body2" color="text.secondary">ログインアカウント</Typography>
+      <Typography component="dd" sx={{ m: 0 }}>{member ? distinctLabel(member, data.members) : staff.linked ? '連携先を確認できません' : '未連携'}</Typography>
+      <Typography component="dt" variant="body2" color="text.secondary">事業所での利用</Typography>
+      <Typography component="dd" sx={{ m: 0 }}>{member ? member.available ? '利用可能' : '利用不可' : '確認できません'}</Typography>
+      <Typography component="dt" variant="body2" color="text.secondary">シフト・提供記録の担当候補</Typography>
+      <Typography component="dd" sx={{ m: 0 }}>{staff.archived ? '非表示' : '表示中'}</Typography>
+    </Box>
+    {!member && <Typography variant="body2" color="text.secondary">本人のログインアカウントが未連携でも、管理者は勤務の確認や給与計算を行えます。</Typography>}
     {retainRecipient && <Alert severity="info">
       この期間の給与の受取人は変更されません。再雇用の場合は在籍期間を追加してください。
     </Alert>}
@@ -130,6 +134,7 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
       label="名簿に紐付け直したアカウントが本人であることを確認しました"
       helperText="確認するまで本人の閲覧を保留します。別のアカウント宛ての明細は引き継がれません。"
       checked={confirmBinding} disabled={saving || !member} onChange={e => setConfirmBinding(e.target.checked)} />}
+    <Typography component="h3" variant="subtitle1" sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>所属・在籍期間</Typography>
     <SelectField label="所属" value={groupId || 'none'} onChange={value => setGroupId(value === 'none' ? '' : value)} disabled={saving}
       options={[{ label: '指定なし', value: 'none' }, ...data.groups.map(group => ({ label: group.name, value: group.id }))]}
       helperText="所属を変えると、この職員を担当する管理者の範囲も変わります。" />
@@ -154,6 +159,7 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
         disabled={saving} onChange={e => setLastDay(e.target.value)} />
     </Stack>
     {invalid && <Alert severity="warning">日付の順序を確認してください。再雇用は前回の退職日の翌日から指定できます。</Alert>}
+    <Typography component="h3" variant="subtitle1" sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>勤怠・給与計算の対象</Typography>
     <SwitchField label="勤怠の対象に含める" checked={!excluded} disabled={saving}
       onChange={e => setExcluded(!e.target.checked)} />
     <SwitchField label="給与計算の対象に含める" checked={!payrollExcluded} disabled={saving}
@@ -195,14 +201,16 @@ function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean;
       </Stack>
     </SectionCard>
     <SectionCard>
-      <Stack spacing={2}>
-        <Typography variant="h6" component="h2">所属を追加</Typography>
+      <Box component={embedded ? 'details' : 'section'}>
+      <Typography variant="h6" component={embedded ? 'summary' : 'h2'}>所属を追加</Typography>
+      <Stack spacing={2} mt={1.5}>
         <AppTextField label="所属名" value={name} disabled={saving} slotProps={{ htmlInput: { maxLength: 60 } }}
           onChange={e => setName(e.target.value)} />
         <AppButton variant="outlined" disabled={saving || !name.trim()}
           onClick={async () => { if (await save({ kind: 'group', name })) setName(''); }}>所属を追加</AppButton>
         <AppButton variant="text" href="/app/accounts/attendance">所属ごとの担当権限を設定</AppButton>
       </Stack>
+      </Box>
     </SectionCard>
   </Stack>;
 }

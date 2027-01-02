@@ -52,7 +52,7 @@ export function GroupLookup({ lookup }: { lookup: (release: string) => Promise<T
         disabled={busy} onChange={event => { setId(event.target.value); setStatus(null); }} />
       <Stack spacing={1} direction={{ xs: 'column', sm: 'row' }}>
         <AppButton disabled={!id.trim() || busy} onClick={() => show('web')}>集計を照会</AppButton>
-        <AppButton variant="outlined" disabled={!id.trim() || busy} onClick={() => show('cache')}>作成済みの集計を確認</AppButton>
+        <AppButton variant="outlined" disabled={!id.trim() || busy} onClick={() => show('cache')}>作成済み版を見る</AppButton>
         <AppButton variant="outlined" disabled={!id.trim() || busy} onClick={() => show('export')}>CSVを取得</AppButton>
       </Stack>
       {busy && <Typography role="status">公開状況を確認中です。</Typography>}

@@ -182,7 +182,11 @@ export default function BackupPage() {
           {lastRunLoaded && (
             !lastRun ? (
               <Alert severity="warning" sx={{ mb: 2, overflowWrap: 'anywhere' }}>
-                自動バックアップの実行記録がありません。Vercelの環境変数（CRON_SECRET, GCP_PROJECT_ID, GCP_SERVICE_ACCOUNT_KEY_JSON等）とcronの実行状況を確認してください。
+                自動バックアップの実行記録を確認できません。運用担当者に確認してください。
+                <Box component="details" sx={{ mt: 1 }}>
+                  <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>運用担当者向けの詳細</Typography>
+                  <Typography variant="body2">Vercelの環境変数（CRON_SECRET, GCP_PROJECT_ID, GCP_SERVICE_ACCOUNT_KEY_JSON等）とcronの実行状況を確認してください。</Typography>
+                </Box>
               </Alert>
             ) : (
               <Alert severity={lastRun.outcome === 'failure' ? 'error' : lastRunStale ? 'warning' : 'success'} sx={{ mb: 2 }}>
@@ -196,10 +200,12 @@ export default function BackupPage() {
             <Box sx={{ p: { xs: 2, sm: 3 }, mb: 2, borderTop: 1, borderBottom: 1, borderColor: 'warning.main' }}>
               <Stack spacing={1.5} alignItems="center" textAlign="center">
                 <CloudOffIcon sx={{ fontSize: 48, color: 'text.disabled' }} />
-                <Typography component="h2" variant="h6">GCS が設定されていません</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Vercel の環境変数に <code>GCP_PROJECT_ID</code> と <code>GCP_SERVICE_ACCOUNT_KEY_JSON</code> を設定してください。
-                </Typography>
+                <Typography component="h2" variant="h6">バックアップが設定されていません</Typography>
+                <Typography variant="body2" color="text.secondary">運用担当者に連絡してください。</Typography>
+                <Box component="details" sx={{ maxWidth: '100%', overflowWrap: 'anywhere' }}>
+                  <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>運用担当者向けの詳細</Typography>
+                  <Typography variant="body2" color="text.secondary">Vercel の環境変数に <code>GCP_PROJECT_ID</code> と <code>GCP_SERVICE_ACCOUNT_KEY_JSON</code> を設定してください。</Typography>
+                </Box>
               </Stack>
             </Box>
           )}
@@ -234,7 +240,7 @@ export default function BackupPage() {
               }}
             >
               <Typography component="h2" variant="h6" sx={{ px: 2, pt: 2, pb: 1 }}>
-                バックアップ選択
+                保存済みバックアップ
               </Typography>
               {loadingFiles ? (
                 <Box p={3} textAlign="center"><CircularProgress size={20} /></Box>
@@ -264,7 +270,7 @@ export default function BackupPage() {
                     }}
                     fullWidth
                   />
-                  <TextField
+                  {dateFiles.length === 1 ? <Typography variant="body2">選択中：{dateFiles[0].label}</Typography> : <TextField
                     label="バックアップ"
                     select
                     value={selectedBackupPath}
@@ -281,7 +287,7 @@ export default function BackupPage() {
                         </MenuItem>
                       ))
                     )}
-                  </TextField>
+                  </TextField>}
                   <Typography variant="caption" color="text.secondary">
                     {dateFiles.length > 0 ? `${dateFiles.length} 件のバックアップ` : '別の日付を選択してください'}
                   </Typography>
@@ -325,7 +331,7 @@ export default function BackupPage() {
                 </TextField>
                 <TextField
                   select
-                  label="ヘルパー"
+                  label="担当者"
                   value={helperFilter}
                   onChange={(event) => setHelperFilter(event.target.value)}
                   fullWidth
@@ -334,7 +340,7 @@ export default function BackupPage() {
                   {helperOptions.map((helperName) => <MenuItem key={helperName} value={helperName}>{helperName}</MenuItem>)}
                 </TextField>
                 <SelectField
-                  label="ステータス"
+                  label="状態"
                   value={statusFilter}
                   onChange={setStatusFilter}
                   options={[

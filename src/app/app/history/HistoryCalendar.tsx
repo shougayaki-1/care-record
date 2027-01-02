@@ -55,7 +55,7 @@ export function HistoryCalendar({ day, events, onDay, onSelect, restoreKey, onRe
     }
   }, [day, restoreKey, onRestored]);
 
-  return <>
+  return <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1fr) minmax(0,1fr)' }, gap: 2, alignItems: 'start' }}>
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7,minmax(0,1fr))', gap: '2px', textAlign: 'center' }}>
       {Array.from('日月火水木金土', name => <Typography variant="caption" key={name}>{name}</Typography>)}
       {Array.from({ length: count }, (_, i) => {
@@ -80,11 +80,11 @@ export function HistoryCalendar({ day, events, onDay, onSelect, restoreKey, onRe
         </AppButton>;
       })}
     </Box>
-    <Stack ref={details} spacing={1} mt={2} role="region" aria-label={day + ' の記録'} tabIndex={-1}
+    <Stack ref={details} spacing={1} mt={{ xs: 1, lg: 0 }} role="region" aria-label={day + ' の記録'} tabIndex={-1}
       sx={{ '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
       <Typography component="h2" fontWeight="bold">{day} の記録（{selected.length}件）</Typography>
       {selected.map(item => <RecordFeedCard key={item.kind + ':' + item.id} item={item} onSelect={onSelect} />)}
       {!selected.length && <Typography>記録がありません</Typography>}
     </Stack>
-  </>;
+  </Box>;
 }

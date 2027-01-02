@@ -147,7 +147,7 @@ export function AiImportButton({
     try {
       const outcome = await run(() => Promise.race([cancelled, extract()]), {
         successMessage: value => value && !signal.aborted ? 'AIの読み取り結果を入力しました。原本と照合してください。' : null,
-        errorMessage: 'AIの読み取りに失敗しました。ファイルと入力内容は保持しています。もう一度処理開始してください。',
+        errorMessage: 'AIの読み取りに失敗しました。ファイルと入力内容は保持しています。もう一度読み取りを開始してください。',
       });
       if (!outcome.ok || !outcome.value || signal.aborted) return;
       onExtracted(outcome.value);
@@ -174,7 +174,7 @@ export function AiImportButton({
         actions={<>
           <AppButton intent="secondary" variant="text" size="small" onClick={cancelWizard}>キャンセル</AppButton>
           <AppButton size="small" startIcon={<AutoFixHighIcon />} onClick={handleProcess} disabled={!selectedFile} loading={loading}>
-            {loading ? '読み取り中...' : '処理開始'}
+            {loading ? '読み取り中...' : 'AIで読み取る'}
           </AppButton>
         </>}
       >

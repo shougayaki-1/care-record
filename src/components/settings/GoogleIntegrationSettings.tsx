@@ -42,7 +42,7 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                 <CloudQueueIcon color="primary" fontSize="large" />
                 <Box sx={{ minWidth: 0 }}>
                     <Typography component="h2" variant="h6">Googleドライブ連携</Typography>
-                    <Typography variant="body2" color="text.secondary">帳票の保存先フォルダを管理します（GAS経由）</Typography>
+                    <Typography variant="body2" color="text.secondary">帳票の保存先を管理します</Typography>
                 </Box>
                 <Typography variant="body2" sx={{ ml: { sm: 'auto' } }}>{googleFolderId ? '連携済み' : '未連携'}</Typography>
             </Stack>
@@ -51,23 +51,21 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                 {canManageIntegrations ? (
                     googleFolderId ? (
                         <Stack spacing={2}>
-                            <Typography variant="body2">
-                                連携中のフォルダID:{' '}
-                                <Box component="code" sx={{ display: 'inline-block', maxWidth: '100%', overflowWrap: 'anywhere', wordBreak: 'break-all', verticalAlign: 'bottom' }}>
-                                    {googleFolderId}
-                                </Box>
-                            </Typography>
-                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ '& > *': { width: { xs: '100%', sm: 'auto' } } }}>
+                            <Box>
                                 <AppButton variant="outlined" intent="secondary" href={driveUrl} target="_blank" rel="noreferrer" startIcon={<LinkIcon />}>
                                     フォルダを開く
                                 </AppButton>
-                                <AppButton variant="text" intent="danger" startIcon={<LinkOffIcon />} onClick={handleDisconnectDrive} disabled={connecting}>
-                                    連携を解除
-                                </AppButton>
-                                <AppButton variant="text" intent="secondary" onClick={handleConnectDrive} disabled={connecting}>
-                                    フォルダを再作成/修復
-                                </AppButton>
-                            </Stack>
+                            </Box>
+                            <Box component="details">
+                                <Typography component="summary" color="primary.main" sx={{ cursor: 'pointer', py: 1 }}>保存先の詳細・その他の操作</Typography>
+                                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                                    フォルダID: <Box component="code" sx={{ overflowWrap: 'anywhere' }}>{googleFolderId}</Box>
+                                </Typography>
+                                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap flexWrap="wrap">
+                                    <AppButton variant="text" intent="secondary" onClick={handleConnectDrive} disabled={connecting}>フォルダを再作成/修復</AppButton>
+                                    <AppButton variant="text" intent="danger" startIcon={<LinkOffIcon />} onClick={handleDisconnectDrive} disabled={connecting}>連携を解除</AppButton>
+                                </Stack>
+                            </Box>
                         </Stack>
                     ) : (
                         <Stack spacing={2}>
@@ -93,7 +91,7 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                 <CalendarMonthIcon color="action" fontSize="large" />
                 <Box sx={{ minWidth: 0 }}>
                     <Typography component="h2" variant="h6">Googleカレンダー連携</Typography>
-                    <Typography variant="body2" color="text.secondary">事業所ごとの専用カレンダーを自動作成し、シフトを同期します（OAuth直接連携）</Typography>
+                    <Typography variant="body2" color="text.secondary">事業所専用のカレンダーにシフトを同期します</Typography>
                 </Box>
                 <Typography variant="body2" color={googleCalendarId && googleConnectionState !== 'healthy' ? 'warning.main' : 'text.secondary'}
                     sx={{ ml: { sm: 'auto' } }}>
@@ -106,13 +104,7 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                     googleCalendarId ? (
                         <Stack spacing={2}>
                             <Typography variant="body2">
-                                連携中のカレンダーID:{' '}
-                                <Box component="code" sx={{ display: 'inline-block', maxWidth: '100%', overflowWrap: 'anywhere', wordBreak: 'break-all', verticalAlign: 'bottom' }}>
-                                    {googleCalendarId}
-                                </Box>
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary" display="block">
-                                ※Googleカレンダーアプリから「CareRecord_{orgName}」という名前のカレンダーを確認してください。
+                                Googleカレンダーで「CareRecord_{orgName}」という名前のカレンダーをご確認ください。
                             </Typography>
 
                             {/* 同期ステータス */}
@@ -127,9 +119,7 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                                         未同期の予定が <strong>{syncStatus.unsynced} 件</strong> あります（全 {syncStatus.total} 件中）。「未同期を同期」で解消できます。
                                     </Alert>
                                 ) : googleConnectionState === 'healthy' ? (
-                                    <Alert severity="success" sx={{ mt: 1, bgcolor: 'background.muted', color: 'text.primary', '& .MuiAlert-icon': { color: 'text.secondary' } }}>
-                                        すべての予定（{syncStatus.total} 件）がGoogleカレンダーと同期済みです。
-                                    </Alert>
+                                    <Typography variant="body2" color="text.secondary">すべての予定（{syncStatus.total} 件）がGoogleカレンダーと同期済みです。</Typography>
                                 ) : null
                             )}
 
@@ -140,44 +130,37 @@ export function GoogleIntegrationSettings({ orgName, googleFolderId, googleCalen
                                 </Box>
                             )}
 
-                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mt: 1, '& > *': { width: { xs: '100%', sm: 'auto' } } }}>
-                                {canRepairCalendarSync && <AppButton
-                                    intent="primary"
-                                    startIcon={repairingCal ? <CircularProgress size={16} color="inherit" aria-hidden /> : <BuildIcon />}
-                                    onClick={handleRepairCalendar}
-                                    disabled={repairingCal || resyncingCal || (syncStatus?.unsynced === 0)}
-                                >
+                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap flexWrap="wrap">
+                                {canRepairCalendarSync && (syncStatus?.unsynced !== 0 || repairingCal) && <AppButton
+                                    intent="primary" startIcon={repairingCal ? <CircularProgress size={16} color="inherit" aria-hidden /> : <BuildIcon />}
+                                    onClick={handleRepairCalendar} disabled={repairingCal || resyncingCal || (syncStatus?.unsynced === 0)}>
                                     {repairingCal ? '同期中...' : `未同期を同期${syncStatus && syncStatus.unsynced > 0 ? `（${syncStatus.unsynced}件）` : ''}`}
                                 </AppButton>}
-                                {/* 全件強制再同期（通常は未同期同期で十分。Google側で予定がずれた場合の最終手段） */}
-                                {canRepairCalendarSync && <AppButton
-                                    variant="outlined"
-                                    intent="secondary"
-                                    startIcon={resyncingCal ? <CircularProgress size={16} color="inherit" aria-hidden /> : <SyncIcon />}
-                                    onClick={handleForceResyncCalendar}
-                                    disabled={repairingCal || resyncingCal}
-                                    sx={{ boxShadow: 'none' }}
-                                >
-                                    {resyncingCal ? '修復中...' : '同期を修復'}
-                                </AppButton>}
-                                <AppButton
-                                    variant="outlined"
-                                    intent="danger"
-                                    startIcon={<LinkOffIcon />}
-                                    onClick={handleDisconnectCalendar}
-                                    disabled={repairingCal || resyncingCal}
-                                >
-                                    連携を解除
-                                </AppButton>
-                                <AppButton
-                                    variant="outlined"
-                                    intent="secondary"
-                                    onClick={() => handleConnectCalendar('reauthorize')}
-                                    disabled={connectingCal || repairingCal || resyncingCal}
-                                >
+                                {googleConnectionState !== 'healthy' && <AppButton
+                                    variant="outlined" intent="secondary" onClick={() => handleConnectCalendar('reauthorize')}
+                                    disabled={connectingCal || repairingCal || resyncingCal}>
                                     {connectingCal ? 'Googleへ移動中...' : 'Googleを再認証'}
-                                </AppButton>
+                                </AppButton>}
                             </Stack>
+                            <Box component="details">
+                                <Typography component="summary" color="primary.main" sx={{ cursor: 'pointer', py: 1 }}>カレンダーの詳細・その他の操作</Typography>
+                                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                                    カレンダーID: <Box component="code" sx={{ overflowWrap: 'anywhere' }}>{googleCalendarId}</Box>
+                                </Typography>
+                                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap flexWrap="wrap">
+                                    {canRepairCalendarSync && <AppButton variant="outlined" intent="secondary"
+                                        startIcon={resyncingCal ? <CircularProgress size={16} color="inherit" aria-hidden /> : <SyncIcon />}
+                                        onClick={handleForceResyncCalendar} disabled={repairingCal || resyncingCal}>
+                                        {resyncingCal ? '修復中...' : '同期を修復'}
+                                    </AppButton>}
+                                    {googleConnectionState === 'healthy' && <AppButton variant="outlined" intent="secondary"
+                                        onClick={() => handleConnectCalendar('reauthorize')} disabled={connectingCal || repairingCal || resyncingCal}>
+                                        {connectingCal ? 'Googleへ移動中...' : 'Googleを再認証'}
+                                    </AppButton>}
+                                    <AppButton variant="outlined" intent="danger" startIcon={<LinkOffIcon />} onClick={handleDisconnectCalendar}
+                                        disabled={repairingCal || resyncingCal}>連携を解除</AppButton>
+                                </Stack>
+                            </Box>
                         </Stack>
                     ) : (
                         <Stack spacing={2}>

@@ -7,7 +7,7 @@ import RolesPage from './page';
 const state = vi.hoisted(() => ({
   roles: true, accounts: false, org: 'office', selected: '', read: vi.fn(), overview: vi.fn(), from: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams({ role: state.selected }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/app/settings/roles', useSearchParams: () => new URLSearchParams({ role: state.selected }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: {
   id: state.org, role: 'member', effectivePermissions: {
     ...EMPTY_PERMISSIONS, management: { ...EMPTY_PERMISSIONS.management, roles: state.roles, accounts: state.accounts },
@@ -39,7 +39,7 @@ it('allows role-only access to definitions and blocks privileged edits and all a
   fireEvent.click(screen.getByRole('button', { name: '一覧へ戻る' }));
   fireEvent.click(screen.getByRole('button', { name: '管理担当' }));
   expect(screen.queryByRole('button', { name: 'ロールを編集' })).toBeNull();
-  expect(screen.queryByText('割当先のアカウント')).toBeNull();
+  expect(screen.queryByRole('tab', { name: '付与先' })).toBeNull();
   expect(state.overview).not.toHaveBeenCalled();
   expect(state.from).not.toHaveBeenCalled();
 });
@@ -64,7 +64,9 @@ it('reads assignments on selection only, using organization, role and user IDs, 
   const item = await screen.findByRole('button', { name: '記録担当' });
   expect(state.from).not.toHaveBeenCalled();
   fireEvent.click(item);
-  expect((await screen.findByRole('link', { name: '合成職員' })).getAttribute('href')).toBe('/app/accounts?member=office-membership');
+  expect(state.from).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab', { name: '付与先' }));
+  expect((await screen.findByRole('link', { name: '合成職員の権限を管理' })).getAttribute('href')).toBe('/app/accounts?member=office-membership&pane=permissions');
   expect(org).toHaveBeenCalledWith('organization_id', 'office');
   expect(role).toHaveBeenCalledWith('role_id', 'role');
   expect(state.overview).not.toHaveBeenCalled();

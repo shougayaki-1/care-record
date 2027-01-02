@@ -223,7 +223,7 @@ function ShiftVarianceDemo() {
 
 function MonthEndWorkflowDemo() {
   const reportRows = [
-    { id: 'r1', date: '2026/07/04', client: '山田 太郎', staff: '佐藤 花子', status: '未承認', issue: '差異なし' },
+    { id: 'r1', date: '2026/07/04', client: '山田 太郎', staff: '佐藤 花子', status: '承認待ち', issue: '差異なし' },
     { id: 'r2', date: '2026/07/04', client: '鈴木 花子', staff: '佐藤 花子', status: '差戻し', issue: '担当不一致を確認中' },
     { id: 'r3', date: '2026/07/05', client: '山田 太郎', staff: '-', status: '未作成', issue: '実績入力忘れ' },
   ];
@@ -252,7 +252,7 @@ function MonthEndWorkflowDemo() {
                 { key: 'date', header: '日付', render: (row) => row.date },
                 { key: 'client', header: '利用者', render: (row) => <Typography fontWeight={800}>{row.client}</Typography> },
                 { key: 'staff', header: '実績担当', render: (row) => row.staff === '-' ? <Typography color="error.main" fontWeight={800}>未入力</Typography> : row.staff },
-                { key: 'status', header: '状態', render: (row) => <StatusChip label={row.status} tone={row.status === '未承認' ? 'warning' : row.status === '差戻し' ? 'error' : 'default'} /> },
+                { key: 'status', header: '状態', render: (row) => <StatusChip label={row.status} tone={row.status === '承認待ち' ? 'warning' : row.status === '差戻し' ? 'error' : 'default'} /> },
                 { key: 'issue', header: '確認事項', render: (row) => <Chip label={row.issue} color={row.issue === '差異なし' ? 'default' : 'warning'} variant="outlined" /> },
               ]}
             />

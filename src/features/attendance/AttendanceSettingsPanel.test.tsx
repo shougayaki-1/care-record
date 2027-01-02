@@ -30,8 +30,10 @@ it('keeps last day inclusive in the editor and saves the exclusive end without c
   const last = await screen.findByLabelText<HTMLInputElement>('退職日（最終在籍日）');
   expect(last.value).toBe('2026-12-31');
   expect(screen.getByText(/受取人は変更されません/)).toBeTruthy();
-  expect(screen.getByText(/事業所のアカウント.*利用不可/)).toBeTruthy();
-  expect(screen.getByText(/担当候補.*アーカイブ/)).toBeTruthy();
+  expect(screen.getByText('事業所での利用')).toBeTruthy();
+  expect(screen.getByText('利用不可')).toBeTruthy();
+  expect(screen.getByText('シフト・提供記録の担当候補')).toBeTruthy();
+  expect(screen.getByText('非表示')).toBeTruthy();
   expect(screen.queryByRole('combobox', { name: '職員' })).toBeNull();
   fireEvent.change(last, { target: { value: '2026-11-30' } });
   fireEvent.click(screen.getByRole('button', { name: '職員の設定を保存' }));

@@ -3,7 +3,8 @@
 import { useId, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AppButton, MonthField, SectionCard } from '@/components/ui';
-import { Box, Stack, Tab, Tabs, Typography } from '@/components/ui/mui';
+import { Box, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from '@/components/ui/mui';
+import EditIcon from '@mui/icons-material/Edit';
 import type { Workspace } from '@/context/WorkspaceContext';
 import { AttendanceSettingsPanel } from '@/features/attendance/AttendanceSettingsPanel';
 import type { AttendanceAccess } from '@/features/attendance/settings';
@@ -30,7 +31,7 @@ type Props = {
   staff: StaffData;
   membershipId?: string;
   access: AttendanceAccess | null;
-  onEdit: () => void;
+  onEdit: (section?: 'account') => void;
   onArchive: () => void;
   onDelete: () => void;
 };
@@ -42,14 +43,14 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
   const owner = org.role === 'owner';
   const accounts = checkManagementPermission(org.effectivePermissions, 'accounts');
   const shifts = org.effectivePermissions.shifts.view === 'all';
-  const work = owner || access?.attendance || access?.any_attendance;
+  const work = owner || access?.attendance;
   const rules = owner || access?.work_settings;
-  const pay = owner || access?.payroll_manage || access?.any_payroll_manage;
-  const register = pay || access?.payroll_read || access?.any_payroll_read;
+  const pay = owner || access?.payroll_manage;
+  const register = pay || access?.payroll_read;
   const tabs = [
     { id: 'basic', label: '基本情報', show: true },
     { id: 'employment', label: '所属・在籍', show: owner },
-    { id: 'work', label: '勤怠・休暇', show: work || shifts || rules },
+    { id: 'work', label: '勤務条件・休暇', show: rules },
     { id: 'payroll', label: '雇用契約・給与条件', show: pay },
     { id: 'account', label: 'アカウント・権限', show: accounts || linked || !staff.archived_at },
   ].filter(item => item.show);
@@ -64,19 +65,34 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
   const workQuery = new URLSearchParams({ staff: staff.id, ...monthRange(month) });
   const payrollQuery = new URLSearchParams({ staff: staff.id, month });
   const shiftQuery = new URLSearchParams({ shiftTab: 'byStaff', calendarMonth: month, staff: staff.id, from: 'staff' });
+  function syncLocation(id: string, selectedMonth: string) {
+    if (window.location.pathname !== '/app/staff') return;
+    const query = new URLSearchParams({ staff: staff.id, pane: id, month: selectedMonth });
+    window.history.replaceState(null, '', '/app/staff?' + query);
+  }
   function changeTab(id: string) {
     setPane(id);
     if (!visited.includes(id)) setVisited([...visited, id]);
-    const query = new URLSearchParams({ staff: staff.id, pane: id, month });
-    window.history.replaceState(null, '', '/app/staff?' + query);
+    syncLocation(id, month);
   }
-  const links = <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} alignItems="center">
-    {(work || shifts || register) && <MonthField label="対象月" value={month}
-      onChange={e => { if (validMonth(e.target.value)) setMonth(e.target.value); }} />}
-    {work && <AppButton href={'/app/attendance-v2/work?' + workQuery} variant="outlined">勤務実績を確認</AppButton>}
-    {shifts && <AppButton href={'/app/shifts/manage?' + shiftQuery} variant="outlined">シフトを確認</AppButton>}
-    {register && <AppButton href={'/app/attendance-v2/payroll?' + payrollQuery} variant="outlined">給与管理で確認</AppButton>}
-  </Stack>;
+  const links = <SectionCard>
+    <Stack spacing={1.5}>
+      <Typography component="h3" variant="subtitle1">関連業務</Typography>
+      <Box sx={{ width: 'min(100%, 15rem)' }}>
+        <MonthField label="対象月" value={month} onChange={e => {
+          if (validMonth(e.target.value)) {
+            setMonth(e.target.value);
+            syncLocation(active, e.target.value);
+          }
+        }} />
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))', gap: 1 }}>
+        {work && <AppButton href={'/app/attendance-v2/work?' + workQuery} variant="text" intent="secondary">勤務実績を確認</AppButton>}
+        {shifts && <AppButton href={'/app/shifts/manage?' + shiftQuery} variant="text" intent="secondary">シフトを確認</AppButton>}
+        {register && <AppButton href={'/app/attendance-v2/payroll?' + payrollQuery} variant="text" intent="secondary">給与管理で確認</AppButton>}
+      </Box>
+    </Stack>
+  </SectionCard>;
 
   return <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '58rem' }}>
     <Tabs value={active} aria-label="職員詳細" variant="scrollable" allowScrollButtonsMobile
@@ -90,51 +106,66 @@ export function StaffDetails({ org, staff, membershipId, access, onEdit, onArchi
         {tab.id === 'basic' && <Stack spacing={2}>
           <SectionCard>
             <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
-              <Typography component="h3" variant="subtitle1">名簿情報</Typography>
-              {!staff.archived_at && <AppButton variant="outlined" onClick={onEdit}>編集</AppButton>}
+              <Typography component="h3" variant="subtitle1">基本情報</Typography>
+              {!staff.archived_at && <Tooltip title="基本情報を編集">
+                <IconButton aria-label="基本情報を編集" onClick={() => onEdit()}><EditIcon fontSize="small" /></IconButton>
+              </Tooltip>}
             </Stack>
             <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13rem), 1fr))', gap: 2, my: 1 }}>
               {[
                 ['氏名', staff.name], ['役職', staff.positions?.join('・')],
-                ['雇用形態', staff.employment_type], ['専従・兼務', staff.work_style],
+                ['雇用形態', staff.employment_type], ['勤務区分', staff.work_style],
               ].map(([label, value]) => <Box key={label} component="div">
                 <Typography variant="body2" component="dt" color="text.secondary">{label}</Typography>
                 <Typography component="dd" sx={{ m: 0 }}>{value || '未設定'}</Typography>
               </Box>)}
             </Box>
           </SectionCard>
-          <Stack spacing={1}>
-            <Typography component="h3" variant="subtitle1">名簿への表示　{staff.archived_at ? 'アーカイブ' : '通常'}</Typography>
-            <Typography variant="body2" color="text.secondary">名簿への表示は、在籍期間やアカウントの所属とは別に設定します。</Typography>
-            <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
-              <AppButton variant="outlined" intent="secondary" onClick={onArchive}>
-                {staff.archived_at ? '名簿に復元' : '名簿からアーカイブ'}
+          <SectionCard>
+            <Stack spacing={1.5}>
+              <Typography component="h3" variant="subtitle1">記録・シフトへの表示</Typography>
+              <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 1, m: 0 }}>
+                <Typography component="dt" variant="body2" color="text.secondary">担当者候補</Typography>
+                <Typography component="dd" sx={{ m: 0 }}>{staff.archived_at ? '非表示' : '表示中'}</Typography>
+              </Box>
+              <Typography variant="body2" color="text.secondary">非表示にしても、在籍期間やログインアカウントの所属は変わりません。</Typography>
+              <AppButton variant="outlined" intent="secondary" onClick={onArchive} sx={{ alignSelf: 'flex-start' }}>
+                {staff.archived_at ? '名簿に復元' : '名簿から隠す'}
               </AppButton>
+            </Stack>
+          </SectionCard>
+          {(work || register || shifts) && links}
+          <SectionCard>
+            <Stack spacing={1} alignItems="flex-start">
+              <Typography component="h3" variant="subtitle1">名簿の削除</Typography>
+              <Typography variant="body2" color="text.secondary">過去の記録は法定保存期間中保持されます。</Typography>
               <AppButton variant="text" intent="danger" aria-label={staff.name + 'を名簿から削除'} onClick={onDelete}>名簿から削除</AppButton>
             </Stack>
-          </Stack>
-          {(work || register || shifts) && links}
+          </SectionCard>
         </Stack>}
         {tab.id === 'employment' && owner && <Stack spacing={2}>
           <AttendanceSettingsPanel organizationId={org.id} section="staff" initialStaff={staff.id} embedded />
           <Typography component="h3" variant="subtitle1">休職・退職時の確認</Typography>
-          <Typography variant="body2">シフトの調整や休暇の申請、事業所のアカウント権限を個別に確認してください。</Typography>
-          {links}
+          <Typography variant="body2">最終在籍日を登録した後も、シフトや勤務実績、給与明細は基本情報の関連業務から確認できます。ログインの利用状態はアカウント・権限で別に確認してください。</Typography>
         </Stack>}
-        {tab.id === 'work' && <Stack spacing={2}>
-          {links}
-          {rules && <WorkSettingsEditor org={org.id} staffId={staff.id} />}
-        </Stack>}
+        {tab.id === 'work' && rules && <WorkSettingsEditor org={org.id} staffId={staff.id} />}
         {tab.id === 'payroll' && pay && <PayrollSettingsPage embedded staff={staff.id} month={month} />}
-        {tab.id === 'account' && <Stack spacing={1.5} alignItems="flex-start">
-          <Typography>{linked ? '名簿との紐付け　' + (accountName || 'アカウント名を確認できません') : '名簿との紐付けなし'}</Typography>
-          {!staff.archived_at && <AppButton variant="outlined" onClick={onEdit}>アカウントとの紐付けを編集</AppButton>}
-          {accounts && linked && <Typography>{membershipId ? '事業所に所属中' : '現在の所属を確認できません'}</Typography>}
+        {tab.id === 'account' && <SectionCard><Stack spacing={2} alignItems="flex-start">
+          <Typography component="h3" variant="subtitle1">ログインアカウント</Typography>
+          <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 1, m: 0, width: '100%' }}>
+            <Typography component="dt" variant="body2" color="text.secondary">連携先</Typography>
+            <Typography component="dd" sx={{ m: 0 }}>{linked ? accountName || 'アカウント名を確認できません' : '未連携'}</Typography>
+            {accounts && linked && <>
+              <Typography component="dt" variant="body2" color="text.secondary">この事業所への参加</Typography>
+              <Typography component="dd" sx={{ m: 0 }}>{membershipId ? '所属中' : '現在の所属を確認できません'}</Typography>
+            </>}
+          </Box>
+          {!staff.archived_at && <AppButton variant="outlined" onClick={() => onEdit('account')}>{linked ? 'ログインアカウントを変更' : '既存アカウントと連携'}</AppButton>}
           {accounts && membershipId && <AppButton variant="outlined"
-            href={'/app/accounts?member=' + encodeURIComponent(membershipId)}>アカウントと権限を確認</AppButton>}
+            href={'/app/accounts?member=' + encodeURIComponent(membershipId) + '&pane=permissions'}>権限を管理</AppButton>}
           {accounts && !linked && !staff.archived_at && <AppButton
             href={'/app/accounts?inviteStaff=' + encodeURIComponent(staff.id)}>アカウントを招待</AppButton>}
-        </Stack>}
+        </Stack></SectionCard>}
       </>}
     </Box>)}
   </Stack>;

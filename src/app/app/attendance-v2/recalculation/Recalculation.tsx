@@ -1,9 +1,10 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
 import { AppButton, DateTimeField, FormPageSkeleton, InnerPageHeader, PageBody, PageLayout, SectionCard, SelectField } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, IconButton, Stack, Tooltip, Typography } from '@/components/ui/mui';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
@@ -219,8 +220,10 @@ function Selection({ organizationId, initial, originalMonth, payrollList = '' }:
               <AppButton onClick={rerun} disabled={!view.enabled || loading} loading={running} sx={actionSize}>
                 {effect === 'time' ? 'この日の勤怠を再計算' : 'この期間の給与を再計算'}
               </AppButton>
-              <AppButton onClick={() => { setFailure(null); setMessage(null); void refetch(); }} disabled={running} loading={loading}
-                variant="outlined" sx={actionSize}>最新の状態を確認</AppButton>
+              <Tooltip title="再計算状況を更新"><span><IconButton aria-label="再計算状況を更新" aria-busy={loading}
+                onClick={() => { setFailure(null); setMessage(null); void refetch(); }} disabled={running || loading}>
+                <RefreshIcon />
+              </IconButton></span></Tooltip>
             </Stack>
             <AppButton href={destination} variant="text" sx={actionSize}>{kind[effect]}管理に戻る</AppButton>
           </Stack>

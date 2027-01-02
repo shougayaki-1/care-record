@@ -2,7 +2,7 @@
 
 import { useRef } from 'react';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
-import { IconButton, InputAdornment, TextField, type TextFieldProps } from '@mui/material';
+import { IconButton, InputAdornment, TextField, Tooltip, type TextFieldProps } from '@mui/material';
 
 type MonthFieldProps = Omit<TextFieldProps, 'type'>;
 
@@ -37,7 +37,7 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
           ...slotProps?.input,
           endAdornment: (
             <InputAdornment position="end">
-              <IconButton
+              <Tooltip title="対象月をカレンダーから選択"><span><IconButton
                 disabled={props.disabled}
                 edge="end"
                 size="small"
@@ -49,7 +49,7 @@ export function MonthField({ slotProps, sx, ...props }: MonthFieldProps) {
                 }}
               >
                 <CalendarMonthIcon fontSize="small" />
-              </IconButton>
+              </IconButton></span></Tooltip>
             </InputAdornment>
           ),
         },

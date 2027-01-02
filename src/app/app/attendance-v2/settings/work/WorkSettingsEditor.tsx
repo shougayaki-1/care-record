@@ -5,7 +5,7 @@ import {
   AppButton, AppTextField, DateTimeField, FormPageSkeleton, NumberField,
   SectionCard, SelectField,
 } from '@/components/ui';
-import { Alert, Stack, Typography } from '@/components/ui/mui';
+import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { readWorkSettings } from '@/app/actions/attendanceWork';
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
@@ -168,9 +168,14 @@ function LeaveSettings({settings,save,busy,staffId}:{settings:WorkSettings;save:
   </SectionCard>;
 }
 
-export function WorkSettingsEditor({org, staffId, onStaffLoaded}:{
-  org:string; staffId?:string; onStaffLoaded?:(staff:{id:string; name:string}[] | null) => void;
+export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded}:{
+  org:string; staffId?:string; section?:'all'|'rules'|'individual';
+  onStaffLoaded?:(staff:{id:string; name:string}[] | null) => void;
 }) {
+  const [seen, setSeen] = useState<typeof section[]>([section]);
+  if (!seen.includes(section)) setSeen([...seen, section]);
+  const showRules = section !== 'individual';
+  const showIndividual = section !== 'rules';
   const operations = useWorkOperations(org);
   const load = useCallback(() => readActionResult(readWorkSettings(org)), [org]);
   const {data, loading, error, refresh} = useRecordQuery({organizationId:org,queryKey:'work-settings',load,empty:null,onError:noOp});
@@ -197,9 +202,13 @@ export function WorkSettingsEditor({org, staffId, onStaffLoaded}:{
   const props = {settings,save,busy:loading || operations.disabled};
   return <Stack spacing={2}>
     <WorkNotice operations={operations}/>
-    {!staffId && <Rules {...props}/>}
-    <Holidays {...props} staffId={staffId}/>
-    <LeaveSettings {...props} staffId={staffId}/>
-    <LimitSettings {...props} fixedStaff={staffId}/>
+    {!staffId && (showRules || seen.includes('rules') || seen.includes('all')) &&
+      <Box hidden={!showRules}><Rules {...props}/></Box>}
+    {(showIndividual || seen.includes('individual') || seen.includes('all')) &&
+      <Stack spacing={2} hidden={!showIndividual} sx={{ '&[hidden]': { display: 'none' } }}>
+        <Holidays {...props} staffId={staffId}/>
+        <LeaveSettings {...props} staffId={staffId}/>
+        <LimitSettings {...props} fixedStaff={staffId}/>
+      </Stack>}
   </Stack>;
 }

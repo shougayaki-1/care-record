@@ -73,7 +73,7 @@ describe('RecordSelectPage', () => {
     mocks.shifts.mockResolvedValue({ ok: true, data: [{ ...shift, report: { status: 'approved' } }] });
     mocks.query.mockImplementation(async table => rows(table === 'clients' ? [client] : [draft]));
     const { container } = render(<RecordSelectPage />);
-    expect(await screen.findByText('承認済')).toBeTruthy();
+    expect(await screen.findByText('承認済み')).toBeTruthy();
     expect(await screen.findByText('下書き')).toBeTruthy();
     expect(container.querySelector('.MuiChip-root')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /合成シフト/ }));

@@ -61,7 +61,11 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> 
     if (value && schema.safeParse(value).success) saved.set(key, value);
   }
   if (params.get('view') === 'list') saved.set('view', 'list');
-  if (personal) return saved.size ? path + '?' + saved : path;
+  if (personal) {
+    const closingMonth = personalStatementMonth(params);
+    if (closingMonth !== undefined) saved.set('statementMonth', closingMonth);
+    return saved.size ? path + '?' + saved : path;
+  }
   const status = params.get('workStatus');
   if (status && ['attention', 'pending', 'ready'].includes(status) && (params.getAll?.('workStatus').length ?? 1) === 1) {
     saved.set('workStatus', status);
@@ -72,4 +76,14 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> 
     for (const [key, value] of new URLSearchParams(payrollReturnQuery(payrollLocation(params)))) saved.set(key, value);
   }
   return saved.size ? path + '?' + saved : path;
+}
+
+// The statement closing month is a separate display filter, never a work period.
+export function personalStatementMonth(params: Pick<URLSearchParams, 'get'> &
+  Partial<Pick<URLSearchParams, 'getAll'>>, statements = false) {
+  const key = statements ? 'month' : 'statementMonth';
+  if ((params.getAll?.(key).length ?? 1) > 1) return undefined;
+  const value = params.get(key);
+  if (value === 'all' || (statements && (value === null || value === ''))) return 'all';
+  return value !== null && validMonth(value) ? value : undefined;
 }

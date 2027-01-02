@@ -42,9 +42,26 @@ test.describe('管理者機能', () => {
     await expect(page.getByRole('link', { name: '利用者管理', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '未承認・差戻し', exact: true })).toBeVisible();
     await page.getByRole('link', { name: '職員・アカウント管理', exact: true }).click();
-    const people = page.getByRole('navigation', { name: '職員・アカウント管理' });
-    for (const name of ['職員', 'アカウント', 'ロール・権限']) {
-      await expect(people.getByRole('link', { name, exact: true })).toBeVisible();
+    const people = page.getByRole('navigation', { name: '職員・アカウント管理', exact: true });
+    const title = page.getByRole('heading', { name: '職員・アカウント管理', exact: true });
+    await expect(title).toBeVisible();
+    await expect(people).toBeVisible();
+    const titleBox = await title.boundingBox();
+    const peopleBox = await people.boundingBox();
+    expect(titleBox).not.toBeNull();
+    expect(peopleBox).not.toBeNull();
+    expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(peopleBox!.y + 1);
+
+    for (const [name, pathname] of [
+      ['職員', '/app/staff'], ['アカウント', '/app/accounts'], ['ロール・権限', '/app/settings/roles'],
+    ] as const) {
+      const link = people.getByRole('link', { name, exact: true });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', pathname);
+      if (await link.getAttribute('aria-current') !== 'page') await link.click();
+      await expect(page).toHaveURL(url => url.pathname === pathname);
+      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(people.locator('a[aria-current="page"]')).toHaveCount(1);
     }
   });
 });

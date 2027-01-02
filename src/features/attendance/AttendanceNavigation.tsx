@@ -11,7 +11,7 @@ import { Alert, Box, LinearProgress, Stack, Typography } from '@/components/ui/m
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useFetchData } from '@/hooks/useFetchData';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
-import { attendanceNavigation, destinations, home, listLocation } from './navigation';
+import { attendanceNavigation, destinations, home, listLocation, personalStatementMonth } from './navigation';
 import type { AttendanceAccess } from './settings';
 
 const Permission = createContext<AttendanceAccess | null>(null);
@@ -65,8 +65,14 @@ function WorkspaceNavigation({ organizationId, visible, children }: {
   );
   const data = enabled && result?.scope === scope ? result.access : null;
   const [lists, setLists] = useState<Record<string, string>>({});
-  const key = path === destinations.personal ? destinations.self : path;
-  const location = data && attendanceNavigation(data).paths.has(path) ? listLocation(key, params) : null;
+  const key = path === destinations.personal || path === destinations.statements ? destinations.self : path;
+  const parameters = new URLSearchParams(params);
+  if (path === destinations.statements) {
+    const month = personalStatementMonth(params, true);
+    if (month !== undefined) parameters.set('statementMonth', month);
+    else parameters.delete('statementMonth');
+  }
+  const location = data && attendanceNavigation(data).paths.has(path) ? listLocation(key, parameters) : null;
   if (location && lists[key] !== location) setLists({ ...lists, [key]: location });
 
   useEffect(() => {
@@ -123,11 +129,16 @@ export function AttendanceLayout({ children }: { children: ReactNode }) {
           borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
         {tabs.map(tab => {
           const active = path === tab.href || path.startsWith(tab.href + '/');
-          return <AppButton LinkComponent={Link} key={tab.href} ref={active ? revealCurrentLink : undefined} href={lists[tab.href] ?? tab.href}
-            aria-current={active ? 'page' : undefined} variant="text" intent="secondary"
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', minHeight: designTokens.touch.button, bgcolor: active ? 'background.tint' : 'transparent', color: active ? 'primary.dark' : 'text.secondary' }}>
+          return <Box component={Link} key={tab.href} ref={active ? revealCurrentLink : undefined} href={lists[tab.href] ?? tab.href}
+            aria-current={active ? 'page' : undefined}
+            sx={{
+              flexShrink: 0, whiteSpace: 'nowrap', minHeight: designTokens.touch.button, px: 1.5,
+              display: 'inline-flex', alignItems: 'center', fontWeight: 500, fontSize: '0.875rem',
+              textDecoration: 'none', borderBottom: '3px solid', borderColor: active ? 'primary.main' : 'transparent',
+              color: active ? 'primary.main' : 'text.secondary', '&:hover': { bgcolor: 'action.hover' },
+            }}>
             {tab.label}
-          </AppButton>;
+          </Box>;
         })}
       </Box>}
       {!data.enabled && <Alert severity="info">

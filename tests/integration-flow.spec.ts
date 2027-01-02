@@ -1,3 +1,4 @@
+import { openFullReportOriginal } from './helpers/report-original';
 import { test, expect } from '@playwright/test';
 import { acceptTerms, generateUser, setupNewOrg, clickMenu, logout, login, registerClient, registerStaff, signUp } from './helpers';
 
@@ -21,23 +22,21 @@ test.describe('統合フロー', () => {
     await registerStaff(page, staffName);
 
     // 2. 記録の閲覧・作成を許可するロールを作成
-    await clickMenu(page, 'アカウント・権限管理');
-    await page.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'ロール・権限', exact: true }).click();
+    await clickMenu(page, 'ロール・権限');
     await page.getByRole('button', { name: 'ロールを作成' }).click();
     const roleDialog = page.getByRole('dialog', { name: '新規ロール作成' });
     await roleDialog.getByLabel('ロール名').fill(roleName);
-    // 「記録」行の 閲覧/作成 を「全体」に設定する
-    const recordRow = roleDialog.getByRole('row', { name: /^記録/ });
-    const recordControls = await recordRow.isVisible()
-      ? recordRow
-      : roleDialog.getByRole('heading', { name: '記録' }).locator('..');
-    await recordControls.getByRole('button', { name: '全体' }).nth(0).click();
-    await recordControls.getByRole('button', { name: '全体' }).nth(1).click();
+    // 閲覧と作成のみを全体に設定する。両レスポンシブ表示で
+    // 位置ではなく実際の権限名を指定し、他の権限を誤って付与しない。
+    for (const scope of ['記録の閲覧', '記録の作成']) {
+      await roleDialog.getByRole('group', { name: scope, exact: true }).filter({ visible: true })
+        .getByRole('button', { name: '全体', exact: true }).click();
+    }
     await roleDialog.getByRole('button', { name: '作成', exact: true }).click();
     await expect(page.getByText('ロールを作成しました')).toBeVisible({ timeout: 15000 });
 
     // 3. 招待リンクの発行（名前・メールアドレス・名簿紐付け・ロールを指定）
-    await page.getByRole('navigation', { name: '職員・アカウント管理' }).getByRole('link', { name: 'アカウント', exact: true }).click();
+    await clickMenu(page, 'アカウント・権限管理');
     await page.getByRole('button', { name: '新しい人を招待' }).click();
     const inviteDialog = page.getByRole('dialog', { name: '新しいアカウントの招待' });
     await inviteDialog.getByText(roleName).click();
@@ -104,20 +103,20 @@ test.describe('統合フロー', () => {
     await expect(page.getByText('承認待ち', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(staffName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
-    await page.getByRole('button', { name: '詳細' }).first().click();
+    await openFullReportOriginal(page, page.getByRole('button', { name: /の原本を確認$/ }).first());
     await expect(page.getByText('記録の確認・承認')).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: '承認', exact: true }).click();
     await page.getByRole('button', { name: '承認する' }).click();
     await expect(page.getByText('承認しました')).toBeVisible({ timeout: 20000 });
 
-    // 9. 未承認フィルターを維持して一覧に戻る。承認済へ切り替えて結果を確認する。
+    // 9. 未承認フィルターを維持して一覧に戻る。承認済みへ切り替えて結果を確認する。
     await page.waitForURL('**/app/reports**', { timeout: 20000 });
-    const pendingOnly = page.getByRole('switch', { name: '未承認・差戻しのみ' });
-    await expect(pendingOnly).toBeChecked();
+    const pendingOnly = page.getByRole('combobox', { name: /^状態 / });
+    await expect(pendingOnly).toHaveText('未承認・差戻し');
     await expect(page.getByText('検索結果: 0 件', { exact: true })).toBeVisible();
-    await pendingOnly.uncheck();
-    await page.getByRole('combobox', { name: /^ステータス / }).click();
-    await page.getByRole('option', { name: '承認済', exact: true }).click();
+    await pendingOnly.click();
+    await page.getByRole('option', { name: '承認済み', exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get('status') === 'all' && url.searchParams.get('recordStatus') === 'approved');
     await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(staffName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
@@ -138,11 +137,11 @@ test.describe('統合フロー', () => {
     // 11. 承認済みの提供記録は、退会後も元の事業所のオーナーが閲覧できる。
     await login(page, admin.email, admin.password);
     await clickMenu(page, '未承認・差戻し');
-    const retiredPendingOnly = page.getByRole('switch', { name: '未承認・差戻しのみ' });
-    await expect(retiredPendingOnly).toBeChecked();
-    await retiredPendingOnly.uncheck();
-    await page.getByRole('combobox', { name: /^ステータス / }).click();
-    await page.getByRole('option', { name: '承認済', exact: true }).click();
+    const retiredPendingOnly = page.getByRole('combobox', { name: /^状態 / });
+    await expect(retiredPendingOnly).toHaveText('未承認・差戻し');
+    await retiredPendingOnly.click();
+    await page.getByRole('option', { name: '承認済み', exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get('status') === 'all' && url.searchParams.get('recordStatus') === 'approved');
     await expect(page.getByText('検索結果: 1 件', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(staffName, { exact: true }).filter({ visible: true }).first()).toBeVisible();
   });

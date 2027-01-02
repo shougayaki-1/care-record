@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AppButton, EmptyState, PageBody, PageHeader, PageLayout, SectionCard, SelectField } from '@/components/ui';
+import { AppButton, AppTextField, EmptyState, PageBody, PageHeader, PageLayout, SectionCard, SelectField } from '@/components/ui';
 import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { getPayrollRegister, getPayrollTerms, savePayrollTerms } from '@/app/actions/normalPayroll';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
@@ -17,7 +17,7 @@ import { payrollHref, payrollLocation, payrollRowMatches, periodKey, type Payrol
 import { TermsForm } from './TermsForm';
 import { FormerWindow } from './FormerWindow';
 
-type Initial = { month?: string; staff?: string; contract?: string; embedded?: boolean };
+type Initial = { month?: string; staff?: string; contract?: string; embedded?: boolean; inSettings?: boolean };
 
 type RegisterLink = { origin?: PayrollLocation; linked: boolean; registerMonth?: string };
 
@@ -57,8 +57,10 @@ function matchingRow(rows: Row[], origin?: PayrollLocation) {
   return matches.length === 1 && matches[0].canManage && matches[0].reason !== 'archive' ? matches[0] : undefined;
 }
 
-function Settings({ org, staff, month, contract, embedded, origin, linked, registerMonth }: Initial & RegisterLink & { org: string }) {
+function Settings({ org, staff, month, contract, embedded, inSettings, origin, linked, registerMonth }: Initial & RegisterLink & { org: string }) {
   const [selected, setSelected] = useState<string>();
+  const [choosingStaff, setChoosingStaff] = useState(false);
+  const [staffSearch, setStaffSearch] = useState('');
   const [choice, setChoice] = useState<string>();
   const [initialTerm, setInitialTerm] = useState<{ id: string; row?: string; statement?: string }>();
   const [notice, setNotice] = useState<Notice>();
@@ -136,15 +138,43 @@ function Settings({ org, staff, month, contract, embedded, origin, linked, regis
     }
   }
 
+  function selectStaff(id: string) {
+    setSelected(id); setInitialTerm(undefined); setChoice(undefined); setNotice(undefined);
+    setChoosingStaff(false); setStaffSearch('');
+  }
+  const labelFor = (p: typeof people[number]) => personLabel(p, people)
+    + (p.groupName ? ' ・ ' + p.groupName : '') + (p.archived ? '（名簿アーカイブ）' : '');
   const editor = !query.data ? <LoadState error={query.error} retry={query.refresh} /> :
       people.length === 0 ? <EmptyState title="担当する職員がいません" description="職員名簿と給与管理の担当範囲をご確認ください。" /> :
       <Stack spacing={2}>
         {!query.data.enabled && <Alert severity="info">利用停止中です。保存はできません。</Alert>}
         {(!embedded || !person || unavailable || active.length > 0 || !person.employerKnown) && <SectionCard><Stack spacing={2}>
-          {!embedded && <SelectField label="職員" value={person?.staffId ?? ''} disabled={saving}
-            options={people.map(p => ({ value: p.staffId, label: personLabel(p, people)
-              + (p.groupName ? ' ・ ' + p.groupName : '') + (p.archived ? '（名簿アーカイブ）' : '') }))}
-            onChange={v => { setSelected(v); setInitialTerm(undefined); setChoice(undefined); setNotice(undefined); }} />}
+          {!embedded && (inSettings ? <Stack spacing={1.5}>
+            {person && !choosingStaff ? <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" justifyContent="space-between">
+              <Typography>{labelFor(person)}</Typography>
+              <AppButton variant="text" disabled={saving} onClick={() => setChoosingStaff(true)}>職員を変更</AppButton>
+            </Stack> : <>
+              <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center">
+                <AppTextField label="職員名で検索" value={staffSearch} disabled={saving}
+                  onChange={e => setStaffSearch(e.target.value)} />
+                {person && <AppButton variant="text" disabled={saving} onClick={() => setChoosingStaff(false)}>キャンセル</AppButton>}
+              </Stack>
+              <Stack component="ul" aria-label="給与条件を設定する職員" spacing={0}
+                sx={{ p: 0, m: 0, listStyle: 'none', maxHeight: '22rem', overflowY: 'auto' }}>
+                {people.filter(p => labelFor(p).toLowerCase().includes(staffSearch.trim().toLowerCase())).map(p =>
+                  <Box key={p.staffId} component="li" sx={{ borderBottom: 1, borderColor: 'divider' }}>
+                    <AppButton fullWidth variant="text" disabled={saving} aria-pressed={person?.staffId === p.staffId}
+                      onClick={() => selectStaff(p.staffId)} sx={{ justifyContent: 'flex-start', textAlign: 'left', borderRadius: 0 }}>
+                      {labelFor(p)}
+                    </AppButton>
+                  </Box>)}
+              </Stack>
+              {!people.some(p => labelFor(p).toLowerCase().includes(staffSearch.trim().toLowerCase())) &&
+                <Typography color="text.secondary">対象の職員がいません。</Typography>}
+            </>}
+          </Stack> : <SelectField label="職員" value={person?.staffId ?? ''} disabled={saving}
+            options={people.map(p => ({ value: p.staffId, label: labelFor(p) }))}
+            onChange={selectStaff} />)}
           {!person && (linked || staffId !== undefined || contract !== undefined) && <Alert severity="warning">
             指定した職員の給与条件を確認できません。対象と担当範囲を確認してください。
           </Alert>}
@@ -188,6 +218,12 @@ function Settings({ org, staff, month, contract, embedded, origin, linked, regis
       </Stack>;
 
   if (embedded) return editor;
+  if (inSettings) return <Stack spacing={2}>
+    <Stack direction="row" justifyContent="flex-end">
+      <AppButton href={destination} variant="text">給与一覧へ</AppButton>
+    </Stack>
+    {editor}
+  </Stack>;
   return <PageLayout><PageBody maxWidth="md">
     <PageHeader title="給与設定"
       actions={<AppButton href={destination} variant="outlined">給与一覧へ</AppButton>} />

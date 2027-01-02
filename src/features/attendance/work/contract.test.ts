@@ -25,7 +25,7 @@ describe('authorized work sources and their return coordinates', () => {
   const url = (href: string | null) => new URL(href!, 'https://example.invalid');
 
   it.each([destinations.self, destinations.personal])('keeps the personal day and view on %s', path => {
-    const href = path + '?' + range + '&view=list&staff=' + staff + '&q=private&returnTo=//other&stepup=1';
+    const href = path + '?' + range + '&view=list&statementMonth=2026-11&staff=' + staff + '&q=private&returnTo=//other&stepup=1';
     const source = url(workSourceHref(internal, day, href));
     expect(source.pathname).toBe('/app/internal-work');
     expect(source.hash).toBe('#internal-' + recordId);
@@ -33,7 +33,8 @@ describe('authorized work sources and their return coordinates', () => {
     expect(source.href).not.toMatch(/private|staff|returnTo|stepup/);
     const back = url(sourceReturnHref(source.searchParams));
     expect(back.pathname).toBe(path);
-    expect(Object.fromEntries(back.searchParams)).toEqual({ ...monthRange('2027-01'), day, view: 'list' });
+    expect(back.searchParams.get('statementMonth')).toBe('2026-11');
+    expect(Object.fromEntries(back.searchParams)).toEqual({ ...monthRange('2027-01'), day, view: 'list', statementMonth: '2026-11' });
   });
 
   it('keeps cross-month source dates separate from the selected payroll day and filter', () => {

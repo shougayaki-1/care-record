@@ -3,18 +3,16 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
 import { GOOGLE_CONNECTION_LABELS, googleConnectionMessage } from '@/utils/googleSync';
 
-import { useEffect, useState, useContext, useRef, Suspense } from 'react';
+import { useEffect, useState, useRef, Suspense } from 'react';
 import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
 import { checkManagementPermission, checkShiftPermission } from '@/utils/permissions';
 import {
-  Box, Typography, Alert, CircularProgress, Stack, Tabs, Tab
+  Box, Typography, Alert, CircularProgress, Stack, Tabs, Tab, List, ListItemButton, ListItemText
 } from '@/components/ui/mui';
 import { AppButton, AppDialog, AppTextField, PageBody, PageLayout, InnerPageHeader } from '@/components/ui';
 import { useFetchData } from '@/hooks/useFetchData';
-import { AttendanceSettingsPanel } from '@/features/attendance/AttendanceSettingsPanel';
 import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
-import { OfficeChanged } from '@/features/attendance/AttendanceNavigation';
-import { WorkSettingsEditor } from '../attendance-v2/settings/work/WorkSettingsEditor';
+import { AttendanceSettingsPanels } from '../attendance-v2/settings/AttendanceSettingsWorkspace';
 import { SettingsSearch, areas, type Area, type StaffOption } from './SettingsSearch';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { OrganizationBasics } from '@/components/settings/OrganizationBasics';
@@ -63,17 +61,17 @@ type GasResponse = {
 };
 
 const mcpControls = [
-    { id: 'import', label: '記録送信', Form: McpImportSettings },
-    { id: 'record-read', label: '記録参照', Form: McpRecordReadSettings },
-    { id: 'record-edit', label: '記録変更', Form: McpRecordEditSettings },
-    { id: 'report-transition', label: '記録承認・差戻し', Form: McpReportTransitionSettings },
-    { id: 'person-search', label: '利用者・スタッフ検索', Form: McpPersonSearchSettings },
-    { id: 'shift-read', label: 'シフト参照', Form: McpShiftReadSettings },
-    { id: 'shift-create', label: 'シフト作成', Form: McpShiftCreateSettings },
-    { id: 'shift-update', label: 'シフト変更', Form: McpShiftUpdateSettings },
-    { id: 'shift-cancel', label: 'シフト取消・論理削除', Form: McpShiftCancelSettings },
-    { id: 'kpi', label: '集計参照', Form: McpKpiSettings },
-    { id: 'master-edit', label: 'マスタ変更', Form: McpMasterEditSettings },
+    { id: 'import', group: '記録', label: '記録送信', Form: McpImportSettings },
+    { id: 'record-read', group: '記録', label: '記録参照', Form: McpRecordReadSettings },
+    { id: 'record-edit', group: '記録', label: '記録変更', Form: McpRecordEditSettings },
+    { id: 'report-transition', group: '記録', label: '記録承認・差戻し', Form: McpReportTransitionSettings },
+    { id: 'person-search', group: '利用者・職員', label: '利用者・スタッフ検索', Form: McpPersonSearchSettings },
+    { id: 'shift-read', group: 'シフト', label: 'シフト参照', Form: McpShiftReadSettings },
+    { id: 'shift-create', group: 'シフト', label: 'シフト作成', Form: McpShiftCreateSettings },
+    { id: 'shift-update', group: 'シフト', label: 'シフト変更', Form: McpShiftUpdateSettings },
+    { id: 'shift-cancel', group: 'シフト', label: 'シフト取消・論理削除', Form: McpShiftCancelSettings },
+    { id: 'kpi', group: '統計', label: '集計参照', Form: McpKpiSettings },
+    { id: 'master-edit', group: '利用者・職員', label: 'マスタ変更', Form: McpMasterEditSettings },
 ] as const;
 
 function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
@@ -82,7 +80,6 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     const searchParams = useSearchParams();
     const { showToast } = useToast();
     const confirm = useConfirm();
-    const officeChanged = useContext(OfficeChanged);
     const canEditOrganization = checkManagementPermission(currentOrg.effectivePermissions, 'organization');
     const canManageIntegrations = checkManagementPermission(currentOrg.effectivePermissions, 'integrations');
     const canManageStaff = checkManagementPermission(currentOrg.effectivePermissions, 'staffs');
@@ -95,28 +92,38 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     const canManagePayroll = owner || !!access.data?.payroll_manage;
     const tabs = areas.filter(tab => {
         if (tab.id === 'basic' || tab.id === 'rules') return canEditOrganization;
-        if (tab.id === 'google') return canManageIntegrations;
+        if (tab.id === 'google' || tab.id === 'ai') return canManageIntegrations;
         if (tab.id === 'attendance') return canManageWork;
         return true;
     });
     const callback = ['action', 'stepup', 'reauthOrg', 'stepupError', 'success', 'error'].some(key => searchParams.has(key));
-    const requested = callback ? undefined : searchParams.get('tab');
+    const feature = !callback && searchParams.getAll('feature').length === 1
+        ? mcpControls.find(item => item.id === searchParams.get('feature'))?.id : undefined;
+    const requestedTab = !callback && searchParams.getAll('tab').length === 1 ? searchParams.get('tab') : undefined;
+    // The old Google tab URL still selects Google. Explicit legacy feature
+    // links enter the AI tab, but arbitrary query values never mount an editor.
+    const calendarCallback = !searchParams.has('stepup') && !searchParams.has('reauthOrg') && !searchParams.has('stepupError')
+        && (searchParams.get('success') === 'calendar_connected' || searchParams.has('error'));
+    const requested = calendarCallback && canManageIntegrations ? 'google'
+        : requestedTab === 'google' && feature ? 'ai' : requestedTab;
     const [tab, setTab] = useState<Area>(() => areas.find(area => area.id === requested)?.id ?? tabs[0].id);
     const active = tabs.find(area => area.id === tab)?.id ?? tabs[0].id;
     const [opened, setOpened] = useState<Area[]>([active]);
-    const [integration, setIntegration] = useState('google');
-    const [openedIntegrations, setOpenedIntegrations] = useState<string[]>([]);
+    const [integration, setIntegration] = useState<string>(feature ?? 'import');
+    const [openedIntegrations, setOpenedIntegrations] = useState<string[]>(active === 'ai' ? [feature ?? 'import'] : []);
     const [staffOptions, setStaffOptions] = useState<StaffOption[] | null>(null);
     // Keep previously opened editors alive for unsaved input, without mounting
     // unrelated forms or loading protected data to populate the search box.
     if (!opened.includes(active)) setOpened([...opened, active]);
+    if (active === 'ai' && !openedIntegrations.includes(integration)) setOpenedIntegrations([...openedIntegrations, integration]);
 
     useEffect(() => {
         const target = areas.find(area => area.id === requested);
         if (!target) return;
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- Same-page links from other authorized workflows update the active section.
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- Same-page links update the selected, allowlisted editor.
         setTab(target.id);
-    }, [requested]);
+        if (target.id === 'ai' && feature) setIntegration(feature);
+    }, [requested, feature]);
 
     // A return marker is a navigation hint only. Never carry selected records,
     // arbitrary destinations or multiple competing origins through settings.
@@ -131,15 +138,13 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
         && areas.some(tab => tab.id === searchParams.get('tab'));
     const returnQuery = canReturnToExport ? 'from=report-export' : shiftQuery;
 
-    const selectIntegration = (id: string) => {
-        setIntegration(id);
-        if (id !== 'google' && !openedIntegrations.includes(id)) setOpenedIntegrations([...openedIntegrations, id]);
-    };
-    const selectTab = (next: Area, control = 'google') => {
+    const selectTab = (next: Area, control?: string) => {
         if (!tabs.some(area => area.id === next)) return;
+        const selected = mcpControls.find(item => item.id === control)?.id ?? integration;
         setTab(next);
-        if (next === 'google') selectIntegration(control);
-        router.replace('/app/settings?tab=' + next + (returnQuery ? '&' + returnQuery : ''), { scroll: false });
+        if (next === 'ai') setIntegration(selected);
+        router.replace('/app/settings?tab=' + next + (next === 'ai' ? '&feature=' + selected : '')
+            + (returnQuery ? '&' + returnQuery : ''), { scroll: false });
     };
     const [orgName, setOrgName] = useState(currentOrg.name ?? '');
     const [googleFolderId, setGoogleFolderId] = useState<string | null>(null);
@@ -160,7 +165,7 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     const sections = useFetchData(() => readActionResult(getSettingsSectionsData(currentOrg.id)), null,
         canEditOrganization && opened.includes('rules'), undefined, currentOrg.id);
     const [googleRead, setGoogleRead] = useState<'idle' | 'ready' | 'error'>('idle');
-    const readGoogle = canManageIntegrations && active === 'google' && integration === 'google';
+    const readGoogle = canManageIntegrations && active === 'google';
     const canRepairCalendarSync = Boolean(readGoogle
         && checkShiftPermission(currentOrg.effectivePermissions, 'edit', true)
         && currentOrg.effectivePermissions.shifts.edit === 'all');
@@ -208,14 +213,14 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
             oauthHandled.current = true;
             showToast('Googleカレンダーの連携・認証を更新しました。', 'success');
             // パラメータを消去（replaceはエラーを防ぐため今回はシンプルにURLを上書き）
-            window.history.replaceState(null, '', '/app/settings');
+            window.history.replaceState(null, '', '/app/settings?tab=google');
         } else if (errorMsg) {
             oauthHandled.current = true;
             const state = errorMsg.startsWith('google_') ? errorMsg.slice('google_'.length) : '';
             const message = Object.hasOwn(GOOGLE_CONNECTION_LABELS, state)
                 ? googleConnectionMessage(state as GoogleConnectionState) : null;
             showToast(message || 'Googleカレンダーの連携に失敗しました。もう一度お試しください。', 'error');
-            window.history.replaceState(null, '', '/app/settings');
+            window.history.replaceState(null, '', '/app/settings?tab=google');
         }
     }, [searchParams, showToast]);
 
@@ -264,6 +269,9 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
                 } else if (action === 'disconnect_calendar') {
                     await readActionResult(disconnectGoogleCalendar(currentOrg.id, grant.token));
                     setGoogleCalendarId(null);
+                    setGoogleRead('idle');
+                    window.history.replaceState(null, '', '/app/settings?tab=google');
+                    setTab('google');
                     showToast('連携を解除しました');
                 } else if (action === 'delete_org') {
                     await readActionResult(deleteOrganization(currentOrg.id, grant.token));
@@ -342,7 +350,7 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
             }
         } catch (e) {
             console.error(e);
-            setMessage({ type: 'error', text: '連携に失敗しました。GASの設定を確認してください。' });
+            setMessage({ type: 'error', text: 'Googleドライブとの連携に失敗しました。設定を確認するか、運用担当者にご相談ください。' });
         } finally {
             setConnecting(false);
         }
@@ -453,47 +461,56 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     };
 
     const returnDisabled = saving || connecting || connectingCal || repairingCal || resyncingCal;
-    const integrationPanel = <Stack spacing={2}>
-        <Typography component="h2" variant="subtitle1">接続先と利用機能</Typography>
-        <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
-            {[{ id: 'google', label: 'Google ドライブ・カレンダー' }, ...mcpControls].map(item =>
-                <AppButton key={item.id} variant="outlined" intent={integration === item.id ? 'primary' : 'secondary'}
-                    aria-pressed={integration === item.id} onClick={() => selectIntegration(item.id)}
-                    sx={{ bgcolor: integration === item.id ? 'background.tint' : undefined }}>
-                    {item.label}
-                </AppButton>)}
-        </Stack>
-        {integration === 'google' && (googleRead === 'idle' ? <CircularProgress aria-label="Google連携を確認中" /> :
-            googleRead === 'error' ? <Alert severity="error" action={<AppButton variant="text" onClick={() => setGoogleRead('idle')}>再試行</AppButton>}>
-                Google連携の状態を確認できませんでした。
-            </Alert> :
-                        <GoogleIntegrationSettings
-                            orgName={orgName}
-                            googleFolderId={googleFolderId}
-                            googleCalendarId={googleCalendarId}
-                            googleConnectionState={googleConnectionState}
-                            driveUrl={driveUrl}
-                            canManageIntegrations={canManageIntegrations}
-                            canRepairCalendarSync={canRepairCalendarSync}
-                            connecting={connecting}
-                            connectingCal={connectingCal}
-                            repairingCal={repairingCal}
-                            resyncingCal={resyncingCal}
-                            syncStatus={syncStatus}
-                            syncProgress={syncProgress}
-                            handleConnectDrive={handleConnectDrive}
-                            handleDisconnectDrive={handleDisconnectDrive}
-                            handleConnectCalendar={handleConnectCalendar}
-                            handleDisconnectCalendar={handleDisconnectCalendar}
-                            handleRepairCalendar={handleRepairCalendar}
-                            handleForceResyncCalendar={handleForceResyncCalendar}
-                        />
-        )}
-        <Alert severity="info">
-            外部AIサービスの選定・契約とデータの処理・保存・削除・二次利用、利用者への説明や必要な同意は、利用事業所が確認してから各機能を有効にしてください。CareRecordは連携の認証・認可、事業所間の分離、機能別の停止、変更時の本人確認および監査を担います。事業所による確認はCareRecord自身の法令・契約上の義務を免除するものではありません。
-        </Alert>
-        {mcpControls.map(({ id, Form }) => openedIntegrations.includes(id) &&
-            <Box key={id} hidden={integration !== id}><Form organizationId={currentOrg.id} /></Box>)}
+    const googlePanel = googleRead === 'idle' ? <CircularProgress aria-label="Google連携を確認中" /> :
+        googleRead === 'error' ? <Alert severity="error" action={<AppButton variant="text" onClick={() => setGoogleRead('idle')}>再試行</AppButton>}>
+            Google連携の状態を確認できませんでした。
+        </Alert> : <GoogleIntegrationSettings
+            orgName={orgName}
+            googleFolderId={googleFolderId}
+            googleCalendarId={googleCalendarId}
+            googleConnectionState={googleConnectionState}
+            driveUrl={driveUrl}
+            canManageIntegrations={canManageIntegrations}
+            canRepairCalendarSync={canRepairCalendarSync}
+            connecting={connecting}
+            connectingCal={connectingCal}
+            repairingCal={repairingCal}
+            resyncingCal={resyncingCal}
+            syncStatus={syncStatus}
+            syncProgress={syncProgress}
+            handleConnectDrive={handleConnectDrive}
+            handleDisconnectDrive={handleDisconnectDrive}
+            handleConnectCalendar={handleConnectCalendar}
+            handleDisconnectCalendar={handleDisconnectCalendar}
+            handleRepairCalendar={handleRepairCalendar}
+            handleForceResyncCalendar={handleForceResyncCalendar}
+        />;
+    const aiPanel = <Stack spacing={2}>
+        <Typography color="text.secondary" variant="body2">この事業所でAIアプリに許可する機能を設定します。有効化前に、契約・データの取扱条件・利用者への説明をご確認ください。</Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '13rem minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
+            <Box component="nav" aria-label="AI連携の機能" sx={{ minWidth: 0, maxHeight: { xs: '16rem', md: 'none' }, overflowY: 'auto', borderRight: { md: 1 }, borderColor: 'divider', pr: { md: 1 } }}>
+                {(['記録', '利用者・職員', 'シフト', '統計'] as const).map(group => <Box key={group} component="section" sx={{ mb: 1 }}>
+                    <Typography component="h3" variant="body2" color="text.secondary" sx={{ px: 1.5, fontWeight: 500, mb: 0.5 }}>{group}</Typography>
+                    <List disablePadding>
+                        {mcpControls.filter(item => item.group === group).map(item => <ListItemButton key={item.id}
+                            component="button" type="button" selected={integration === item.id} aria-current={integration === item.id ? 'true' : undefined}
+                            onClick={() => selectTab('ai', item.id)} sx={{ width: '100%', textAlign: 'left', minHeight: 48, minWidth: 0, borderRadius: '999px' }}>
+                            <ListItemText primary={item.label} />
+                        </ListItemButton>)}
+                    </List>
+                </Box>)}
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+                <Box component="details" sx={{ mb: 1 }}>
+                    <Typography component="summary" color="primary.main" sx={{ cursor: 'pointer', py: 1, overflowWrap: 'anywhere' }}>外部AIの利用条件と事業所の責任</Typography>
+                    <Typography color="text.secondary" variant="body2" sx={{ py: 1 }}>
+                        外部AIサービスの選定・契約とデータの処理・保存・削除・二次利用、利用者への説明や必要な同意は、利用事業所が確認してから各機能を有効にしてください。CareRecordは連携の認証・認可、事業所間の分離、機能別の停止、変更時の本人確認および監査を担います。事業所による確認はCareRecord自身の法令・契約上の義務を免除するものではありません。
+                    </Typography>
+                </Box>
+                {mcpControls.map(({ id, Form }) => openedIntegrations.includes(id) &&
+                    <Box key={id} hidden={integration !== id}><Form organizationId={currentOrg.id} /></Box>)}
+            </Box>
+        </Box>
     </Stack>;
 
     return (
@@ -532,12 +549,10 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
                     {opened.includes(id) && <>
                         {id === 'basic' && <OrganizationBasics orgName={orgName} setOrgName={setOrgName}
                             canEditOrganization={canEditOrganization} saving={saving} handleSave={handleSave} />}
-                        {id === 'attendance' && <Stack spacing={2}>
-                            <WorkSettingsEditor org={currentOrg.id} onStaffLoaded={canManageStaff ? setStaffOptions : undefined} />
-                            {owner && <AttendanceSettingsPanel organizationId={currentOrg.id} section="office" onOfficeChanged={officeChanged} />}
-                            {canManagePayroll && <AppButton variant="outlined" href="/app/attendance-v2/settings/payroll">職員別の給与条件を設定</AppButton>}
-                        </Stack>}
-                        {id === 'google' && canManageIntegrations && integrationPanel}
+                        {id === 'attendance' && <AttendanceSettingsPanels org={currentOrg.id} canWork={canManageWork}
+                            canPayroll={canManagePayroll} owner={owner} initialPane="rules" onStaffLoaded={canManageStaff ? setStaffOptions : undefined} />}
+                        {id === 'google' && canManageIntegrations && googlePanel}
+                        {id === 'ai' && canManageIntegrations && aiPanel}
                         {id === 'rules' && (sections.error ? <Alert severity="error"
                             action={<AppButton variant="text" onClick={sections.refetch}>再試行</AppButton>}>
                             {getActionErrorMessage(sections.error, '記録・統計の設定を確認できませんでした。')}
@@ -548,7 +563,7 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
                                     <ServiceTypeSettings orgId={currentOrg.id} initialServiceTypes={sections.data.serviceTypes} />
                                 </Box>
                                 <Box>
-                                    <Typography variant="h6" component="h2" gutterBottom>スタッフ役割</Typography>
+                                    <Typography variant="h6" component="h2" gutterBottom>スタッフの勤務上の役割</Typography>
                                     <StaffRoleSettings orgId={currentOrg.id} initialStaffRoles={sections.data.staffRoles} />
                                 </Box>
                                 <Box>

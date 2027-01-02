@@ -41,16 +41,17 @@ const check: Story['play'] = async ({ canvasElement }) => {
     await waitFor(() => expect(open).toHaveFocus());
   }
 
-  const about = canvas.getByRole('button', { name: 'この機能について' });
-  const steps = canvas.getByRole('button', { name: '使い方' });
-  await expect(about).toHaveAttribute('aria-expanded', 'false');
-  about.focus();
+  const help = canvas.getByRole('button', { name: 'AI取込の使い方・注意点' });
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await expect(canvas.getByText(/1ファイル最大10MB/)).toBeVisible();
+  help.focus();
   await userEvent.keyboard('{Enter}');
-  await expect(about).toHaveAttribute('aria-expanded', 'true');
-  await userEvent.click(steps);
-  await expect(about).toHaveAttribute('aria-expanded', 'false');
-  await expect(steps).toHaveAttribute('aria-expanded', 'true');
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  await expect(await canvas.findByText(/Google Vertex AI（Gemini）を使用/)).toBeVisible();
+  await expect(await canvas.findByText(/AIの読み取り結果は必ず目視で確認/)).toBeVisible();
   await waitFor(() => expect(canvas.getAllByRole('region')).toHaveLength(1));
+  await userEvent.click(help);
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
 
   const month = canvas.getByLabelText<HTMLInputElement>(/^対象月\s*\*?$/);
   const minimum = matchMedia('(any-pointer: coarse), (hover: none)').matches ? 44 : 40;
@@ -79,14 +80,14 @@ export const DialogTypography: Story = {
   globals: { viewport: { value: 'phone', isRotated: false } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: '安全性・プライバシー' }));
+    const help = canvas.getByRole('button', { name: 'AI取込の使い方・注意点' });
+    await userEvent.click(help);
     const explanation = await canvas.findByText(/Google Vertex AI（Gemini）を使用/);
     await expect(explanation).toBeVisible();
     const rootSize = parseFloat(getComputedStyle(explanation.ownerDocument.documentElement).fontSize);
     await expect(parseFloat(getComputedStyle(explanation).fontSize)).toBeCloseTo(rootSize);
-    await userEvent.click(canvas.getByRole('button', { name: '注意点' }));
     await expect(await canvas.findByText(/AIの読み取り結果は必ず目視で確認/)).toBeVisible();
-    await expect(canvas.getByRole('button', { name: '安全性・プライバシー' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(canvas.getAllByRole('region')).toHaveLength(1));
   },
 };

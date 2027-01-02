@@ -90,6 +90,6 @@ export const ArticleWithoutAnExercise: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(canvas.getByRole('searchbox'), '職種');
     const articles = within(canvas.getByRole('region', { name: '関連する資料' }));
-    await expect(articles.getByRole('link', { name: /スタッフ管理/ })).toHaveAttribute('href', '#article-staff');
+    await expect(articles.getByRole('link', { name: /職員・アカウント管理：職員/ })).toHaveAttribute('href', '#article-staff');
   },
 };

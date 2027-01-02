@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { dateShift } from '../../src/features/attendance/work/format';
 import { clickMenu } from '../helpers';
 import { client } from './normal-sources';
-import { chooseWorkDay } from './normal-work';
+import { chooseWorkDay, openDateRange } from './normal-work';
 
 const service = '合成 勤務予定';
 
@@ -40,7 +40,8 @@ export async function addShift(admin: Page, employee: { name: string }, day: str
 export async function openMine(page: Page, name: string, day: string) {
   const end = dateShift(day, 1);
   await clickMenu(page, 'マイ勤怠');
-  await page.getByRole('link', { name: '自分の勤務', exact: true }).click();
+  await expect(page.getByRole('link', { name: '自分の勤務', exact: true })).toHaveAttribute('aria-current', 'page');
+  await openDateRange(page);
   await page.getByLabel('期間開始', { exact: true }).fill(day);
   await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);
   await page.getByRole('button', { name: 'この期間を表示' }).click();

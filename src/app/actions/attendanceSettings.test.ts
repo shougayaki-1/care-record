@@ -57,6 +57,8 @@ describe('attendance settings actions', () => {
       work_settings: false, payroll_settings: false,
     }, error: null });
     await expect(getAttendanceAccess(org)).resolves.toMatchObject({ ok: true, data: { any_payroll_manage: true } });
+    await getAttendanceAccess(org, member);
+    expect(mocks.rpc).toHaveBeenCalledWith('read_attendance_access', { p_org: org, p_staff: member });
     await expect(assertAttendanceAccess(org, member, 'payroll_manage')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(mocks.rpc).toHaveBeenLastCalledWith('read_attendance_access', { p_org: org, p_staff: member });
   });

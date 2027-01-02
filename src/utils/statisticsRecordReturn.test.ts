@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { completeStatisticsRecordReturn, rememberStatisticsRecordReturn, takeStatisticsRecordReturn } from './statisticsRecordReturn';
+import { completeStatisticsRecordReturn, rememberStatisticsRecordReturn, takeStatisticsRecordReturn, takeStatisticsRecordReturnLocation } from './statisticsRecordReturn';
 
 const scope = {
   userId: 'user-a', organizationId: 'office-a',
@@ -60,4 +60,15 @@ describe('statistics record return', () => {
     vi.advanceTimersByTime(30 * 1000);
     expect(takeStatisticsRecordReturn(scope, token)).toBeNull();
   });
+});
+
+
+it('restores the same staff/client statistics view using the existing opaque return receipt', () => {
+  for (const tabIndex of [0, 1] as const) {
+    expect(rememberStatisticsRecordReturn(scope, month, tabIndex)).toBe(true);
+    const returned = completeStatisticsRecordReturn(scope)!;
+    const token = tokenOf(returned);
+    expect(takeStatisticsRecordReturnLocation(scope, token)).toEqual({ month, tabIndex });
+    expect(takeStatisticsRecordReturnLocation(scope, token)).toBeNull();
+  }
 });

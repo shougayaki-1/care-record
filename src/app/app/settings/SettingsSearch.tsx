@@ -9,7 +9,8 @@ export const areas = [
   { id: 'basic', label: '基本', words: '事業所名 基本情報 名称' },
   { id: 'attendance', label: '勤怠・給与規則', words: '法定休日 振替 代休 休暇 勤務規則 週 起算日 時間外 上限 適用開始日 有給' },
   { id: 'rules', label: '記録・統計', words: '提供記録 予実 参考 割増 割り増し 深夜 時間外 労働時間ルール サービス種別 スタッフ役割 シフト 区間' },
-  { id: 'google', label: '外部連携', words: 'Google グーグル ドライブ フォルダ カレンダー 同期 Drive Calendar' },
+  { id: 'google', label: 'Google連携', words: '外部連携 Google グーグル ドライブ フォルダ カレンダー 同期 Drive Calendar' },
+  { id: 'ai', label: 'AI連携', words: '外部連携 AIアプリ MCP 利用許可' },
   { id: 'danger', label: '脱退・削除', words: '事業所 メンバー 脱退' },
 ] as const;
 export type Area = typeof areas[number]['id'];
@@ -45,7 +46,7 @@ export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, 
   const matches = (text: string) => words.every(word => normalize(text).includes(word));
   const results = tabs.filter(tab => matches(tab.label + ' ' + tab.words +
     (tab.id === 'attendance' && owner ? ' 運用設定 雇用主 承認 所属' : '')));
-  const controls = tabs.some(tab => tab.id === 'google')
+  const controls = tabs.some(tab => tab.id === 'ai')
     ? integrations.filter(item => matches('外部連携 AIアプリ MCP ' + item.label)) : [];
   const target = personAreas.find(row => row.words.test(term));
   const permitted = canManageStaff && (target?.pane === 'payroll' ? canManagePayroll :
@@ -64,14 +65,14 @@ export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, 
   return <Stack spacing={1} mb={2}>
     <Stack direction="row" useFlexGap gap={1} alignItems="center">
       <AppTextField label="設定を検索" type="search" value={query} onChange={event => setQuery(event.target.value)}
-        placeholder="法定休日、Google、時給 鈴木" sx={{ maxWidth: '32rem' }} />
+        placeholder="法定休日、Google、給与条件" sx={{ maxWidth: '32rem' }} />
       {term && <AppButton variant="text" onClick={() => setQuery('')}>クリア</AppButton>}
     </Stack>
     {term && <>
       <Typography variant="body2" role="status">{count || pendingCandidates ? '設定の候補　' + count + '件' : '一致する設定はありません'}</Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
         {results.map(tab => <AppButton key={tab.id} variant="outlined" onClick={() => choose(tab.id)}>{tab.label}</AppButton>)}
-        {controls.map(item => <AppButton key={item.id} variant="outlined" onClick={() => choose('google', item.id)}>
+        {controls.map(item => <AppButton key={item.id} variant="outlined" onClick={() => choose('ai', item.id)}>
           AIアプリ　{item.label}
         </AppButton>)}
         {pendingCandidates && <AppButton variant="outlined" onClick={onReadWork}>勤務規則と職員別の設定を表示</AppButton>}

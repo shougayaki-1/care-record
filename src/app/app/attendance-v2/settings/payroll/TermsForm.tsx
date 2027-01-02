@@ -9,7 +9,7 @@ const cuts = [
   ...Array.from({ length: 30 }, (_, i) => ({ value: String(i + 1), label: i + 1 + '日' })),
 ];
 const pair = {
-  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))',
+  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))', maxWidth: '44rem',
   columnGap: 2, rowGap: 'max(16px, 0.75rem)',
 };
 const premiumLabels = ['時間外', '月60時間超', '法定休日', '深夜'];
@@ -138,6 +138,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
               : '条件が未設定の期間です。確認した期間の開始日と最終適用日を入力してください。'}
             {next.from} からの給与条件と確定済みの明細は変わりません。
           </Alert>}
+          <Typography component="h3" variant="subtitle1">適用期間</Typography>
           <Box sx={pair}>
             <DateTimeField kind="date" label="適用開始日" name="from" value={firstDay} onChange={e => setFirstDay(e.target.value)} required
               slotProps={{ htmlInput: { min: firstTerm ? undefined : term?.from, max: latestDay } }} />
@@ -147,13 +148,21 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
               onChange={e => interim ? setInterimLast(e.target.value) : setLastDay(e.target.value)}
               slotProps={{ htmlInput: { readOnly: !!(before || splitEnd),
                 min: interim ? firstDay : undefined, max: interim ? latestDay : undefined } }} />
-            <SelectField label="算定元" value={source} onChange={setSource} required disabled={disabled} options={[
+          </Box>
+          <Divider />
+          <Typography component="h3" variant="subtitle1">締日・計算方法</Typography>
+          <Box sx={pair}>
+            <SelectField label="給与の計算方法" value={source} onChange={setSource} required disabled={disabled} options={[
               { value: 'internal', label: 'CareRecordで算定' }, { value: 'external-confirmed', label: '外部の確定結果と照合' },
             ]} />
             <SelectField label="締日" value={cut} onChange={setCut} required disabled={disabled} options={cuts} />
             {Number(cut) >= 29 && <SelectField label="締日が存在しない月" value={short} onChange={setShort} disabled={disabled} options={[
               { value: 'hold', label: '該当期間を保留' }, { value: 'last', label: '月末に繰り上げる' },
             ]} />}
+          </Box>
+          <Divider />
+          <Typography component="h3" variant="subtitle1">基本賃金・端数処理</Typography>
+          <Box sx={pair}>
             <SelectField label="給与区分" value={unit} required disabled={disabled} onChange={value => {
               setUnit(value);
               if (value !== 'month' && leave === 'included-monthly') setLeave('hold');
@@ -172,7 +181,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
               { value: 'hold', label: '該当期間を保留' }, { value: 'actual', label: '在籍中の実績で計算', disabled: fixedPay },
               { value: 'full', label: '固定額は満額、ほかは在籍中の実績' },
             ]} />
-            <SelectField label="最終額の端数" value={rounding} disabled={disabled} onChange={setRounding} options={[
+            <SelectField label="給与総額の端数処理" value={rounding} disabled={disabled} onChange={setRounding} options={[
               { value: 'none', label: '丸めない（端数は保留）' },
               { value: 'confirmed-final-yen-ceiling', label: '規程に従い円未満を切り上げ' },
             ]} />
@@ -214,7 +223,7 @@ export function TermsForm({ person, term, known, disabled, saving, save }: Props
               <SelectField label="種類" value={item.kind} disabled={disabled}
                 options={[{ value: 'allowance', label: '手当' }, { value: 'expense', label: '経費（別精算）' }]}
                 onChange={kind => updateItem(i, item.unit === 'actual' ? { kind, unit: 'fixed', rateYen: '' } : { kind })} />
-              <SelectField label="算定単位" value={item.unit} disabled={disabled}
+              <SelectField label="計算単位" value={item.unit} disabled={disabled}
                 options={[...units, { value: 'actual', label: '実費', disabled: item.kind !== 'expense' }]}
                 onChange={value => updateItem(i, { unit: value, rateYen: value === 'actual' ? '0' : item.unit === 'actual' ? '' : item.rateYen })} />
               {item.unit !== 'actual' && <AppTextField label="単価（円）" required value={item.rateYen}
