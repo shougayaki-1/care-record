@@ -1,0 +1,112 @@
+[
+  {
+    "width": 1440,
+    "name": "01-work-daily",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "02-work-detail",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "03-closing",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "04-closing-detail",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "05-actuals",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "06-payroll",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "07-payroll-detail",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "08-terms",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "09-payroll-return",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "10-new-staff-terms",
+    "overflow": false
+  },
+  {
+    "width": 1440,
+    "name": "11-attendance-role",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "01-work-daily",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "02-work-detail",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "03-closing",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "04-closing-detail",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "05-actuals",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "06-payroll",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "07-payroll-detail",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "08-terms",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "09-payroll-return",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "10-new-staff-terms",
+    "overflow": false
+  },
+  {
+    "width": 390,
+    "name": "11-attendance-role",
+    "overflow": false
+  }
+]
