@@ -51,6 +51,7 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
     heading.current?.scrollIntoView?.({ block: 'nearest' });
   }, []);
   const [notice, setNotice] = useState<Notice>();
+  const [operationReceipt, setOperationReceipt] = useState<{ operation: string; request: string }>();
   const { staffId, contractId, periodStart, periodEnd } = row;
   // Preserve the open panel on ordinary reloads. A changed calculation or
   // authorization must drop the old detail before its actions become usable.
@@ -150,13 +151,14 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
   // confirmed version is not a blocker to completing the payroll itself.
   const publicationNeedsRecipient = isConfirmed && resolution === 'recipient';
 
-  async function mutate(action: () => Promise<Result>, success: string, finalize = false, confirmation?: ConfirmOptions) {
+  async function mutate(action: () => Promise<Result>, success: string, operation: string, request: string, finalize = false, confirmation?: ConfirmOptions) {
     if (locked || !canManage) return;
     let finalized: string | undefined;
     let attempted = false;
     const lifetime = captureWorkspaceSession();
     setBusy(true);
     setNotice(undefined);
+    setOperationReceipt(undefined);
     try {
       if (confirmation) {
         if (!await confirm(confirmation) || lifetime.aborted) return;
@@ -166,6 +168,9 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
         }
       }
       attempted = true;
+      // The UUID belongs to the genuine existing Web action. It is only a
+      // lookup coordinate, not evidence that the action succeeded.
+      setOperationReceipt({ operation, request });
       const result = await action();
       if (lifetime.aborted) return;
       if (result.status === 'download') {
@@ -204,21 +209,24 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
         控除前総額　{gross == null ? '未計算' : yen(gross)}<br />
         {stage === 'finalize' ? '非公開の給与明細を作成します。' : 'この確定版を本人に公開します。'}</>,
     };
+    const request = crypto.randomUUID();
     return mutate(() => readActionResult(applyPayrollOperation(org, {
-      ...period, stage, pin, statementId: latest?.id ?? null, request: crypto.randomUUID(),
-    })), verbs[stage] + 'しました。', stage === 'finalize', confirmation);
+      ...period, stage, pin, statementId: latest?.id ?? null, request,
+    })), verbs[stage] + 'しました。', stage, request, stage === 'finalize', confirmation);
   }
   function download(doc: Revision, issue: boolean) {
+    const request = crypto.randomUUID();
     return mutate(() => readActionResult(downloadPayrollStatement(org, {
-      staffId, statementId: doc.id, prior: issue ? baseline?.issueId ?? null : doc.issueId, issue, request: crypto.randomUUID(),
-    })), issue ? '確定CSVを発行しました。' : '発行済みのCSVを再取得しました。');
+      staffId, statementId: doc.id, prior: issue ? baseline?.issueId ?? null : doc.issueId, issue, request,
+    })), issue ? '確定CSVを発行しました。' : '発行済みのCSVを再取得しました。', issue ? 'csv_issue' : 'csv_retrieve', request);
   }
   function saveMaterials(facts: Materials['facts']) {
     const basis = target?.basisPin;
     if (!period || !basis) return;
+    const request = crypto.randomUUID();
     return mutate(() => readActionResult(savePayrollMaterials(org, {
-      ...period, basis, facts, previous: target.previousInput ?? null, request: crypto.randomUUID(),
-    })), '根拠を保存し、給与を再計算しました。');
+      ...period, basis, facts, previous: target.previousInput ?? null, request,
+    })), '根拠を保存し、給与を再計算しました。', 'materials', request);
   }
   const stageAction = canManage && stage && stage !== 'release' && <Stack spacing={0.5} alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
     <Typography variant="body2" color="text.secondary">
@@ -242,6 +250,11 @@ export function PayrollTarget({ org, row, viewerReload, label, contractLabel, sc
             <Typography variant="body2" color="text.secondary">在籍・適用期間　{dateRange(start, end)}</Typography>}
         </Stack>}
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
+      {notice && operationReceipt && canManage && <Box component="details">
+        <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>AIで操作結果を照会する場合</Typography>
+        <Typography variant="body2" color="text.secondary">操作種別：{operationReceipt.operation}　照会用ID（成功を保証するものではありません）</Typography>
+        <AppTextField label="照会用ID" value={operationReceipt.request} slotProps={{ htmlInput: { readOnly: true } }} />
+      </Box>}
       {stale && !registerLocked ? <Alert severity="warning">一覧と確定版が変わりました。一覧を再読して対象を選び直してください。</Alert>
         : !target ? <LoadState error={query.error} retry={query.refresh} /> : <>
         <Stack direction="row" alignItems="center" gap={1} useFlexGap flexWrap="wrap">

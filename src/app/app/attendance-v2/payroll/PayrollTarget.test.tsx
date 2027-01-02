@@ -82,6 +82,12 @@ describe('the next action in an authorized payroll detail', () => {
     await waitFor(() => expect(mock.apply).toHaveBeenCalledExactlyOnceWith('fixture-office', {
       ...period, stage: 'review', statementId: null, pin, request: expect.any(String),
     }));
+    // Receipt coordinate originates from the actual Web action, not an
+    // assistant-supplied success assertion.
+    await screen.findByText('AIで操作結果を照会する場合');
+    fireEvent.click(screen.getByText('AIで操作結果を照会する場合'));
+    const request = mock.apply.mock.calls[0][1].request;
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
   });
 
   it('moves the verified actual work period to closing without losing the exact payroll list', async () => {
