@@ -13,6 +13,7 @@ import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
 import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
+import { recordEntryGuidance, recordWorkflowGuidance, editProposalReviewUrl, editReceiptGuidance } from '../_shared/mcp-record-workflow.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
 import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
   parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
@@ -315,7 +316,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('get_record_form', {
       title: 'サービス提供記録のフォームを取得',
-      description: '紙の記録を読み取る前に、取込先アプリのフィールドID・選択肢を取得します。',
+      description: '紙の記録を読み取る前に、取込先の既定フィールドID・選択肢を取得します。利用者固有の正式記録フォームではありません。新規作成・正式提出はCareRecordで行います。',
       inputSchema: z.object({ organization_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id }) => observeMcpTool('get_record_form', async () => {
@@ -330,6 +331,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       }));
       const output = {
         form: template,
+        record_creation: recordEntryGuidance(appOrigin),
         self_staff_names: selfStaffNames,
         expected_inputs: template.filter((item) => item.type !== 'section').map((item) => ({
           id: item.id,
@@ -398,19 +400,19 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('get_record', {
       title: '提供記録の詳細を取得',
-      description: '確認済みの記録IDから権限内の本文・承認状態・版を取得します。添付ファイルは提供しません。',
+      description: '確認済みの記録IDから権限内の本文・承認状態・版を取得し、状態に応じた次の操作を案内します。添付ファイルは提供しません。',
       inputSchema: z.object({ organization_id: uuid, record_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async ({ organization_id, record_id }) => observeMcpTool('get_record', async () => {
       const { data, error } = await supabase.rpc('get_mcp_record', { p_organization_id: organization_id, p_record_id: record_id });
       if (error) throw new Error(connectionError);
-      const result = { record: data };
+      const result = { record: data, workflow: recordWorkflowGuidance(data, record_id, appOrigin) };
       return { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
     }));
 
     server.registerTool('get_record_edit_template', {
       title: '記録の変更前の内容を確認',
-      description: '変更案の作成に必要な現在の記録、版、担当者とサービスを確認します。記録は変更しません。',
+      description: '下書きまたは承認済み記録の変更案に必要な現在の版、全項目、担当者とサービスを取得します。利用者固有のフォームはreferences.form_schemaを参照し、未変更項目も保持してください。承認待ち・差戻しはget_recordからCareRecordの対象画面へ案内します。記録は変更しません。',
       inputSchema: z.object({ organization_id: uuid, record_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('get_record_edit_template', async () => {
@@ -445,7 +447,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('prepare_record_edit', {
       title: '記録の変更案を作成',
-      description: '確認済みの記録IDと現在の版、変更後の全項目、理由を指定します。日時・サービス・担当者の変更はchangesに指定します。画面で本人が確認するまで下書きは変更されません。承認済み記録の場合は元の記録を変更せず訂正案として保存します。',
+      description: '下書きまたは承認済みの記録だけが対象です。get_record_edit_templateで取得した現在の版と全項目を保持し、変更理由を指定します。日時・サービス・担当者の変更はchangesに指定します。画面で本人が確認するまで下書きは変更されません。承認済み記録の場合は元の記録を変更せず訂正案として保存します。',
       inputSchema: z.object({ organization_id: uuid, record_id: uuid, expected_version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
         values: z.record(z.string().max(255), z.unknown()), reason: z.string().trim().min(1).max(500),
         changes: z.strictObject({ start_at: z.iso.datetime({ offset: true }).optional(), end_at: z.iso.datetime({ offset: true }).optional(),
@@ -453,10 +455,15 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('prepare_record_edit', async () => {
       if (JSON.stringify(args.values).length > 1000000) throw new Error(connectionError);
-      const { data, error } = await supabase.rpc('prepare_mcp_record_edit', { p_org: args.organization_id, p_report: args.record_id,
-        p_expected_version: args.expected_version, p_values: args.values, p_reason: args.reason, p_changes: args.changes ?? {} });
-      if (error || !data) throw new Error(connectionError);
-      const output = { ...data, review_url: appOrigin && data.proposal_id ? `${appOrigin}/app/mcp-record-edit/${data.proposal_id}` : null };
+      let response;
+      try { response = await supabase.rpc('prepare_mcp_record_edit', { p_org: args.organization_id, p_report: args.record_id,
+        p_expected_version: args.expected_version, p_values: args.values, p_reason: args.reason, p_changes: args.changes ?? {} }); }
+      catch { throw new Error('変更案の作成結果を確認できません。自動で再作成せず、CareRecordで対象の状態を確認してください。'); }
+      const { data, error } = response;
+      if (error || !data || !uuid.safeParse(data.proposal_id).success || data.status !== 'confirmation_required') {
+        throw new Error('変更案を確認できませんでした。対象・権限・現在の版を確認し、同じ案を自動で再作成しないでください。');
+      }
+      const output = { ...data, review_url: editProposalReviewUrl(data, appOrigin), message: editReceiptGuidance(data) };
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
@@ -468,7 +475,8 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }, async (args) => observeMcpTool('get_record_edit_result', async () => {
       const { data, error } = await supabase.rpc('get_mcp_record_edit_result', { p_org: args.organization_id, p_proposal: args.proposal_id });
       if (error) throw new Error(connectionError);
-      return { structuredContent: { result: data }, content: [{ type: 'text', text: JSON.stringify({ result: data }) }] };
+      const output = { result: data, message: editReceiptGuidance(data) };
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 
     server.registerTool('prepare_record_transition', {
