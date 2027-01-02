@@ -143,8 +143,8 @@ const capabilityGuidance: Record<z.infer<typeof capabilityPurpose>, { tool: stri
   record_import: { tool: 'get_record_form', path: '/app/record' },
   record_review: { tool: 'list_approval_queue', path: '/app/reports' },
   shifts: { tool: 'list_shifts', path: '/app/shifts/manage' },
-  attendance: { tool: 'get_attendance_review', path: '/app/attendance-v2/work' },
-  payroll: { tool: 'get_attendance_review', path: '/app/attendance-v2/payroll' },
+  attendance: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
+  payroll: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
   statistics: { tool: 'get_monthly_statistics', path: '/app/statistics' },
   business_alerts: { tool: 'get_business_alert_status', path: '/app/profile' },
 };
@@ -179,7 +179,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     const server = new McpServer(
       { name: 'care-record-import', version: '0.1.0' },
       {
-        instructions: '事業所は list_workspaces で本人に所属するものから選び、必要に応じて get_workspace_capabilities で確認済み範囲と正規案内を確認してください。機能の利用可否や外部AI提供条件を推測しないでください。候補・変更案と正式処理は別です。確認URLが返された場合はCareRecordで本人が確認し、結果照会で完了を確認してください。勤怠の許可済み資料は get_attendance_review の指定用途・資料のみ確認できます。添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
+        instructions: '事業所は list_workspaces で本人に所属するものから選び、必要に応じて get_workspace_capabilities で確認済み範囲と正規案内を確認してください。機能の利用可否や外部AI提供条件を推測しないでください。Web案内ではMCPで選択した事業所へ切り替えてから確認してください。候補・変更案と正式処理は別です。確認URLが返された場合はCareRecordで本人が確認し、結果照会で完了を確認してください。勤怠の許可済み資料は get_attendance_review の指定用途・資料のみ確認できます。添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
       },
     );
 
@@ -271,24 +271,28 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
         // Same answer for an unknown and a non-member organization.
         return reply('unavailable', '選択できる事業所に含まれていません。所属事業所を選び直してください。', capabilityGuidance.workspace);
       }
+      const workspaceNote = 'Webでは選択した事業所に切り替えてから確認してください。';
       if (purpose === 'workspace') {
-        return reply('available', '所属事業所として選択できます。個別機能の利用条件は別途確認が必要です。', capabilityGuidance.workspace);
+        return reply('available', '所属事業所として選択できます。個別機能の利用条件は別途確認が必要です。' + workspaceNote, capabilityGuidance.workspace);
       }
       if (purpose === 'business_alerts') {
         try {
           const { data, error } = await supabase.rpc('get_mcp_business_alert_status', { p_organization_id: organization_id });
           if (error || !ownAlertPreference.safeParse(data).success) throw new Error(connectionError);
         } catch {
-          return reply('unverified', '本人の業務通知設定を確認できませんでした。CareRecordで確認してください。', capabilityGuidance.business_alerts, true);
+          return reply('unverified', '本人の業務通知設定を確認できませんでした。' + workspaceNote, capabilityGuidance.business_alerts, true);
         }
-        return reply('available', '本人の業務通知設定を読み取れます。通知の有効状態・配信成功や設定変更権限は保証しません。', capabilityGuidance.business_alerts);
+        return reply('available', '本人の業務通知設定を読み取れます。通知の有効状態・配信成功や設定変更権限は保証しません。' + workspaceNote, capabilityGuidance.business_alerts);
       }
-      return reply('unverified', '所属は確認済みですが、個別機能の設定・権限・外部AI提供条件は確認できません。案内先で必要な対象と用途を確認してください。', capabilityGuidance[purpose]);
+      if (purpose === 'attendance' || purpose === 'payroll') {
+        return reply('unverified', '所属は確認済みですが、指定用途・資料の照会許可と外部AI提供条件は未確認です。本人の「勤怠・給与データの照会許可」で接続先・資料・許可の期限を確認してください。一般の勤怠・給与管理権限や全明細の参照を許可するものではありません。' + workspaceNote, capabilityGuidance[purpose]);
+      }
+      return reply('unverified', '所属は確認済みですが、個別機能の設定・権限・外部AI提供条件は確認できません。案内先は権限に応じた既存画面です。必要な対象と用途を確認してください。' + workspaceNote, capabilityGuidance[purpose]);
     }));
 
     server.registerTool('get_business_alert_status', {
       title: '自分の業務通知設定を確認',
-      description: '指定事業所における自分自身のアプリ内業務通知の設定を確認します。変更や停止は CareRecord のプロフィール画面で本人が行います。',
+      description: '指定事業所における自分自身のアプリ内業務通知の設定を確認します。変更や停止は CareRecord で対象事業所に切り替えた後、プロフィール画面で本人が行います。',
       inputSchema: z.object({ organization_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('get_business_alert_status', async () => {

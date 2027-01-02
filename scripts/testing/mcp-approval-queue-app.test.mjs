@@ -25,7 +25,7 @@ async function mount(browser,width,mode='normal') {
     window.addEventListener('message',event=>{
       if(event.source!==iframe.contentWindow)return;
       const m=event.data;
-      if(m.method==='ui/initialize')send({id:m.id,result:{protocolVersion:'2026-01-26',hostCapabilities:mode==='readonly'?{}:{serverTools:{},openLinks:{}},hostContext:{theme:'light'}}});
+      if(m.method==='ui/initialize')send({id:m.id,result:{protocolVersion:'2026-01-26',hostCapabilities:mode==='readonly'?{}:mode==='noopen'?{serverTools:{}}:{serverTools:{},openLinks:{}},hostContext:mode==='hosttheme'?{theme:'dark',styles:{variables:{'--color-background-primary':'light-dark(#ffffff,#252525)','--color-text-primary':'light-dark(#171717,#fafafa)','--color-text-secondary':'#bdbdbd','--color-background-inverse':'#d5d5d5','--color-text-inverse':'#202020'}}}:{theme:'light'}}});
       if(m.method==='ui/notifications/initialized'){
         send({method:'ui/notifications/tool-input',params:{arguments:input}});
         send({method:'ui/notifications/tool-result',params:mode==='readerror'?{isError:true}:{structuredContent:output}});
@@ -64,17 +64,19 @@ test('actual resource through a synthetic sandbox host: 2 widths, exact fixed pr
   const browser = await chromium.launch({headless:true});
   t.after(()=>browser.close());
   for (const width of [1280,390]) await t.test(String(width),async()=>{
-    const {page,frame,errors}=await mount(browser,width);
+    const {page,frame,errors}=await mount(browser,width,width===390?'hosttheme':'normal');
     try{
       await frame.getByText('未承認 1件　差戻し 1件').waitFor();
       assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+      assert.deepEqual(await frame.locator('html').evaluate(e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color,getComputedStyle(e).colorScheme]),width===390?['rgb(37, 37, 37)','rgb(250, 250, 250)','dark']:['rgb(255, 255, 255)','rgb(32, 33, 36)','light']);
+      assert.equal(await frame.getByRole('button',{name:'0件の内容を確認'}).evaluate(e=>getComputedStyle(e).backgroundColor),width===390?'rgb(213, 213, 213)':'rgb(34, 85, 204)');
       await selectBoth(frame);
       await frame.getByText('2件の承認案').waitFor();
       assert.equal((await page.evaluate(()=>window.calls)).length,2);
       await frame.getByRole('button',{name:'本人確認用の案を作成'}).click();
       await frame.getByRole('heading',{name:'本人確認待ち 2件'}).waitFor();
       assert.deepEqual((await page.evaluate(()=>window.calls))[2],{name:'prepare_record_transition_batch',arguments:expected});
-      assert.equal(await frame.getByRole('link').getAttribute('href'),url);
+      assert.equal(await frame.getByRole('textbox',{name:'本人確認の正規URL'}).inputValue(),url);
       await frame.getByRole('button',{name:'CareRecordで本人確認'}).click();
       await frame.getByText('CareRecordで本人確認した後、処理結果を確認してください。').waitFor();
       assert.equal((await page.evaluate(()=>window.calls))[3].params.url,url);
@@ -86,7 +88,7 @@ test('actual resource through a synthetic sandbox host: 2 widths, exact fixed pr
       assert.deepEqual(errors,[]);
     }finally{await page.close()}
   });
-  for (const mode of ['readonly','readerror','changed','prepareerror','badlink','linkdenied']) await t.test(mode,async()=>{
+  for (const mode of ['readonly','readerror','changed','prepareerror','badlink','linkdenied','noopen']) await t.test(mode,async()=>{
     const {page,frame,errors}=await mount(browser,390,mode);
     try{
       if(mode==='readonly'){
@@ -105,15 +107,24 @@ test('actual resource through a synthetic sandbox host: 2 widths, exact fixed pr
           if(mode==='prepareerror'){
             await frame.getByText('案の作成結果が不明です。重複作成を防ぐため再送しません。').waitFor();
             assert.equal(await frame.getByRole('button',{name:'本人確認用の案を作成'}).count(),0);
-          }else if(mode==='linkdenied'){
+          }else if(mode==='linkdenied'||mode==='noopen'){
+            if(mode==='noopen'){
+              assert.equal(await frame.getByRole('button',{name:'CareRecordで本人確認'}).count(),0);
+              await frame.getByText('開けない場合はURLを選択・コピーし、ご自身のブラウザのアドレス欄に貼り付けて開いてください。').waitFor();
+            }else{
             await frame.getByRole('button',{name:'CareRecordで本人確認'}).click();
-            await frame.getByText('リンクを開けません。下の正規リンクから確認してください。').waitFor();
+            await frame.getByText('リンクを開けません。下の正規URLをコピーし、ブラウザで開いてください。').waitFor();
             assert.equal(await frame.getByText('CareRecordで本人確認した後、処理結果を確認してください。').count(),0);
-            assert.equal(await frame.getByRole('link').getAttribute('href'),url);
+            }
+            const field=frame.getByRole('textbox',{name:'本人確認の正規URL'});
+            assert.equal(await field.inputValue(),url);
+            assert.equal(await field.evaluate(e=>e.readOnly),true);
+            await frame.getByRole('button',{name:'URLを選択'}).click();
+            assert.deepEqual(await field.evaluate(e=>[e.selectionStart,e.selectionEnd,e.value.slice(e.selectionStart,e.selectionEnd),document.activeElement===e]),[0,url.length,url,true]);
             assert.equal(await frame.getByRole('button',{name:'処理結果を確認'}).isEnabled(),true);
           }else{
             await frame.getByText('本人確認リンクを取得できません。会話で正規のリンクを確認してください。').waitFor();
-            assert.equal(await frame.getByRole('link').count(),0);
+            assert.equal(await frame.getByRole('textbox',{name:'本人確認の正規URL'}).count(),0);
             assert.equal(await frame.getByRole('button',{name:'CareRecordで本人確認'}).count(),0);
           }
         }

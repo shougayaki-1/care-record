@@ -12,15 +12,15 @@ export function approvalQueueHtml(appOrigin: string | undefined): string {
   return `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>提供記録の承認待ち</title>
 <style>
-:root{color-scheme:light dark;font:14px/1.55 system-ui,sans-serif;color:light-dark(#202124,#e8eaed);background:transparent}
-*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:19px;font-weight:600;margin:0 0 8px}h2{font-size:16px;margin:16px 0 8px}p{margin:8px 0}small,.muted{color:light-dark(#5f6368,#bdc1c6)}
-button{font:inherit;min-height:44px;padding:8px 18px;border-radius:24px;border:1px solid light-dark(#80868b,#9aa0a6);background:transparent;color:inherit;cursor:pointer}
-button.primary{background:light-dark(#2255cc,#a8c7fa);color:light-dark(white,#08275c);border-color:transparent}button:disabled{opacity:.48;cursor:default}
-button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid light-dark(#2255cc,#a8c7fa);outline-offset:3px}
+:root{color-scheme:light;font:14px/1.55 system-ui,sans-serif;color:var(--color-text-primary,#202124);background:var(--color-background-primary,#FFFFFF)}
+*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:19px;font-weight:600;margin:0 0 8px}h2{font-size:16px;margin:16px 0 8px}p{margin:8px 0}small,.muted{color:var(--color-text-secondary,var(--color-text-primary,#60646D))}
+button{font:inherit;min-height:44px;padding:8px 18px;border-radius:24px;border:1px solid var(--color-border-primary,#80868B);background:transparent;color:inherit;cursor:pointer}
+button.primary{background:var(--color-background-inverse,#2255CC);color:var(--color-text-inverse,#FFFFFF);border-color:transparent}button:disabled{opacity:.48;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--color-ring-info,var(--color-text-primary,#2255CC));outline-offset:3px}
 .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0}.summary{font-size:16px;font-weight:600}
-.row{display:grid;grid-template-columns:28px 1fr;align-items:center;gap:8px;border-top:1px solid light-dark(#dadce0,#5f6368);padding:8px 0;min-height:52px;cursor:pointer}
-.row input{width:20px;height:20px;accent-color:#2255cc}.row span{overflow-wrap:anywhere}.row:last-child{border-bottom:1px solid light-dark(#dadce0,#5f6368)}
-.detail{border-top:1px solid light-dark(#dadce0,#5f6368);padding:12px 0;overflow-wrap:anywhere}a{color:light-dark(#2255cc,#a8c7fa);overflow-wrap:anywhere}.warning{color:light-dark(#805500,#fdd69b)}[hidden]{display:none!important}
+.row{display:grid;grid-template-columns:28px 1fr;align-items:center;gap:8px;border-top:1px solid var(--color-border-secondary,#DFE3EB);padding:8px 0;min-height:52px;cursor:pointer}
+.row input{width:20px;height:20px;accent-color:var(--color-ring-info,var(--color-text-primary,#2255CC))}.row span{overflow-wrap:anywhere}.row:last-child{border-bottom:1px solid var(--color-border-secondary,#DFE3EB)}
+.detail{border-top:1px solid var(--color-border-secondary,#DFE3EB);padding:12px 0;overflow-wrap:anywhere}textarea{display:block;width:100%;resize:none;min-height:48px;padding:8px;font:inherit;color:inherit;background:transparent;border:1px solid var(--color-border-primary,#80868B);border-radius:12px;user-select:text;overflow-wrap:anywhere}.warning{color:var(--color-text-warning,var(--color-text-primary,#805500))}[hidden]{display:none!important}
 @media(max-width:420px){body{padding:12px}.actions button{flex:1 1 auto}}
 </style>
 <main><h1>提供記録の承認待ち</h1><p id="scope" class="muted"></p><p id="notice" role="status" aria-live="polite">記録を読み込んでいます…</p><section id="view"></section></main>
@@ -40,7 +40,22 @@ function action(text,fn,primary=false){const b=el('button',text,primary?'primary
 function send(payload){if(disposed)return;window.parent.postMessage({jsonrpc:'2.0',...payload},hostOrigin&&hostOrigin!=='null'?hostOrigin:'*')}
 function request(method,params){return new Promise((resolve,reject)=>{if(disposed)return reject(new Error('ended'));const id=++seq;const timer=setTimeout(()=>{outstanding.delete(id);reject(new Error('unavailable'))},15000);outstanding.set(id,{resolve,reject,timer});send({id,method,params})})}
 async function tool(name,args){if(!initialized||!capabilities.serverTools)throw new Error('unavailable');const r=await request('tools/call',{name,arguments:args});if(!r||r.isError||!r.structuredContent||typeof r.structuredContent!=='object')throw new Error('unavailable');return r.structuredContent}
-function applyContext(ctx){if(ctx?.theme==='dark'||ctx?.theme==='light')document.documentElement.style.colorScheme=ctx.theme}
+// Only the official semantic color variables used by this resource; no host CSS/fonts or external assets.
+const hostColorKeys=['--color-background-primary','--color-text-primary','--color-text-secondary','--color-background-inverse','--color-text-inverse','--color-border-primary','--color-border-secondary','--color-ring-info','--color-text-warning'];
+let hostTheme='light',hostColors={};
+function applyContext(ctx){
+ if(ctx?.theme==='dark'||ctx?.theme==='light')hostTheme=ctx.theme;
+ if(ctx?.styles?.variables&&typeof ctx.styles.variables==='object')hostColors=ctx.styles.variables;
+ const valid=key=>typeof hostColors[key]==='string'&&CSS.supports('color',hostColors[key]);
+ // Foreground/background pairs must be supplied together to avoid unreadable partial host palettes.
+ const base=valid('--color-background-primary')&&valid('--color-text-primary');
+ const inverse=valid('--color-background-inverse')&&valid('--color-text-inverse');
+ const style=document.documentElement.style;style.colorScheme=base?hostTheme:'light';
+ for(const key of hostColorKeys){
+  style.removeProperty(key);
+  if(base&&valid(key)&&(!key.endsWith('-inverse')||inverse))style.setProperty(key,hostColors[key]);
+ }
+}
 function validInput(args){return args&&uuid(args.organization_id)&&date(args.start_date)&&date(args.end_date)&&args.start_date<=args.end_date&&(!args.status||['pending','remanded'].includes(args.status))}
 function validQueue(q){return q&&q.start_date===input.start_date&&q.end_date===input.end_date&&(q.status??null)===(input.status??null)&&q.counts&&ints(q.counts.pending)&&ints(q.counts.remanded)&&Array.isArray(q.records)&&q.records.length<=100&&typeof q.has_more==='boolean'&&ints(q.limit)&&ints(q.offset)&&new Set(q.records.map(r=>r.id)).size===q.records.length&&q.records.every(r=>uuid(r.id)&&uuid(r.client_id)&&date(r.service_date)&&r.service_date>=q.start_date&&r.service_date<=q.end_date&&stateName(r.status)&&(!q.status||r.status===q.status))}
 function serviceDate(r){
@@ -88,7 +103,10 @@ function render(){
    const a=el('div',undefined,'actions');
    if(proposal.url&&capabilities.openLinks)a.append(action('CareRecordで本人確認',openReview,true));
    const b=action('処理結果を確認',checkResult,!(proposal.url&&capabilities.openLinks));a.append(b);view.append(a);
-   if(proposal.url){const link=el('a',proposal.url);link.href=proposal.url;link.target='_blank';link.rel='noopener noreferrer';view.append(el('p','開けない場合は次の正規リンクを使用してください。','muted'),link)}
+   if(proposal.url){
+    const field=el('textarea');field.readOnly=true;field.rows=2;field.value=proposal.url;field.setAttribute('aria-label','本人確認の正規URL');
+    view.append(el('p','開けない場合はURLを選択・コピーし、ご自身のブラウザのアドレス欄に貼り付けて開いてください。','muted'),field,action('URLを選択',()=>{field.focus();field.select()}));
+   }
    else view.append(el('p','本人確認リンクを取得できません。会話で正規のリンクを確認してください。','warning'));
   }
   if(stage!=='proposal')view.append(el('p','最新の一覧は会話から取得してください。'));
@@ -121,7 +139,7 @@ async function prepare(){
 async function openReview(){
  if(busy||stage!=='proposal'||!proposal.url||!capabilities.openLinks)return;busy=true;render();
  try{const result=await request('ui/open-link',{url:proposal.url});if(result?.isError===true)throw new Error('link denied');message('CareRecordで本人確認した後、処理結果を確認してください。')}
- catch{message('リンクを開けません。下の正規リンクから確認してください。',true)}
+ catch{message('リンクを開けません。下の正規URLをコピーし、ブラウザで開いてください。',true)}
  finally{busy=false;render()}
 }
 async function checkResult(){

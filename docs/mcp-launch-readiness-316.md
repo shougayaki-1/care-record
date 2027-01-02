@@ -69,4 +69,6 @@ M1の代表Appsは `list_approval_queue` に固定UIリソースのメタデー�
 
 既存SDK代替の合成入口で登録・リソース読み出し、選択可能事業所の境界、権限不明・読取不成立、旧契約結果を検証した。既存のDB認可・失効・停止試験の契約は変更していないため、同一のSQL試験を無目的に再実行しない。Deno実SDK・対象環境のOAuth/失効、実ホストのApps表示・本人意思確認、外部AI条件・通知配信・本番稼働は未確認。公開契約の合成確認と実ホスト／提供可否を区別する。
 
-候補の追加検証：公式 Deno 2.9.10 を一時環境に取得し、既存の実SDK依存を解決した `deno check --no-lock --node-modules-dir=none supabase/functions/care-record-mcp/index.ts` が成功（型検査のみ、実ランタイムの接続・OAuth・業務処理は未実行）。合成 Edge / MCP 契約試験106/106、静的UI resourceのChromium 1280/390px合成ホスト試験9/9（読み取り、選択、版再確認、既存確認案、正規Webリンク、結果照会、状態変更/不明/ホスト拒否を含む）、変更ファイルLint成功。ブラウザ試験は `node --test scripts/testing/mcp-approval-queue-app.test.mjs` によるローカル候補検証であり、現行Edge CIのオフラインfixtureとは別。実ChatGPTホストの提供/本人確認/実行結果を証明していないため、新規公開判断は保留する。
+候補の追加検証：公式 Deno 2.9.10 を一時環境に取得し、既存の実SDK依存を解決した `deno check --no-lock --node-modules-dir=none supabase/functions/care-record-mcp/index.ts` が成功（型検査のみ、実ランタイムの接続・OAuth・業務処理は未実行）。合成 Edge / MCP 契約試験106/106、静的UI resourceのChromium 1280/390px合成ホスト試験10/10（読み取り、選択、版再確認、既存確認案、正規Webリンク、結果照会、状態変更/不明/ホスト拒否を含む）、変更ファイルLint成功。ブラウザ試験は `node --test scripts/testing/mcp-approval-queue-app.test.mjs` によるローカル候補検証であり、現行Edge CIのオフラインfixtureとは別。実ChatGPTホストの提供/本人確認/実行結果を証明していないため、新規公開判断は保留する。
+
+追加の操作検証：本人の勤怠・給与資料は既存の資料別照会許可画面へ案内し、Webで対応する事業所に切り替える旨を明示した（変更箇所の合成試験16/16）。MCP Appsは標準ホスト色と既存CareRecordライトトークンを使用し、ホストによるリンク開放が未対応・拒否の場合は正規URLの選択と本人による手動開放を案内する。ポップアップ権限を追加せず、合成sandboxでURL全選択と結果照会が継続できることを確認した。実ホストの表示・実機クリップボードと正式処理は未確認。

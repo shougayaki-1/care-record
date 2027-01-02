@@ -31,7 +31,7 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
   let handle;
   const priorDeno = Object.getOwnPropertyDescriptor(globalThis, 'Deno');
   Object.defineProperty(globalThis, 'Deno', { configurable: true, value: {
-    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return undefined; } },
+    env: { get: key => { assert.equal(key, 'APP_ORIGIN'); return 'https://fixture.invalid'; } },
     serve: handler => { assert.equal(handle, undefined); handle = handler; },
   } });
   t.after(() => {
@@ -103,9 +103,24 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     const unavailable = await capability('payroll', [{ data: [nonMember] }], 'unavailable', [workspaceCall]);
     const absent = await capability('payroll', [{ data: [] }], 'unavailable', [workspaceCall]);
     assert.deepEqual(unavailable, absent);
-    await capability('workspace', [{ data: [workspace] }], 'available', [workspaceCall]);
-    for (const purpose of ['record_import', 'record_review', 'shifts', 'attendance', 'payroll', 'statistics']) {
-      await capability(purpose, [{ data: [workspace] }], 'unverified', [workspaceCall]);
+    assert.equal(unavailable.web_url, 'https://fixture.invalid/app/profile');
+    assert.doesNotMatch(unavailable.message, /照会許可/);
+    const switchInstruction = /選択した事業所に切り替えてから確認/;
+    const selected = await capability('workspace', [{ data: [workspace] }], 'available', [workspaceCall]);
+    assert.match(selected.message, switchInstruction);
+    const paths = {
+      record_import: '/app/record', record_review: '/app/reports', shifts: '/app/shifts/manage',
+      attendance: '/app/attendance-v2/me/connector', payroll: '/app/attendance-v2/me/connector', statistics: '/app/statistics',
+    };
+    for (const [purpose, path] of Object.entries(paths)) {
+      const guidance = await capability(purpose, [{ data: [workspace] }], 'unverified', [workspaceCall]);
+      assert.equal(guidance.web_url, 'https://fixture.invalid' + path);
+      assert.match(guidance.message, switchInstruction);
+      if (purpose === 'attendance' || purpose === 'payroll') {
+        assert.match(guidance.message, /勤怠・給与データの照会許可/);
+        assert.match(guidance.message, /接続先・資料・許可の期限/);
+        assert.match(guidance.message, /全明細の参照を許可するものではありません/);
+      }
     }
     for (const reply of [{ data: null }, { data: [workspace, workspace] }, { data: [workspace, null] },
       { reject: 'private_marker' }, { error: { code: '42501', message: 'private_marker' } }]) {
@@ -113,12 +128,15 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     }
     const alertsCall = ['get_mcp_business_alert_status', { p_organization_id: organization }];
     for (const enabled of [true, false]) {
-      await capability('business_alerts', [{ data: [workspace] },
+      const guidance = await capability('business_alerts', [{ data: [workspace] },
         { data: { enabled, frequency: 'daily', pending_reports: false, unassigned_shifts: false } }],
       'available', [workspaceCall, alertsCall]);
+      assert.equal(guidance.web_url, 'https://fixture.invalid/app/profile');
+      assert.match(guidance.message, switchInstruction);
     }
-    await capability('business_alerts', [{ data: [workspace] }, { error: { message: 'private_marker' } }],
+    const failedAlert = await capability('business_alerts', [{ data: [workspace] }, { error: { message: 'private_marker' } }],
       'unverified', [workspaceCall, alertsCall], true);
+    assert.match(failedAlert.message, switchInstruction);
     await capability('business_alerts', [{ data: [workspace] }, { data: null }],
       'unverified', [workspaceCall, alertsCall], true);
     const before = rpcCalls.length;
