@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex,nofollow">
+<title>CareRecord 操作ガイド</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./guides.js"></script>
+<script defer src="./screens.js"></script>
+<script defer src="./app.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">手順へ移動</a>
+<header class="header">
+<button class="iconbutton mobileMenu" data-do="menu" aria-label="ガイドの目次" aria-expanded="false" aria-controls="sidebar" data-icon="menu"></button>
+<a class="brand" href="#break/1" aria-label="CareRecord 操作ガイド ホーム">
+<svg viewBox="0 0 36 36" width="35" height="35" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="10" fill="#196fea"/><path fill="white" d="M15 8h6v7h7v6h-7v7h-6v-7H8v-6h7z"/><path d="m21 26 3 3 6-7" stroke="#196fea" stroke-linejoin="round" fill="none" stroke-width="5"/><path d="m21 26 3 3 6-7" stroke="white" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<span>CareRecord</span><b>操作ガイド</b></a>
+<button id="searchButton" data-do="find"><span data-icon="search"></span><span>やりたいことや困りごとで検索</span><kbd>/</kbd></button>
+<div class="rightTools"><button class="plain" data-do="saved"><span data-icon="bookmark"></span><span>保存したガイド</span></button><button class="iconbutton" data-do="help" title="ガイドの使い方" aria-label="ガイドの使い方" data-icon="help"></button></div>
+</header>
+<div id="backdrop" hidden></div>
+<aside id="sidebar" aria-label="ガイドの目次"></aside>
+<main id="content" tabindex="-1"></main>
+<dialog id="finder" aria-label="操作ガイドを検索">
+<form id="findForm">
+<span data-icon="search"></span><input id="query" aria-label="検索語" placeholder="例：先月の記録が出ない" autocomplete="off" type="search" maxlength="100">
+<button type="button" class="iconbutton" data-do="close" aria-label="検索を閉じる" data-icon="x"></button>
+</form>
+<div id="choices"></div>
+<div id="results"></div></dialog>
+<dialog id="info" aria-labelledby="infoTitle"></dialog>
+<div class="toast" id="toast" role="status"></div>
+<div class="sr" id="spoken" aria-live="polite"></div>
+<noscript>操作の練習にはJavaScriptを有効にしてください。</noscript>
+</body></html>
