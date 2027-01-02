@@ -9,7 +9,7 @@ export function candidateReviewHtml(appOrigin?: string): string {
   } catch { /* Do not offer an unverified review link. */ }
   return `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI取込候補の確認</title><style>
-:root{color-scheme:light;font:14px/1.55 system-ui,sans-serif;color:var(--color-text-primary,#202124);background:var(--color-background-primary,#fff)}*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:19px;margin:0 0 8px}h2{font-size:16px;margin:12px 0}h3{font-size:14px;margin:6px 0}p{margin:6px 0;overflow-wrap:anywhere}.muted{color:var(--color-text-secondary,#5f6368)}.row{padding:12px 0;border-top:1px solid var(--color-border-secondary,#dadce0);overflow-wrap:anywhere}.choice{display:flex;gap:12px;align-items:center;min-height:44px}.choice input{width:20px;height:20px;accent-color:var(--color-ring-info,#2255cc)}button{min-height:44px;font:inherit;color:inherit;background:transparent;border:1px solid var(--color-border-primary,#80868b);border-radius:999px;padding:8px 16px;margin:4px 6px 4px 0;cursor:pointer}button.primary{color:var(--color-text-inverse,#fff);background:var(--color-background-inverse,#2255cc);border-color:transparent}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--color-ring-info,#2255cc);outline-offset:3px}textarea{width:100%;font:inherit;color:inherit;background:transparent;min-height:48px;border:1px solid var(--color-border-primary,#80868b);border-radius:8px;padding:8px;resize:vertical}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}details{padding:6px 0}
+:root{color-scheme:light dark;font:14px/1.55 system-ui,sans-serif;color:var(--color-text-primary,light-dark(#202124,#e8eaed));background:var(--color-background-primary,light-dark(#fff,#202124))}*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:19px;margin:0 0 8px}h2{font-size:16px;margin:12px 0}h3{font-size:14px;margin:6px 0}p{margin:6px 0;overflow-wrap:anywhere}.muted{color:var(--color-text-secondary,var(--color-text-primary,light-dark(#5f6368,#bdc1c6)))}.row{padding:12px 0;border-top:1px solid var(--color-border-secondary,light-dark(#dadce0,#5f6368));overflow-wrap:anywhere}.choice{display:flex;gap:12px;align-items:center;min-height:44px}.choice input{width:20px;height:20px;accent-color:var(--color-ring-info,#2255cc)}button{min-height:44px;font:inherit;color:inherit;background:transparent;border:1px solid var(--color-border-primary,#80868b);border-radius:999px;padding:8px 16px;margin:4px 6px 4px 0;cursor:pointer}button.primary{color:var(--color-text-inverse,#fff);background:var(--color-background-inverse,#2255cc);border-color:transparent}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--color-ring-info,#2255cc);outline-offset:3px}textarea{width:100%;font:inherit;color:inherit;background:transparent;min-height:48px;border:1px solid var(--color-border-primary,#80868b);border-radius:8px;padding:8px;resize:vertical}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}details{padding:6px 0}
 </style><main><h1>AI取込候補の確認</h1><p id="notice" role="status" aria-live="polite">候補を確認しています…</p><section id="view"></section></main><script>
 'use strict';
 const origin=${JSON.stringify(origin)}, notice=document.getElementById('notice'), view=document.getElementById('view');
@@ -24,6 +24,18 @@ const pageValid=(p,a)=>p?.status==='pending_list'&&Array.isArray(p.items)&&integ
 let linkFallback=new Set(),confirmed=new Set(),pageStale=false;
 let host=null,cap={},ready=false,disposed=false,received=false,busy=false,seq=0,input=null,page=null,chosen=new Set(),details=new Map();
 const pending=new Map();
+// Only semantic color values, never arbitrary host CSS or external assets.
+const hostColorKeys=['--color-background-primary','--color-text-primary','--color-text-secondary','--color-background-inverse','--color-text-inverse','--color-border-primary','--color-border-secondary','--color-ring-info'];
+let hostTheme=null,hostColors={};
+function applyHostContext(ctx){
+ if(ctx?.theme==='dark'||ctx?.theme==='light')hostTheme=ctx.theme;
+ if(ctx?.styles?.variables&&typeof ctx.styles.variables==='object')hostColors=ctx.styles.variables;
+ const ok=k=>typeof hostColors[k]==='string'&&hostColors[k].length<=200&&!/var\\s*\\(|^\\s*(inherit|initial|unset|revert(?:-layer)?|currentcolor)\\s*$/i.test(hostColors[k])&&CSS.supports('color',hostColors[k]);
+ const base=ok(hostColorKeys[0])&&ok(hostColorKeys[1]),inverse=ok(hostColorKeys[3])&&ok(hostColorKeys[4]);
+ const style=document.documentElement.style;style.colorScheme=hostTheme??'light dark';
+ for(const k of hostColorKeys){style.removeProperty(k);if(base&&ok(k)&&(!k.endsWith('-inverse')||inverse))style.setProperty(k,hostColors[k])}
+}
+
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=String(txt);if(cls)e.className=cls;return e}
 function send(m){if(!disposed)window.parent.postMessage({jsonrpc:'2.0',...m},host&&host!=='null'?host:'*')}
 function req(method,params){return new Promise((resolve,reject)=>{const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(new Error('timeout'))},15000);pending.set(id,{resolve,reject,timer});send({id,method,params})})}
@@ -75,11 +87,12 @@ window.addEventListener('message',e=>{
  if(m.id!==undefined&&!m.method&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);clearTimeout(p.timer);if(!ready)host=e.origin;m.error?p.reject():p.resolve(m.result);return}
  if(!ready)return;if(m.method==='ping'&&m.id!==undefined){send({id:m.id,result:{}});return}
  if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;pending.forEach(p=>{clearTimeout(p.timer);p.reject()});pending.clear();input=null;page=null;chosen.clear();details.clear();confirmed.clear();linkFallback.clear();view.replaceChildren();notice.textContent='表示を終了しました。';return}
+ if(m.method==='ui/notifications/host-context-changed'){applyHostContext(m.params);return}
  if(received)return;
  if(m.method==='ui/notifications/tool-input'&&!input){const a=m.params?.arguments;if(uuid(a?.organization_id)&&(!a.candidate_id||uuid(a.candidate_id)))input=a;else{received=true;notice.textContent='対象を確認できません。'}return}
  if(m.method==='ui/notifications/tool-cancelled'){received=true;notice.textContent='照会を中止しました。';return}
  if(m.method==='ui/notifications/tool-result'){received=true;const r=m.params?.structuredContent;if(!input||m.params?.isError){notice.textContent='照会できません。正常な0件とは異なります。';return}if(input.candidate_id){if(!detail(r,input.candidate_id)){notice.textContent='照会結果を確認できません。';return}details.set(input.candidate_id,r)}else{if(!pageValid(r,input)){notice.textContent='一覧を取得できません。正常な0件とは異なります。';return}page=r}notice.textContent='候補と正式記録は別です。確認する候補を選択してください。';render()}
 });
-(async()=>{if(window.parent===window){notice.textContent='会話内でご利用ください。';return}try{const r=await req('ui/initialize',{appInfo:{name:'CareRecord candidate review',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'});if(r?.protocolVersion!=='2026-01-26')throw Error('unsupported');cap=r.hostCapabilities??{};ready=true;send({method:'ui/notifications/initialized',params:{}});if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:Math.ceil(document.body.scrollHeight)}})).observe(document.body)}catch{notice.textContent='このホストでは操作画面を利用できません。会話の結果を確認してください。'}})();
+(async()=>{if(window.parent===window){notice.textContent='会話内でご利用ください。';return}try{const r=await req('ui/initialize',{appInfo:{name:'CareRecord candidate review',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'});if(r?.protocolVersion!=='2026-01-26')throw Error('unsupported');cap=r.hostCapabilities??{};applyHostContext(r.hostContext);ready=true;send({method:'ui/notifications/initialized',params:{}});if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:Math.ceil(document.body.scrollHeight)}})).observe(document.body)}catch{notice.textContent='このホストでは操作画面を利用できません。会話の結果を確認してください。'}})();
 </script></html>`;
 }
