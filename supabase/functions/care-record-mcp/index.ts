@@ -16,6 +16,7 @@ import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-appr
 import { myOverviewSelector, myOverviewUri, readMyOverview } from '../_shared/mcp-my-overview.ts';
 import { myOverviewHtml } from '../_shared/mcp-my-overview-app.ts';
 import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
+import { readClientRecordForm } from '../_shared/mcp-client-record-form.ts';
 import { recordEntryGuidance, recordWorkflowGuidance, editProposalReviewUrl, editReceiptGuidance } from '../_shared/mcp-record-workflow.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
 import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
@@ -339,10 +340,14 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
 
     server.registerTool('get_record_form', {
       title: 'サービス提供記録のフォームを取得',
-      description: '紙の記録を読み取る前に、取込先の既定フィールドID・選択肢を取得します。利用者固有の正式記録フォームではありません。新規作成・正式提出はCareRecordで行います。',
-      inputSchema: z.object({ organization_id: uuid }),
+      description: 'client_idを指定すると権限内の利用者固有の記録フォームを取得します。省略時は従来の紙資料取込用既定フォームを取得します。新規作成・正式提出はCareRecordで行います。',
+      inputSchema: z.object({ organization_id: uuid, client_id: uuid.optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
-    }, async ({ organization_id }) => observeMcpTool('get_record_form', async () => {
+    }, async ({ organization_id, client_id }) => observeMcpTool('get_record_form', async () => {
+      if (client_id !== undefined) {
+        const output = await readClientRecordForm(client_id, appOrigin, () => supabase.rpc('get_mcp_record_form', { p_org: organization_id, p_client: client_id }));
+        return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+      }
       const workspaces = await readFormDependency(formWorkspaces, () => supabase.rpc('list_mcp_workspaces'));
       // Both IDs have been validated; UUID hex letter case doesn't change identity.
       const organizationId = organization_id.toLowerCase();

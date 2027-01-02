@@ -62,6 +62,25 @@ test('record workflow entry uses existing RPCs and truthful state receipts', asy
   const form = await call('get_record_form', { organization_id: org }, { data: [{ id: org, name: '合成' }] }, { data: [] });
   assert.equal(form.record_creation.web_url, origin + '/app/record');
   assert.match(form.record_creation.message, /利用者固有の正式記録フォームではありません/);
+  const custom = { id: 'note', label: '合成備考', type: 'text', required: true, hasDetail: true, detailLabel: '合成補足', internal: 'not exposed' };
+  const selected = { organization_id: org, client_id: client };
+  const customResult = await call('get_record_form', selected, { data: { client_id: client, schema: [custom, {id:'travel_time', label:'時間',type:'time',required:false}] } });
+  const { internal: _internal, ...visible } = custom;
+  assert.deepEqual(customResult.form, [visible]);
+  assert.equal(customResult.source, 'client');
+  assert.equal(customResult.formal_write_supported, false);
+  assert.equal(customResult.web_url, origin + '/app/record/' + client);
+  assert.deepEqual(rpcCalls.at(-1), ['get_mcp_record_form', {p_org:org,p_client:client}]);
+  const defaults = await call('get_record_form', selected, { data: { client_id: client, schema: null } });
+  assert.equal(defaults.source, 'default');
+  assert.ok(defaults.form.length > 0);
+  const empty = await call('get_record_form', selected, { data: { client_id: client, schema: [] } });
+  assert.equal(empty.source, 'client');
+  assert.deepEqual(empty.form, []);
+  for (const outcome of [{data:null},{data:{client_id:report,schema:null}},{data:{client_id:client,schema:[custom,custom]}},{data:{client_id:client,schema:[{...custom,type:'unsupported'}]}},{error:{message:'synthetic_sensitive'}},{reject:'synthetic_sensitive'}]) {
+    await assert.rejects(call('get_record_form', selected, outcome), /既定フォームで代用しない/);
+    assert.equal(outcomeQueue.length,0);
+  }
   for (const [status, next] of [['draft','edit_or_submit_draft'], ['pending','web_review_or_edit'], ['remanded','web_correct_and_resubmit'], ['approved','propose_correction'], ['unknown','web_check_status']]) {
     const record = { id: report, client_id: client, status, current_version: 3, values: { field: 'synthetic' } };
     const out = await call('get_record', args, { data: record });

@@ -36,7 +36,7 @@ export function withSupabase(options, handler) {
   return request => handler(request, { supabase: Object.freeze({
     async rpc(name, ...args) {
       rpcCalls.push([name, ...args]);
-      assert.ok(['list_mcp_workspaces', 'get_mcp_self_staff_names', 'get_mcp_record', 'get_mcp_record_edit_template', 'prepare_mcp_record_edit', 'get_mcp_record_edit_result'].includes(name));
+      assert.ok(['list_mcp_workspaces', 'get_mcp_self_staff_names', 'get_mcp_record_form', 'get_mcp_record', 'get_mcp_record_edit_template', 'prepare_mcp_record_edit', 'get_mcp_record_edit_result'].includes(name));
       const next = outcomeQueue.shift();
       assert.ok(next, 'unexpected or implicitly retried RPC');
       if (next.reject) throw new Error(next.reject);
