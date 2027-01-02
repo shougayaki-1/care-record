@@ -57,6 +57,46 @@ test('tracked form and workspace entries distinguish a denied or unavailable rea
     assert.equal(outcomeQueue.length, 0);
   }
 
+  await t.test('public manual guidance reuses published content without RPC or query echo', async () => {
+    const before = rpcCalls.length;
+    for (const [query, guide, path] of [
+      ['先月の記録が出ない', 'past', '/app/reports'],
+      ['MCPで承認案が出ない', 'mcp-approval-help', '/app/settings?tab=ai&feature=report-transition'],
+      ['規程条件の設定先', 'work-payroll-setting-help', '/app/attendance-v2/settings'],
+    ]) {
+      const { result } = await (await invoke([], 'search_manual', { query })).json();
+      const output = result.structuredContent;
+      assert.equal(output.source, 'public-manual');
+      assert.equal(output.current_state, 'unverified');
+      assert.equal(output.guides[0].guide_id, guide);
+      assert.ok(output.guides[0].web_links.some(link => link.url === 'https://fixture.invalid' + path));
+      assert.equal(output.guides[0].manual_url, `https://fixture.invalid/manual#${guide}/1`);
+      assert.deepEqual(JSON.parse(result.content[0].text), output);
+      if (guide === 'mcp-approval-help') {
+        assert.deepEqual(output.guides[0].suggested_check, { tool: 'get_workspace_capabilities', purpose: 'record_review' });
+        assert.ok(output.guides[0].web_links.some(link => link.url === 'https://fixture.invalid/app/reports?status=unapproved'));
+      }
+    }
+    const { result } = await (await invoke([], 'search_manual', { query: 'synthetic-unknown-person-xyz' })).json();
+    assert.equal(result.structuredContent.guides.length, 0);
+    assert.equal(result.structuredContent.match_status, 'no_match');
+    assert.doesNotMatch(result.content[0].text, /synthetic-unknown-person-xyz/);
+    for (const [screen_id, expected] of [['settings.ai', 'mcp-approval-help'], ['settings.attendance', 'work-payroll-setting-help']]) {
+      const { result: { structuredContent } } = await (await invoke([], 'search_manual', { query: screen_id })).json();
+      assert.deepEqual(structuredContent.guides.map(guide => guide.guide_id), [expected]);
+    }
+    for (const [query, guideId, path] of [['接続済みAIアプリ', 'mcp-approval-help', '/app/ai-connections'], ['職員詳細', 'work-payroll-setting-help', '/app/staff']]) {
+      const { result: { structuredContent } } = await (await invoke([], 'search_manual', { query })).json();
+      const guide = structuredContent.guides.find(item => item.guide_id === guideId);
+      assert.ok(guide?.web_links.some(link => link.url === 'https://fixture.invalid' + path));
+    }
+    await assert.rejects(invoke([], 'search_manual', { query: ' ' }), { name: 'ZodError' });
+    await assert.rejects(invoke([], 'search_manual', {}), { name: 'ZodError' });
+    await assert.rejects(invoke([], 'search_manual', { query: 'x', screen_id: 'settings.ai' }), { name: 'ZodError' });
+    await assert.rejects(invoke([], 'search_manual', { query: 'MCP', organization_id: organization }), { name: 'ZodError' });
+    assert.equal(rpcCalls.length, before);
+  });
+
   await t.test('a valid membership still permits exactly the own-staff hint lookup and publishes the same form', async () => {
     for (const names of [['合成職員'], null]) {
       const before = rpcCalls.length;

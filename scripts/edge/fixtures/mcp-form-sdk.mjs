@@ -11,7 +11,7 @@ export class McpServer {
 
   registerTool(name, config, run) {
     const candidate = name === 'submit_record_candidate' || name === 'submit_record_candidates_batch';
-    if (!candidate && name !== 'get_record_form' && name !== 'list_workspaces' && name !== 'get_workspace_capabilities') return;
+    if (!candidate && name !== 'get_record_form' && name !== 'list_workspaces' && name !== 'get_workspace_capabilities' && name !== 'search_manual') return;
     assert.ok(!this.tools.has(name));
     assert.deepEqual(config.annotations, { readOnlyHint: !candidate, openWorldHint: false, destructiveHint: false });
     this.tools.set(name, args => run(config.inputSchema.parse(args)));

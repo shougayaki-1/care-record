@@ -12,6 +12,7 @@ import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
+import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
 import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
   parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
@@ -179,9 +180,19 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     const server = new McpServer(
       { name: 'care-record-import', version: '0.1.0' },
       {
-        instructions: '事業所は list_workspaces で本人に所属するものから選び、必要に応じて get_workspace_capabilities で確認済み範囲と正規案内を確認してください。機能の利用可否や外部AI提供条件を推測しないでください。Web案内ではMCPで選択した事業所へ切り替えてから確認してください。候補・変更案と正式処理は別です。確認URLが返された場合はCareRecordで本人が確認し、結果照会で完了を確認してください。勤怠の許可済み資料は get_attendance_review の指定用途・資料のみ確認できます。添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
+        instructions: '公開手順・設定先は search_manual で検索できます。個人名や記録内容を検索語に含めず、現在値・利用可否は既存の許可済み照会で確認してください。事業所は list_workspaces で本人に所属するものから選び、必要に応じて get_workspace_capabilities で確認済み範囲と正規案内を確認してください。機能の利用可否や外部AI提供条件を推測しないでください。Web案内ではMCPで選択した事業所へ切り替えてから確認してください。候補・変更案と正式処理は別です。確認URLが返された場合はCareRecordで本人が確認し、結果照会で完了を確認してください。勤怠の許可済み資料は get_attendance_review の指定用途・資料のみ確認できます。添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
       },
     );
+
+    server.registerTool('search_manual', {
+      title: '操作手順・設定先を探す',
+      description: '公開マニュアルの手順と正規リンクを検索します。個人名や記録内容を含めない一般的な検索語を使用してください。画面別のおすすめを探す場合は query に公開ガイドの画面ID（例 settings.ai または settings.attendance）を指定してください。現在の事業所設定・権限・記録・給与条件は取得しません。必要なら get_workspace_capabilities と既存の許可済み照会を使用してください。',
+      inputSchema: z.strictObject({ query: z.string().max(200).regex(/\S/u, '検索語または公開ガイドの画面IDを指定してください。') }),
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async ({ query }) => observeMcpTool('search_manual', async () => {
+      const output = searchManualGuidance(query, appOrigin);
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+    }));
 
     server.registerTool('get_attendance_review', {
       title: '勤怠の許可済み資料を確認',
