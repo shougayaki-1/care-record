@@ -1,0 +1,46 @@
+{
+  "source_set": {
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0
+  },
+  "marker_set": {
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0
+  },
+  "screen_source_set": {
+    "missing": 0,
+    "extra": 0,
+    "duplicates": 0
+  },
+  "ui_files": 238,
+  "marker_candidates": 1843,
+  "audited_file_status": {
+    "カバー": 157,
+    "追補": 56,
+    "対象外": 25
+  },
+  "unconfirmed_files": 0,
+  "per_file_count_mismatch": 0,
+  "marker_join_mismatch": 0,
+  "route_source_kinds": {
+    "handler": 16,
+    "public_html": 4,
+    "page": 54
+  },
+  "classified_source_routes": 74,
+  "user_url_screens": 58,
+  "non_screen_endpoints_or_files": 16,
+  "prior_route_operation_groups": 646,
+  "scope_note": "Marker join proves classification of the containing file; it does not prove semantic equivalence of every runtime behavior.",
+  "git_reproduced": true,
+  "commit": "0e3afff1e95911ed2e338be1b6733374df2b1a03",
+  "negative_tests_rejected": [
+    "remove audited file",
+    "duplicate file receipt",
+    "remove marker receipt",
+    "remove screen coverage",
+    "change per-file marker count"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "commit": "0e3afff1e95911ed2e338be1b6733374df2b1a03",
+  "typescript": "5.9.3",
+  "ui_files": 238,
+  "candidate_markers": 1843,
+  "definition": "tracked src/**/*.tsx or jsx excluding *.test.*, *.stories.*, src/test/*; JSX opening or self closing matching finite predicate in scan-markers.cjs; offsets in UTF-16 code units"
+}
