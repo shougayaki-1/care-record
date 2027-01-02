@@ -156,11 +156,11 @@ function difference(current:number,previous:number) {
   return (current>previous?'＋':'')+duration(current-previous);
 }
 
-export function PeriodOverview({staff,period,start,end,operations,enabled,canConfigure,onDay,ruleSettingsHref}:{
+export function PeriodOverview({staff,period,start,end,operations,enabled,canConfigure,onDay,ruleSettingsHref,reason,onReasonChange}:{
   staff:WorkStaff;period:WorkPeriod;start:string;end:string;operations:WorkOperations;enabled:boolean;
   canConfigure:boolean;onDay:(date:string)=>void;ruleSettingsHref?:string;
+  reason:string;onReasonChange:(reason:string)=>void;
 }) {
-  const [reason,setReason] = useState('');
   const confirm = useConfirm();
   const last = period.history[0];
   const action = last ? '訂正後の勤務を締める' : '勤務を締める';
@@ -201,7 +201,7 @@ export function PeriodOverview({staff,period,start,end,operations,enabled,canCon
       {last && !last.current && <Alert severity="warning">締め後に変更があります。{ready && period.workedSeconds !== null &&
         <>前回との差　{difference(period.workedSeconds,last.workedSeconds)}</>}</Alert>}
       {enabled && ready && !last?.current && <>
-        {last && <AppTextField required label="締め直す理由" value={reason} onChange={e=>setReason(e.target.value)}
+        {last && <AppTextField required label="締め直す理由" value={reason} onChange={e=>onReasonChange(e.target.value)}
           slotProps={{htmlInput:{maxLength:500}}}/>}
         <Stack alignItems="flex-start">
           <AppButton disabled={operations.disabled || Boolean(last && !reason.trim())} onClick={()=>void seal()}>{action}</AppButton>

@@ -63,6 +63,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   const params = useSearchParams();
   const [linkAccount] = useState(() => params?.get('link'));
   const [search, setSearch] = useState('');
+  const [createdStaff, setCreatedStaff] = useState<string | null>(null);
   const [ordering, setOrdering] = useState(false);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -189,6 +190,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
         await fetchData();
         if (!session.aborted && result.staffId) {
           setSearch('');
+          if (editId === null) setCreatedStaff(result.staffId);
           select(result.staffId);
         }
     } catch (e) {
@@ -295,13 +297,24 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   };
 
   const list = <Stack spacing={1.5}>
-    <Typography component="h2" variant="subtitle1">現場スタッフ名簿</Typography>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
+      <Stack direction="row" alignItems="baseline" useFlexGap flexWrap="wrap" gap={1}>
+        <Typography component="h2" variant="subtitle1">現場スタッフ名簿</Typography>
+        <Typography role="status" variant="body2" color="text.secondary">{visibleStaff.length}名</Typography>
+      </Stack>
+      <AppButton startIcon={<AddIcon />} disabled={isFetching || !!loadError || saving} onClick={handleOpenAdd}
+        variant="outlined">スタッフを追加</AppButton>
+    </Stack>
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" gap={1.5}>
       <AppTextField label="氏名・役職・勤務形態で検索" type="search" value={search} sx={{ maxWidth: '26rem' }}
         onChange={e => setSearch(e.target.value)} />
       {!!archivedStaff.length && <SwitchField checked={showArchived} label="非表示の職員も表示"
         onChange={e => setShowArchived(e.target.checked)} />}
-      <Typography role="status" variant="body2">{visibleStaff.length}名</Typography>
+    </Stack>
+    <Stack direction="row" gap={1} useFlexGap flexWrap="wrap" alignItems="center">
+      <AppButton variant="text" intent="secondary" aria-expanded={ordering} onClick={() => setOrdering(!ordering)}>名簿の管理</AppButton>
+      {ordering && <AppButton variant="outlined" intent="secondary" onClick={() => setOpenPositionDialog(true)}>役職プリセット</AppButton>}
+      {currentOrg.role === 'owner' && !person && <AppButton variant="text" href="/app/staff/attendance">所属を管理</AppButton>}
     </Stack>
     {ordering && <Typography variant="body2" color="text.secondary">
       {term ? '表示順を変更するには検索をクリアしてください。' : '矢印で変えた順序はシフトやPDFに反映されます。'}
@@ -313,7 +326,10 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
           const name = distinctLabel(staff, staffList);
           return <Stack key={staff.id} component="li" direction="row" alignItems="center" useFlexGap flexWrap="wrap">
             <AppButton variant="text" aria-label={name + 'の職員詳細'} data-person-row={staff.id}
-              aria-pressed={selected === staff.id} onClick={() => select(staff.id)} endIcon={<ChevronRightIcon />}>
+              aria-pressed={selected === staff.id} onClick={() => {
+                if (createdStaff !== staff.id) setCreatedStaff(null);
+                select(staff.id);
+              }} endIcon={<ChevronRightIcon />}>
               <Box component="span" sx={{ textAlign: 'left', flex: 1 }}>
                 <Typography component="span" display="block">{name}</Typography>
                 <Typography component="span" variant="body2" color="text.secondary">
@@ -341,13 +357,6 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
       <PeopleViewNavigation />
       <PageBody maxWidth={false} data-directory-scroll sx={{ container: 'staff / inline-size' }}>
         <Stack spacing={2}>
-          <Stack direction="row" gap={1} useFlexGap flexWrap="wrap" alignItems="center"
-            sx={{ '@container staff (max-width: 46rem)': { display: person ? 'none' : 'flex' } }}>
-            <AppButton startIcon={<AddIcon />} disabled={isFetching || !!loadError || saving} onClick={handleOpenAdd}>スタッフを追加</AppButton>
-            <AppButton variant="text" intent="secondary" aria-expanded={ordering} onClick={() => setOrdering(!ordering)}>名簿の管理</AppButton>
-            {ordering && <AppButton variant="outlined" intent="secondary" onClick={() => setOpenPositionDialog(true)}>役職プリセット</AppButton>}
-            {currentOrg.role === 'owner' && !person && <AppButton variant="text" href="/app/staff/attendance">所属を管理</AppButton>}
-          </Stack>
           {loadError != null ? <Alert severity="error" action={needsSignIn ? <RecoveryLogoutButton /> :
             <AppButton size="small" intent="secondary" onClick={() => void fetchData()}>名簿を再試行</AppButton>}>
             {needsSignIn ? 'スタッフ名簿を確認するには、再ログインしてください。' : 'スタッフ名簿を読み込めませんでした。'}
@@ -356,13 +365,17 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
               {bindable ? distinctLabel(bindable, accountList) + 'と紐付ける職員を選んでください。' : '未連携のアカウントを確認できません。'}
             </Alert>}
             {selected && !person && <Alert severity="warning">指定した職員を確認できません。名簿から選び直してください。</Alert>}
-            <PeopleDirectory list={list} selected={person?.id ?? ''} title={label} onClose={() => select('')}>
+            <PeopleDirectory list={list} selected={person?.id ?? ''} title={label} onClose={() => {
+              setCreatedStaff(null);
+              select('');
+            }}>
               {access.error != null && <Alert severity="warning" action={<AppButton variant="text" onClick={access.refetch}>再試行</AppButton>}>
                 勤怠と給与の担当範囲を確認できませんでした。
               </Alert>}
               {person && currentOrg.role !== 'owner' && !targetedAccess && !access.error &&
                 <Typography role="status" color="text.secondary" variant="body2">この職員の勤怠・給与の担当範囲を確認中...</Typography>}
               {person && <StaffDetails key={person.id} org={currentOrg} staff={person} access={targetedAccess}
+                newlyRegistered={createdStaff === person.id}
                 membershipId={accountList.find(row => row.id === person.user_id)?.membershipId}
                 onEdit={section => handleOpenEdit(person, section)}
                 onArchive={() => person.archived_at ? handleRestore(person.id) : handleArchive(person.id, person.name)}

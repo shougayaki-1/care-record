@@ -14,7 +14,7 @@ import {
   type RecalculationSelection, type RecalculationView,
 } from '@/app/actions/attendanceRecalculation';
 
-type Props = { initial: RecalculationSelection; originalMonth: string | null; payrollList?: string };
+type Props = { initial: RecalculationSelection; originalMonth: string | null; payrollList?: string; workReturn?: string };
 type Period = RecalculationView['periods'][number];
 const root = '/app/attendance-v2';
 const actionSize = { minHeight: 44 };
@@ -93,8 +93,9 @@ export default function Recalculation(props: Props) {
   );
 }
 
-function Selection({ organizationId, initial, originalMonth, payrollList = '' }: Props & { organizationId: string }) {
+function Selection({ organizationId, initial, originalMonth, payrollList = '', workReturn }: Props & { organizationId: string }) {
   const [query, setQuery] = useState(initial);
+  const [returnToWork, setReturnToWork] = useState(workReturn);
   const { day, effect, staff } = query;
   const scope = JSON.stringify(query);
   const request = useRef<string | null>(null);
@@ -108,10 +109,16 @@ function Selection({ organizationId, initial, originalMonth, payrollList = '' }:
   const view = data?.scope === scope ? data.view : null;
 
   function choose(next: RecalculationSelection) {
+    // Selecting the current target again is not a new task. Retain the
+    // validated return coordinates and any outstanding request for it.
+    if (next.staff === staff && next.day === day && next.effect === effect) return;
     setMessage(null);
     setFailure(null);
     request.current = null;
     setQuery(next);
+    // Changing the subject/date/effect is a new task, so do not carry an
+    // unrelated closing-period or payroll-row position into that selection.
+    setReturnToWork(undefined);
     const params = new URLSearchParams(payrollList);
     params.set('kind', next.effect);
     params.set('day', next.day);
@@ -160,7 +167,7 @@ function Selection({ organizationId, initial, originalMonth, payrollList = '' }:
     view.periods.length ? previousDay(view.periods[0].end).slice(0, 7) : day.slice(0, 7)
   );
   const destination = effect === 'time'
-    ? root + '/work?staff=' + staff + '&day=' + day
+    ? returnToWork ?? (root + '/work?staff=' + staff + '&day=' + day)
     : root + '/payroll?staff=' + staff + '&month=' + month + (payrollList ? '&' + payrollList : '');
   return (
     <>

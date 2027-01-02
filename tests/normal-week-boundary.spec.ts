@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
-import { approveInternal, chooseWorkDay, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
+import { approveInternal, chooseWorkDay, chooseWorkMode, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -47,6 +47,7 @@ test('週をまたぐ内勤の週超過が一致しないときだけ締めを�
     await choose('2026-08-08');
     await openWorkDisclosure(page, '勤務がなかった日を確定');
     await page.getByRole('button', { name: 'この日を非勤務にする', exact: true }).click();
+    await chooseWorkMode(page, '期間締め');
     await expect(held).toBeVisible();
     await page.reload();
     await expect(held).toBeVisible();
@@ -65,6 +66,7 @@ test('週をまたぐ内勤の週超過が一致しないときだけ締めを�
     await page.getByLabel(/^補完・訂正の理由/).fill('合成試験　退勤は15時と確認');
     await page.getByRole('button', { name: '訂正を反映', exact: true }).click();
     await expect(page.getByTestId('day-worked')).toHaveText('実働 6時間');
+    await chooseWorkMode(page, '期間締め');
     await expect(held).toHaveCount(0);
     await expect(page.getByTestId('work-total')).toHaveText('対象期間の実働 42時間');
     await openWorkDisclosure(page, '時間外・深夜・休日・休暇の内訳');
@@ -74,6 +76,7 @@ test('週をまたぐ内勤の週超過が一致しないときだけ締めを�
     await expect(page.getByText('締め済み（第1版）')).toBeVisible();
     await page.reload();
     await expect(page.getByText(/現在の締め.*第1版.*実働 42時間/)).toBeVisible();
+    await chooseWorkDay(page, period.day);
     await expect(page.getByTestId('internal-review')).toContainText('承認済み');
   });
 });

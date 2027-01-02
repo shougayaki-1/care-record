@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { clickMenu, generateUser, registerClient, registerStaff, setupNewOrg } from './helpers';
 import { approveVisit, client } from './helpers/normal-sources';
-import { openWork, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
+import { openWork, setupWorkRules, openWorkDisclosure, chooseWorkMode, chooseWorkDay } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -50,6 +50,7 @@ test('承認後に休憩中の提供が判明し、内勤の訂正と締め直�
     await openWork(page, work);
     await approve([['12:00', '13:00']]);
     await expect(page.getByTestId('day-worked')).toHaveText('実働 8時間');
+    await chooseWorkMode(page, '期間締め');
     await page.getByRole('button', { name: '勤務を締める', exact: true }).click();
     await confirm.click();
     await expect(page.getByText('締め済み（第1版）')).toBeVisible();
@@ -74,7 +75,9 @@ test('承認後に休憩中の提供が判明し、内勤の訂正と締め直�
     await expect(page.getByText(/休憩の記録を確認してください/)).toBeVisible();
     await expect(page.getByTestId('day-worked')).toHaveText('反映済み 8時間15分');
     await expect(page.getByRole('link', { name: '原本を開く' })).toHaveCount(2);
+    await chooseWorkMode(page, '期間締め');
     await expect(reseal).toHaveCount(0);
+    await chooseWorkDay(page, day);
     await returnLink.click();
     await expect(page.getByRole('heading', { name: '内勤の承認・差戻し', exact: true })).toBeFocused();
   });
@@ -92,6 +95,7 @@ test('承認後に休憩中の提供が判明し、内勤の訂正と締め直�
     await expect(returnLink).toHaveCount(0);
     await expect(rest).toBeVisible();
     await expect(page.getByTestId('day-worked')).toHaveText('実働 8時間15分');
+    await chooseWorkMode(page, '期間締め');
     await openWorkDisclosure(page, '時間外・深夜・休日・休暇の内訳');
     await expect(page.getByText(/日超 15分/)).toBeVisible();
     await page.getByLabel(/^締め直す理由/).fill('合成試験　休憩と実働を照合');
@@ -101,6 +105,7 @@ test('承認後に休憩中の提供が判明し、内勤の訂正と締め直�
     await page.reload();
     await expect(page.getByText(/現在の締め.*第2版.*実働 8時間15分/)).toBeVisible();
     await expect(page.getByText(/過去の締め.*第1版.*実働 8時間/)).toBeVisible();
+    await chooseWorkDay(page, day);
     await expect(rest).toBeVisible();
   });
 });

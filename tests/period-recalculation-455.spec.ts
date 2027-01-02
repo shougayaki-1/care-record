@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { clickMenu, generateUser, registerStaff, setupNewOrg } from './helpers';
-import { openDateRange } from './helpers/normal-work';
+import { openDateRange, chooseWorkMode, chooseWorkDay } from './helpers/normal-work';
 import { localAttendanceFixture } from './localAttendanceFixture';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
@@ -43,12 +43,14 @@ test('通常の内勤承認を自動で反映し、再計算しても実働を�
     await expect.poll(() => run(inspect), { timeout: 60_000 }).toBe('held|-|0|t');
 
     await clickMenu(page, '勤怠管理');
+    await chooseWorkMode(page, '勤務実績');
     await openDateRange(page);
     await page.getByLabel('期間開始', { exact: true }).fill(day);
     await page.getByLabel('期間終了（当日を含む）', { exact: true }).fill(day);
     await page.getByRole('button', { name: 'この期間を表示', exact: true }).click();
     await expect(page).toHaveURL(url => url.searchParams.get('start') === day);
     await page.getByRole('button', { name: actor.name, exact: true }).click();
+    await chooseWorkDay(page, day);
     const review = page.getByTestId('internal-review').filter({ hasText: actor.name });
     await expect(review).toContainText('承認待ち');
     await review.getByRole('button', { name: '内勤を承認', exact: true }).click();
@@ -66,7 +68,9 @@ test('通常の内勤承認を自動で反映し、再計算しても実働を�
       and actor_id=:'operator' and action_type='attendance.recalculation.requested' and outcome='success';`)).toBe('1');
     expect(run(inspect)?.split('|').slice(0, 3)).toEqual(['current', '3600', '1']);
     await page.getByRole('link', { name: '勤怠管理に戻る' }).click();
-    await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/work' && url.searchParams.get('day') === day);
+    await expect(page).toHaveURL(url => url.pathname === '/app/attendance-v2/work' && url.searchParams.get('day') === day
+      && url.searchParams.get('start') === day && url.searchParams.get('end') === new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
+      && url.searchParams.get('workMode') === 'actuals');
     await expect(page.getByTestId('day-worked')).toContainText('実働');
   } finally {
     expect(run(`
