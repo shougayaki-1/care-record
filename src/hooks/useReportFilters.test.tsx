@@ -4,9 +4,9 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useReportFilters } from './useReportFilters';
 
-const navigation = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
+const navigation = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
+  useRouter: () => ({ replace: navigation.replace, push: navigation.push }),
   useSearchParams: () => navigation.params,
 }));
 
@@ -190,6 +190,26 @@ describe('saved report filters', () => {
     expect(restored.result.current).toMatchObject({ startDate: '2026-12-01', endDate: '2026-12-31' });
     act(() => restored.result.current.setStartDate('2026-12-02'));
     expect(restored.result.current.isCurrentMonth).toBe(false);
+  });
+
+  it('keeps the exact explicitly transferred search in both modes, including unapproved and shift context', () => {
+    navigation.params = new URLSearchParams('clientId=client-a&status=unapproved&from=&to=2026-10-20&order=asc&orderBy=client_name&shiftId=shift-a');
+    const hook=renderHook(() => useReportFilters(options));
+    const expected={filterClientId:'client-a',filterStatus:'all',onlyPending:true,startDate:'',endDate:'2026-10-20',order:'asc',orderBy:'client_name',filterShiftId:'shift-a'};
+    expect(hook.result.current).toMatchObject(expected);
+    navigation.push.mockClear();
+    const priorReplaces=navigation.replace.mock.calls.length;
+    act(() => hook.result.current.switchMode(true));
+    // The outstanding canonical replace must not race this explicit push.
+    act(() => vi.runOnlyPendingTimers());
+    expect(navigation.replace.mock.calls.length).toBe(priorReplaces);
+    navigation.params=new URL(navigation.push.mock.lastCall![0],'https://example.test').searchParams;
+    hook.rerender();
+    expect(hook.result.current).toMatchObject({...expected,isExportView:true,ready:true});
+    act(() => hook.result.current.switchMode(false));
+    navigation.params=new URL(navigation.push.mock.lastCall![0],'https://example.test').searchParams;
+    hook.rerender();
+    expect(hook.result.current).toMatchObject({...expected,isExportView:false,ready:true});
   });
 
   it('keeps export preferences independent and never inherits the pending switch', () => {

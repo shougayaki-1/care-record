@@ -7,7 +7,6 @@ import { distinctLabel } from '@/features/attendance/settings';
 
 export const areas = [
   { id: 'basic', label: '基本', words: '事業所名 基本情報 名称' },
-  { id: 'attendance', label: '勤怠・給与規則', words: '法定休日 振替 代休 休暇 勤務規則 週 起算日 時間外 上限 適用開始日 有給' },
   { id: 'rules', label: '記録・統計', words: '提供記録 予実 参考 割増 割り増し 深夜 時間外 労働時間ルール サービス種別 スタッフ役割 シフト 区間' },
   { id: 'google', label: 'Google連携', words: '外部連携 Google グーグル ドライブ フォルダ カレンダー 同期 Drive Calendar' },
   { id: 'ai', label: 'AI連携', words: '外部連携 AIアプリ MCP 利用許可' },
@@ -29,7 +28,12 @@ type Props = {
   canManageStaff: boolean;
   canManagePayroll: boolean;
   canManageWork: boolean;
+  canOpenPayrollSettings: boolean;
   canManageAccounts: boolean;
+  specialistReturn?: string;
+  staffLoading: boolean;
+  staffError: boolean;
+  navigationDisabled: boolean;
   staff: StaffOption[] | null;
   integrations: readonly { id: string; label: string }[];
   onSelect: (area: Area, integration?: string) => void;
@@ -38,14 +42,21 @@ type Props = {
 
 const normalize = (text: string) => text.trim().normalize('NFKC').toLocaleLowerCase('ja');
 
-export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, canManageWork, canManageAccounts,
-  staff, integrations, onSelect, onReadWork }: Props) {
+export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, canManageWork, canOpenPayrollSettings, canManageAccounts,
+  specialistReturn, staffLoading, staffError, navigationDisabled, staff, integrations, onSelect, onReadWork }: Props) {
   const [query, setQuery] = useState('');
   const term = normalize(query);
   const words = term.split(/\s+/u);
   const matches = (text: string) => words.every(word => normalize(text).includes(word));
-  const results = tabs.filter(tab => matches(tab.label + ' ' + tab.words +
-    (tab.id === 'attendance' && owner ? ' 運用設定 雇用主 承認 所属' : '')));
+  const results = tabs.filter(tab => matches(tab.label + ' ' + tab.words));
+  const specialist = [
+    ...(owner ? [{ label: '勤怠・給与の運用', words: '設定 事業所 雇用主 承認 運用', href: '/app/attendance-v2/settings?settingsPane=office' }] : []),
+    ...(canManageWork ? [
+      { label: '正式な勤務規則', words: '勤怠 給与 設定 勤務規則 法定休日 週 起算日 時間外 上限 適用開始日', href: '/app/attendance-v2/settings/work' },
+      { label: '休日・休暇・上限', words: '勤怠 給与 設定 日付別休日 法定休日 振替 代休 休暇 有給 勤務上限', href: '/app/attendance-v2/settings/work?settingsPane=individual' },
+    ] : []),
+    ...(canOpenPayrollSettings ? [{ label: '給与条件', words: '勤怠 給与 設定 雇用契約 時給 月給 日給 締日 締め日 単価 手当', href: '/app/attendance-v2/settings/payroll' }] : []),
+  ].filter(item => matches(item.label + ' ' + item.words));
   const controls = tabs.some(tab => tab.id === 'ai')
     ? integrations.filter(item => matches('外部連携 AIアプリ MCP ' + item.label)) : [];
   const target = personAreas.find(row => row.words.test(term));
@@ -56,8 +67,9 @@ export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, 
   // Use only the current office's already authorized selector. Neither
   // keystrokes nor a search result mount a payroll or roster loader.
   const candidates = term && permitted ? staff?.filter(row => names.every(word => normalize(row.name).includes(word))) ?? [] : [];
-  const pendingCandidates = (target || !results.length && !controls.length) && permitted && staff == null && canManageWork;
-  const count = results.length + controls.length + candidates.length;
+  const mayReadStaff = Boolean((target || !results.length && !controls.length && !specialist.length) && permitted && canManageWork);
+  const pendingCandidates = mayReadStaff && staff == null;
+  const count = results.length + specialist.length + controls.length + candidates.length;
   const choose = (area: Area, integration?: string) => {
     setQuery('');
     onSelect(area, integration);
@@ -72,11 +84,14 @@ export function SettingsSearch({ tabs, owner, canManageStaff, canManagePayroll, 
       <Typography variant="body2" role="status">{count || pendingCandidates ? '設定の候補　' + count + '件' : '一致する設定はありません'}</Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
         {results.map(tab => <AppButton key={tab.id} variant="outlined" onClick={() => choose(tab.id)}>{tab.label}</AppButton>)}
+        {specialist.map(item => <AppButton key={item.href} variant="outlined" disabled={navigationDisabled}
+          href={item.href + (specialistReturn ? (item.href.includes('?') ? '&' : '?') + specialistReturn : '')}>{item.label}</AppButton>)}
         {controls.map(item => <AppButton key={item.id} variant="outlined" onClick={() => choose('ai', item.id)}>
           AIアプリ　{item.label}
         </AppButton>)}
-        {pendingCandidates && <AppButton variant="outlined" onClick={onReadWork}>勤務規則と職員別の設定を表示</AppButton>}
-        {candidates.map(row => <AppButton key={row.id} variant="outlined"
+        {mayReadStaff && <AppButton variant="outlined" loading={staffLoading} disabled={staffLoading} onClick={onReadWork}>{pendingCandidates ? '職員名の候補を確認' : '職員名の候補を再確認'}</AppButton>}
+        {mayReadStaff && staffError && <Typography color="error" variant="body2" role="status">職員名を確認できませんでした。もう一度お試しください。</Typography>}
+        {candidates.map(row => <AppButton key={row.id} variant="outlined" disabled={navigationDisabled}
           href={'/app/staff?' + new URLSearchParams({ staff: row.id, pane: target?.pane ?? 'basic' })}>
           {distinctLabel(row, staff ?? [])}の{target?.label ?? '基本情報'}
         </AppButton>)}

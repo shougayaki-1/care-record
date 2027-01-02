@@ -6,7 +6,7 @@ import type { ComponentProps } from 'react';
 import type { ShiftCalendarViewer } from '@/components/shifts/ShiftCalendarViewer';
 import type { ShiftFormModal } from '@/components/shifts/ShiftFormModal';
 import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
-import type { ShiftListItem } from '@/features/shifts/types';
+import type { ShiftListItem, ShiftPatternData } from '@/features/shifts/types';
 import type { useShiftData } from '@/hooks/useShiftData';
 import { convertToCalendarEvents } from '@/utils/shiftHelper';
 
@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   params: new URLSearchParams(), gotoDate: vi.fn(), push: vi.fn(), replace: vi.fn(),
   calendarReady: true,
   rows: [] as ShiftListItem[],
+  patterns: [] as ShiftPatternData[],
+  preview: vi.fn(), generate: vi.fn(),
   roster: [] as { id: string; name: string }[],
   manageStaff: true,
   view: 'all', create: 'all', edit: 'all', delete: 'all',
@@ -55,11 +57,11 @@ vi.mock('@/app/actions/shift', () => ({
   updateShift: state.update, updateShiftTimeOnly: state.time,
   toggleCancelShift: state.cancel, deleteShift: state.remove,
   createShift: vi.fn(), createShiftPattern: vi.fn(), deleteShiftPattern: vi.fn(), updateShiftPattern: vi.fn(),
-  generateShiftsForMonth: vi.fn(), previewShiftsForMonth: vi.fn(), deleteShiftsBatch: vi.fn(),
+  generateShiftsForMonth: state.generate, previewShiftsForMonth: state.preview, deleteShiftsBatch: vi.fn(),
 }));
 vi.mock('@/hooks/useShiftData', () => ({
   useShiftData: (options: Parameters<typeof useShiftData>[0]) => { state.dataOptions = options; return ({
-    rawShifts: state.rows, patterns: [], events: convertToCalendarEvents(state.rows), clients: [], staffs: state.roster, currentStaffId: null,
+    rawShifts: state.rows, patterns: state.patterns, events: convertToCalendarEvents(state.rows), clients: [], staffs: state.roster, currentStaffId: null,
     initialLoading: false, isFetching: state.shiftRead === 'loading',
     shiftListFailure: state.shiftRead === 'failed' ? { cause: new Error('read failed') } : null,
     unsyncedCount: state.count, masterDataStatus: state.masterStatus, unsyncedCountStatus: state.countStatus, fetchUnsyncedCount: state.fetchCount, setUnsyncedCount: vi.fn(),
@@ -74,11 +76,14 @@ vi.mock('@/hooks/useSyncProgress', () => ({
   }),
 }));
 
+// The shared calendar rendering is exercised by real-browser Storybook.
+// This page test checks the actual month selection/confirmation callbacks.
+vi.mock('@/components/shifts/ShiftCalendarViewer', () => ({ ShiftCalendarViewer: () => null }));
 import ShiftManagePage from './page';
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  state.params = new URLSearchParams(); state.rows = [];
+  state.params = new URLSearchParams(); state.rows = []; state.patterns = [];
   state.calendarReady = true;
   state.roster = []; state.manageStaff = true;
   state.shiftRead = 'ready';
@@ -242,6 +247,37 @@ it('uses the authorized staff id and original month, filters locally and opens t
   expect(state.calendar!.events).toEqual([]);
   expect(screen.queryByRole('link', { name: '職員情報に戻る' })).toBeNull();
   expect(screen.queryByText(/件の予定/)).toBeNull();
+});
+it('returns a new staff-origin link to the exact selected authorized staff and month', async () => {
+  cleanup();
+  state.params = new URLSearchParams(`shiftTab=byStaff&calendarMonth=2026-12&from=staff&staff=${staffId}&originStaff=${staffId}&originMonth=2026-11`);
+  state.roster = [{ id: staffId, name: '合成職員' }];
+  const view = render(<ShiftManagePage />);
+  await act(async () => {});
+  expect(screen.getByRole('link', { name: '職員情報に戻る' }).getAttribute('href'))
+    .toBe(`/app/staff?staff=${staffId}&pane=basic&month=2026-11`);
+  // Malformed new origin must not silently fall back to another target/old return.
+  state.params.set('originMonth', 'not-a-month');
+  await act(async () => view.rerender(<ShiftManagePage />));
+  expect(screen.queryByRole('link', { name: '職員情報に戻る' })).toBeNull();
+});
+
+it('moves the real calendar to the successfully generated month, not the prior viewing month', async () => {
+  cleanup();
+  state.params = new URLSearchParams('shiftTab=patterns&month=2026-12&calendarMonth=2026-09');
+  state.patterns = [{ id: 'p', client_id: 'client', title: '合成予定', start_time: '09:00:00', end_time: '10:00:00',
+    rrule: 'FREQ=WEEKLY;BYDAY=MO', clients: null, shift_pattern_staffs: [] }];
+  state.preview.mockResolvedValue({ ok: true, data: { total: 1, details: [{ title: '合成予定', count: 1, isOvernight: false }],
+    occurrences: [{ key: 'p::2026-12-07', day: '2026-12-07', title: '合成予定',
+      startAt: '2026-12-07T00:00:00.000Z', endAt: '2026-12-07T01:00:00.000Z', isOvernight: false }] } });
+  state.generate.mockResolvedValue({ ok: true, data: { count: 1, updated: 0, skipped: 0, failed: 0 } });
+  render(<ShiftManagePage />);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '展開プレビュー' })); });
+  expect(state.generate).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '確定してカレンダーに展開' })); });
+  expect(state.generate).toHaveBeenCalledExactlyOnceWith('org-1', '2026-12');
+  expect(state.calendar!.initialDate).toBe('2026-12-01');
+  expect(state.dataOptions!.activeTab).toBe('fullCalendar');
 });
 it.each([staffId, 'all', 'invalid', staffId + '&staff=' + staffId])('does not widen an unavailable staff link (%s)', async value => {
   cleanup();

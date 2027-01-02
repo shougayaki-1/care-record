@@ -66,8 +66,9 @@ export const clickMenu = async (page: Page, name: string) => {
     'ロール・権限': 'ロール・権限',
   };
   const view = views[name];
+  const settings = name === '事業所設定' || name === '勤怠・給与設定';
   const link = page.getByRole('navigation', { name: '業務メニュー' })
-    .getByRole('link', { name: view ? '職員・アカウント管理' : name, exact: true });
+    .getByRole('link', { name: view ? '職員・アカウント管理' : settings ? '設定' : name, exact: true });
   // The closing dialog can still hide both navigation variants from the
   // accessibility tree. Wait for its exit before choosing the mobile path.
   await expect(menuButton.or(link).first()).toBeVisible({ timeout: 30_000 });
@@ -78,6 +79,24 @@ export const clickMenu = async (page: Page, name: string) => {
   await link.click();
   if (href?.startsWith('/')) {
     await expect(page).toHaveURL(url => `${url.pathname}${url.search}` === href, { timeout: 30_000 });
+  }
+  if (settings) {
+    const attendanceSettings = '/app/attendance-v2/settings';
+    if (name === '事業所設定') {
+      expect(href).toBe('/app/settings');
+      await expect(page).toHaveURL(url => url.pathname === '/app/settings');
+    } else {
+      // An organization manager opens the common settings entrance first;
+      // specialist-only accounts must land directly in their allowed editor.
+      expect(href).toMatch(/^\/app\/(settings|attendance-v2\/settings)$/);
+      if (href === '/app/settings') {
+        const target = page.getByRole('main').getByRole('link', { name: '勤怠・給与設定', exact: true });
+        await expect(target).toBeVisible();
+        await expect(target).toHaveAttribute('href', attendanceSettings);
+        await target.click();
+      }
+      await expect(page).toHaveURL(url => url.pathname === attendanceSettings);
+    }
   }
   if (view) {
     const target = page.getByRole('navigation', { name: '職員・アカウント管理', exact: true })

@@ -10,6 +10,7 @@ const fixture = vi.hoisted(() => ({
   organization: 'synthetic-org-a',
 }));
 
+vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => null }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({ currentOrg: { id: fixture.organization }, loading: false }),

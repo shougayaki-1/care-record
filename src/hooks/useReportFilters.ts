@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 
@@ -58,7 +58,7 @@ function resolveFilters(params: URLSearchParams, saved: Preferences | undefined,
     filters.onlyPending = false;
   }
   if (params.has('status')) {
-    filters.onlyPending = params.get('status') === 'unapproved' && !isExportView;
+    filters.onlyPending = params.get('status') === 'unapproved';
     if (filters.onlyPending) filters.filterStatus = 'all';
   }
   if (params.get('period') === 'current_month') {
@@ -74,10 +74,10 @@ function resolveFilters(params: URLSearchParams, saved: Preferences | undefined,
     if (params.has('from')) filters.startDate = date.safeParse(params.get('from')).data ?? defaults(isExportView).startDate;
     if (params.has('to')) filters.endDate = date.safeParse(params.get('to')).data ?? '';
   }
-  if (isExportView) filters.onlyPending = false;
-  // Legacy saved links/preferences could carry both conditions. The old query
-  // always prioritized pending-only, so preserve its effective selection.
-  else if (filters.onlyPending) filters.filterStatus = 'all';
+  // Both work modes may explicitly share this exact list filter. Keep the
+  // independent export default (approved) for the standalone export entry.
+  // Legacy saved preferences with both conditions prioritize pending-only.
+  if (filters.onlyPending) filters.filterStatus = 'all';
   if (params.has('order')) filters.order = preferencesSchema.shape.order.safeParse(params.get('order')).data ?? 'desc';
   if (params.has('orderBy')) filters.orderBy = preferencesSchema.shape.orderBy.safeParse(params.get('orderBy')).data ?? 'start_at';
   filters.filterShiftId = params.get('shiftId') || null;
@@ -112,6 +112,7 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
   const filters = ready ? state.filters : defaults(isExportView);
   const canonicalQuery = queryFor(filters, isExportView);
   const synchronized = ready && (state.query === query || canonicalQuery === query);
+  const replaceTimer = useRef<number | null>(null);
 
   useEffect(() => {
     if (!key) return;
@@ -134,8 +135,15 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
       window.localStorage.setItem(key, JSON.stringify(preferencesSchema.parse(filters)));
     } catch { /* Storage may be blocked or full; URL filters remain usable. */ }
     if (canonicalQuery === query) return;
-    const timer = window.setTimeout(() => router.replace(`/app/reports?${canonicalQuery}`, { scroll: false }), 0);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => {
+      replaceTimer.current = null;
+      router.replace(`/app/reports?${canonicalQuery}`, { scroll: false });
+    }, 0);
+    replaceTimer.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      if (replaceTimer.current === timer) replaceTimer.current = null;
+    };
   }, [synchronized, key, filters, canonicalQuery, query, router]);
 
   const update = (patch: Partial<Filters>) => {
@@ -145,6 +153,13 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
 
   return {
     ...filters, ready: synchronized, isExportView,
+    switchMode: (exportView: boolean) => {
+      // A user can switch immediately after editing a filter, before its
+      // scheduled canonical replace. Do not let that replace undo the mode.
+      if (replaceTimer.current !== null) window.clearTimeout(replaceTimer.current);
+      replaceTimer.current = null;
+      router.push(`/app/reports?${queryFor(filters, exportView)}`);
+    },
     reportReturnToken: synchronized && searchParams.getAll('reportReturn').length === 1 ? searchParams.get('reportReturn') : null,
     setFilterClientId: (filterClientId: string) => update({ filterClientId }),
     setFilterStatus: (filterStatus: string) => update({ filterStatus: preferencesSchema.shape.filterStatus.parse(filterStatus), ...pendingPatch(filterStatus === 'pending') }),

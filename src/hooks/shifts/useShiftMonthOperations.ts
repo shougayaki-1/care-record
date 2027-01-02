@@ -18,47 +18,53 @@ type Options = ShiftOperationFeedback & {
     currentOrg: { id: string } | null;
     targetMonth: string;
     mastersReady: boolean;
-    onGenerated: () => void;
+    onGenerated: (month: string) => void;
     runUnsyncedSyncLoop: () => Promise<boolean>;
 };
 
 /** Preview is read-only. Only the confirmation callback creates the month's shifts. */
 export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady, showToast, onRefresh, onGenerated, runUnsyncedSyncLoop }: Options) {
     const [failures, setFailures] = useState<FailedGeneration | null>(null);
-    const [generating, setGenerating] = useState(false);
+    const [writing, setGenerating] = useState(false);
     const [clearDialogOpen, setClearDialogOpen] = useState(false);
-    const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
     const [clearMode, setClearMode] = useState<ShiftClearMode>('unmodified');
-    const [previewDetails, setPreviewDetails] = useState<ShiftMonthPreview | null>(null);
+    const [preview, setPreview] = useState<{ org: string; month: string; details: ShiftMonthPreview | null } | null>(null);
+    const currentPreview = preview?.org === currentOrg?.id && preview?.month === targetMonth ? preview : null;
+    // Invalidate the previous selection before rendering, including when returning
+    // to a month later. A late reply can only update its own still-current request.
+    if (preview && !currentPreview) setPreview(null);
+    const previewDetails = currentPreview?.details ?? null;
+    const previewDialogOpen = previewDetails !== null;
+    const generating = writing || Boolean(currentPreview && !previewDetails);
     const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null);
 
     const handleCalculatePreview = async () => {
-        if (!currentOrg) return;
-        setGenerating(true);
+        if (!currentOrg || generating) return;
+        const request = { org: currentOrg.id, month: targetMonth, details: null };
+        setPreview(request);
         try {
-            const res = await readActionResult(previewShiftsForMonth(currentOrg.id, targetMonth));
-            setPreviewDetails(res);
-            setPreviewDialogOpen(true);
+            const res = await readActionResult(previewShiftsForMonth(request.org, request.month));
+            setPreview(value => value === request ? { ...request, details: res } : value);
         } catch (e) {
             console.error(e);
+            setPreview(value => value === request ? null : value);
             showToast(getActionErrorMessage(e, '計算処理に失敗しました'), 'error');
-        } finally {
-            setGenerating(false);
         }
     };
 
     const executeGenerate = async () => {
-        if (!currentOrg || !mastersReady) return;
-        setPreviewDialogOpen(false);
+        if (!currentOrg || !mastersReady || !currentPreview || !currentPreview.details || generating) return;
+        const { org, month } = currentPreview;
+        setPreview(null);
         setFailures(null);
         setGenerating(true);
         try {
-            const res = await readActionResult(generateShiftsForMonth(currentOrg.id, targetMonth));
+            const res = await readActionResult(generateShiftsForMonth(org, month));
             setGenerating(false);
-            onGenerated();
+            onGenerated(month);
             const resultSummary = `新規${res.count}件 / 更新${res.updated}件 / 編集済みスキップ${res.skipped}件 / 失敗${res.failed}件`;
             if (res.failed > 0) {
-                setFailures({ org: currentOrg.id, month: targetMonth, count: res.failed, details: res.failureDetails ?? [] });
+                setFailures({ org, month, count: res.failed, details: res.failureDetails ?? [] });
                 showToast(resultSummary, 'warning');
             } else {
                 showToast(`${resultSummary}。続けてGoogleカレンダーへ同期します。`, 'success');
@@ -138,7 +144,7 @@ export function useShiftMonthOperations({ currentOrg, targetMonth, mastersReady,
         generationFailures: failures && failures.org === currentOrg?.id && failures.month === targetMonth ? failures : null,
         dismissGenerationFailures: () => setFailures(null),
         generating, syncProgress, clearDialogOpen, previewDialogOpen, clearMode, previewDetails,
-        setClearMode, closeClear: () => setClearDialogOpen(false), closePreview: () => setPreviewDialogOpen(false),
+        setClearMode, closeClear: () => setClearDialogOpen(false), closePreview: () => setPreview(null),
         openClear: () => { setClearMode('unmodified'); setClearDialogOpen(true); },
         handleCalculatePreview, executeGenerate, executeClearMonthShifts,
     };

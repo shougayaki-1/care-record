@@ -24,6 +24,7 @@ import type { DatesSetArg } from '@fullcalendar/core';
 import { checkManagementPermission, checkShiftPermission } from '@/utils/permissions';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { staffReturnHref } from '@/features/people/staffLocation';
 import { shiftContext, shiftMonth, shiftRulesPath, shiftTab } from '@/features/shifts/rulesNavigation';
 import type { ShiftManageTab as TabId } from '@/features/shifts/manageTypes';
 import { useShiftEditing } from '@/hooks/shifts/useShiftEditing';
@@ -87,6 +88,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     const calendarRef = useRef<FullCalendar>(null);
     const handledShiftParamRef = useRef<string | null>(null);
     const calendarInitializedRef = useRef(false);
+    const generatedCalendarMonth = useRef<string | null>(null);
     const [isPending, startTransition] = useTransition();
 
     const shiftIds = searchParams.getAll('shiftId');
@@ -191,8 +193,9 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
 
     useEffect(() => {
         if (currentOrg?.effectivePermissions.shifts.view !== 'all' || awaitingStaff) return;
-        if (!calendarRef.current && restoredCalendarMonth && activeTab !== 'patterns') {
-            const [year, month] = restoredCalendarMonth.split('-').map(Number);
+        const requestedMonth = generatedCalendarMonth.current ?? restoredCalendarMonth;
+        if (!calendarRef.current && requestedMonth && activeTab !== 'patterns') {
+            const [year, month] = requestedMonth.split('-').map(Number);
             void fetchData(!initialLoading, { start: new Date(year, month - 1, 1), end: new Date(year, month, 1) });
         } else void fetchData(!initialLoading);
     }, [currentOrg, activeTab, selectedStaffId, selectedClientId, currentStaffId, masterDataStatus,
@@ -207,6 +210,7 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
             setShowingWeek(weekly);
         }
         setDetailId('');
+        generatedCalendarMonth.current = null;
         if (!calendarInitializedRef.current) {
             calendarInitializedRef.current = true;
             // The rendered grid can include days beyond the initially requested month.
@@ -222,7 +226,13 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     });
     const month = useShiftMonthOperations({
         currentOrg, targetMonth, mastersReady, showToast, onRefresh: () => fetchData(true),
-        onGenerated: () => setActiveTab('fullCalendar'), runUnsyncedSyncLoop,
+        onGenerated: month => {
+            generatedCalendarMonth.current = month;
+            setCalendarMonth(month);
+            calendarInitializedRef.current = false;
+            setDetailId('');
+            setActiveTab('fullCalendar');
+        }, runUnsyncedSyncLoop,
     });
     const { pdfGenerating, handleDownloadPdf, handleDownloadMatrixPdf } = useShiftPdfExport({
         calendarRef, currentOrg, activeTab, clients, staffs, rawShifts, selectedStaffId, selectedClientId, showToast,
@@ -257,13 +267,19 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
     const canDeleteShift = canUseOrgWideTabs && checkShiftPermission(currentOrg.effectivePermissions, 'delete', true);
     const fixedStaff = matchedStaff?.id === linkedStaff && searchParams.get('from') === 'staff'
         && checkManagementPermission(currentOrg.effectivePermissions, 'staffs') ? matchedStaff : undefined;
+    // New staff-origin links name the precise authorized target/month. Old
+    // links retain their previous return contract; malformed new metadata must not fall back.
+    const hasStaffOrigin = searchParams.has('originStaff') || searchParams.has('originMonth');
+    const staffReturn = fixedStaff ? (hasStaffOrigin
+        ? staffReturnHref(searchParams, fixedStaff.id)
+        : `/app/staff?staff=${fixedStaff.id}&pane=work${restoredCalendarMonth ? '&month=' + restoredCalendarMonth : ''}`) : null;
 
     return (
         <PageLayout>
             <PageBody maxWidth={false} sx={{ position: 'relative' }}>
                 <PageHeader title="シフト管理" actions={<>
-                    {fixedStaff && <AppButton LinkComponent={Link} variant="text"
-                        href={`/app/staff?staff=${fixedStaff.id}&pane=work${restoredCalendarMonth ? '&month=' + restoredCalendarMonth : ''}`}>職員情報に戻る</AppButton>}
+                    {staffReturn && <AppButton LinkComponent={Link} variant="text"
+                        href={staffReturn}>職員情報に戻る</AppButton>}
                     {canUseOrgWideTabs && checkManagementPermission(currentOrg.effectivePermissions, 'organization') &&
                         <AppButton variant="text" startIcon={<SettingsIcon />} onClick={() => router.push(shiftRulesPath(activeTab, targetMonth, calendarRef.current?.getApi().getDate()))}>勤務・記録ルール</AppButton>}
                     {canCreateShift && activeTab === 'fullCalendar' && (

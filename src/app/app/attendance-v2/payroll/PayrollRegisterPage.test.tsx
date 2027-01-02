@@ -7,13 +7,14 @@ import { yenScale } from '@/features/attendance/payroll/money';
 import type { Row } from '@/features/attendance/payroll/schema';
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { PayrollRegisterPage } from './PayrollRegisterPage';
+import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
 const mock = vi.hoisted(() => ({
-  org: 'one', role: 'owner', register: vi.fn(), target: vi.fn(), work: vi.fn(), apply: vi.fn(), confirm: vi.fn(),
+  org: 'one', role: 'owner', canRoster: true, register: vi.fn(), target: vi.fn(), work: vi.fn(), apply: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
   useWorkspace: () => ({
-    currentOrg: { id: mock.org, role: mock.role }, userId: 'viewer', status: 'ready',
+    currentOrg: { id: mock.org, role: mock.role, effectivePermissions: mock.canRoster ? FULL_PERMISSIONS : EMPTY_PERMISSIONS }, userId: 'viewer', status: 'ready',
   }),
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -63,6 +64,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mock.org = 'one';
   mock.role = 'owner';
+  mock.canRoster = true;
   mock.confirm.mockResolvedValue(true);
   mock.register.mockResolvedValue(ok({ enabled: true, rows: [other, row, missing] }));
   mock.target.mockResolvedValue(ok(target));
@@ -72,6 +74,35 @@ beforeEach(() => {
   go(payrollHref(scope));
 });
 afterEach(cleanup);
+
+describe('職員情報からの復帰', () => {
+  const origin = new URLSearchParams({ from: 'staff', originStaff: staffId, originMonth: '2026-12' });
+  it('keeps the exact authorized staff and original month across opening a payroll row', async () => {
+    go(payrollHref({ ...scope, staff: staffId }) + '&' + origin);
+    const rendered = render(<PayrollRegisterPage />);
+    const link = await screen.findByRole('link', { name: '職員情報に戻る' });
+    expect(parse(link).pathname).toBe('/app/staff');
+    expect(Object.fromEntries(parse(link).searchParams)).toEqual({ staff: staffId, pane: 'basic', month: '2026-12' });
+    fireEvent.click(screen.getAllByTestId('payroll-open-detail')[0]);
+    rendered.rerender(<PayrollRegisterPage />);
+    await screen.findByRole('link', { name: '職員情報に戻る' });
+    for (const [key, value] of origin) expect(new URLSearchParams(window.location.search).get(key)).toBe(value);
+    mock.canRoster = false;
+    rendered.rerender(<PayrollRegisterPage />);
+    expect(screen.queryByRole('link', { name: '職員情報に戻る' })).toBeNull();
+  });
+
+  it.each(['duplicate', 'absent', 'no roster permission'])('never offers the return for %s', async reason => {
+    const invalid = new URLSearchParams(origin);
+    if (reason === 'duplicate') invalid.append('originMonth', '2027-01');
+    if (reason === 'absent') invalid.set('originStaff', '40000000-0000-4000-8000-000000000099');
+    if (reason === 'no roster permission') mock.canRoster = false;
+    go(payrollHref(scope) + '&' + invalid);
+    render(<PayrollRegisterPage />);
+    await screen.findByRole('cell', { name: '確定 2,400円' });
+    expect(screen.queryByRole('link', { name: '職員情報に戻る' })).toBeNull();
+  });
+});
 
 describe('給与台帳と勤務原本', () => {
   it('keeps missing conditions, an actual zero, and a finalized amount distinct', async () => {

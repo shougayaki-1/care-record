@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SettingsPage from './page';
@@ -29,17 +28,7 @@ vi.mock('@/components/settings/McpImportSettings', () => ({ McpImportSettings: (
 } }));
 vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: vi.fn() }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access, getAttendanceSettings: state.office }));
-vi.mock('@/features/attendance/AttendanceNavigation', () => ({ OfficeChanged: React.createContext(null), useAttendancePermission: () => ({}) }));
-vi.mock('../attendance-v2/settings/payroll/PayrollSettingsPage', () => ({ PayrollSettingsPage: () => null }));
-vi.mock('../attendance-v2/settings/work/WorkSettingsEditor', () => ({
-    WorkSettingsEditor: ({ onStaffLoaded }: { onStaffLoaded?: (rows: {id: string; name: string}[]) => void }) => {
-        React.useEffect(() => {
-            state.work();
-            onStaffLoaded?.([{ id: 'staff', name: '合成職員' }]);
-        }, [onStaffLoaded]);
-        return <input aria-label="勤務規則" />;
-    },
-}));
+vi.mock('@/app/actions/attendanceWork', () => ({ readWorkSettings: state.work }));
 vi.mock('@/components/settings/McpRecordReadSettings', () => ({ McpRecordReadSettings: () => null }));
 vi.mock('@/components/settings/McpPersonSearchSettings', () => ({ McpPersonSearchSettings: () => null }));
 vi.mock('@/components/settings/McpShiftReadSettings', () => ({ McpShiftReadSettings: () => null }));
@@ -67,12 +56,14 @@ vi.mock('@/lib/supabase', () => {
 state.sections.mockResolvedValue({ ok: true, data: { staffRoles: [], serviceTypes: [], laborPremiumTypes: [] } });
 state.details.mockResolvedValue({ data: { google_folder_id: null, google_calendar_id: null } });
 state.access.mockResolvedValue({ ok: true, data: {} });
+state.work.mockResolvedValue({ ok: true, data: { staff: [{ id: 'staff', name: '合成職員' }] } });
 state.office.mockResolvedValue({ ok: true, data: { office: { version: 1, enabled: false, manualApproval: false, employerConfirmed: false }, groups: [], staff: [], members: [] } });
 afterEach(() => {
     cleanup();
     state.currentOrg.role = 'member';
     state.currentOrg.effectivePermissions.management.staffs = false;
     vi.clearAllMocks();
+    state.access.mockResolvedValue({ ok: true, data: {} });
 });
 
 it('returns only to the fixed management route and retains safe context across settings tabs', async () => {
@@ -200,11 +191,13 @@ it('shows authorized staff results by ID without mounting a payroll editor or pl
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '時給　合成' } });
     expect(state.work).not.toHaveBeenCalled();
     expect(state.office).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '勤務規則と職員別の設定を表示' }));
+    fireEvent.click(screen.getByRole('button', { name: '職員名の候補を確認' }));
     const target = await screen.findByRole('link', { name: '合成職員の雇用契約・給与条件' });
     expect(target.getAttribute('href')).toBe('/app/staff?staff=staff&pane=payroll');
     expect(JSON.stringify(state.router.replace.mock.calls)).not.toContain('合成');
     expect(state.sections).not.toHaveBeenCalled();
+    expect(state.work).toHaveBeenCalledExactlyOnceWith('test-org');
+    expect(state.router.replace).not.toHaveBeenCalled();
 });
 
 it('hides revoked sections and their search results before attempting any reads', async () => {
@@ -251,12 +244,69 @@ it('uses AI and Google tabs separately, retaining the selected AI editor and its
     const draft = screen.getByRole<HTMLInputElement>('textbox', { name: 'AI提供先' });
     fireEvent.change(draft, { target: { value: '合成入力' } });
     expect(state.details).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '設定する機能を変更' }));
     fireEvent.click(screen.getByRole('button', { name: 'シフト参照' }));
     expect(state.router.replace).toHaveBeenLastCalledWith('/app/settings?tab=ai&feature=shift-read', { scroll: false });
     fireEvent.click(screen.getByRole('tab', { name: 'Google連携' }));
     await waitFor(() => expect(state.details).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('tab', { name: 'AI連携' }));
     expect(state.router.replace).toHaveBeenLastCalledWith('/app/settings?tab=ai&feature=shift-read', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: '設定する機能を変更' }));
     fireEvent.click(screen.getByRole('button', { name: '記録送信' }));
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'AI提供先' }).value).toBe('合成入力');
+});
+
+it('links to specialist settings without mounting a duplicate editor and preserves a valid origin', async () => {
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=rules&shiftTab=patterns&month=2027-02&returnTo=https://example.test');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.queryByRole('tab', { name: '勤怠・給与規則' })).toBeNull();
+    expect(screen.getByRole('link', { name: '勤怠・給与設定' }).getAttribute('href'))
+        .toBe('/app/attendance-v2/settings?shiftTab=patterns&month=2027-02');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '法定休日' } });
+    expect(screen.getByRole('link', { name: '正式な勤務規則' }).getAttribute('href'))
+        .toBe('/app/attendance-v2/settings/work?shiftTab=patterns&month=2027-02');
+    expect(screen.getByRole('link', { name: '休日・休暇・上限' })).toBeTruthy();
+    expect(state.work).not.toHaveBeenCalled();
+    expect(state.office).not.toHaveBeenCalled();
+});
+
+it('opens only the existing authorized rules route from the old attendance tab', async () => {
+    state.params = new URLSearchParams('tab=attendance&returnTo=https://example.test');
+    state.access.mockResolvedValue({ ok: true, data: { work_settings: true } });
+    await act(async () => { render(<SettingsPage />); });
+    await waitFor(() => expect(state.router.replace).toHaveBeenCalledExactlyOnceWith('/app/attendance-v2/settings/work'));
+    expect(state.work).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab', { name: '勤怠・給与規則' })).toBeNull();
+});
+
+it('keeps general and limited payroll access separate instead of redirecting to inaccessible rules', async () => {
+    state.params = new URLSearchParams('tab=attendance');
+    state.access.mockResolvedValue({ ok: true, data: { any_payroll_manage: true } });
+    await act(async () => { render(<SettingsPage />); });
+    expect(await screen.findByText(/指定された勤務規則は現在の権限では編集できません/)).toBeTruthy();
+    expect(state.router.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: '勤怠・給与設定' }).getAttribute('href')).toBe('/app/attendance-v2/settings');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '給与条件' } });
+    expect(screen.getByRole('link', { name: '給与条件' }).getAttribute('href')).toBe('/app/attendance-v2/settings/payroll');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '法定休日' } });
+    expect(screen.queryByRole('link', { name: '正式な勤務規則' })).toBeNull();
+    expect(state.work).not.toHaveBeenCalled();
+});
+
+it('does not expose the specialist link or editor when no specialist permission was returned', async () => {
+    state.params = new URLSearchParams('tab=attendance');
+    await act(async () => { render(<SettingsPage />); });
+    expect(await screen.findByText(/指定された勤務規則は現在の権限では編集できません/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '勤怠・給与設定' })).toBeNull();
+    expect(state.router.replace).not.toHaveBeenCalled();
+    expect(state.work).not.toHaveBeenCalled();
+});
+
+it('does not replace the callback route with the retired attendance tab even for the owner', async () => {
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=attendance&success=calendar_connected');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.getByRole('tab', { name: 'Google連携' }).getAttribute('aria-selected')).toBe('true');
+    expect(state.router.replace).not.toHaveBeenCalled();
 });

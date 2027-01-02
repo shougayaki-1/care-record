@@ -38,11 +38,13 @@ type Props = {
     onEventResize?: (info: EventResizeDoneArg) => void; // ★追加：リサイズ完了時
     onDatesSet?: (info: DatesSetArg) => void;
     noEventsText?: string;
+    /** Compact fixed-month candidate calendar. Never shows saved-shift controls. */
+    monthPreview?: boolean;
 };
 
 export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
     calendarRef, events, initialView, initialDate, selectedEventId, showEventAction, headerToolbar, buttonText, selectable = false, editable = false,
-    onEventMount, onEventClick, onDateSelect, onEventDrop, onEventResize, onDatesSet, noEventsText
+    onEventMount, onEventClick, onDateSelect, onEventDrop, onEventResize, onDatesSet, noEventsText, monthPreview = false
 }, ref) => {
     const touch = useMediaQuery('(any-pointer: coarse), (hover: none)');
 
@@ -127,12 +129,12 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
         <Box ref={calendarRoot} sx={(theme) => ({
             display: 'flex',
             flexDirection: 'column',
-            height: { xs: '72vh', md: 'calc(100vh - 252px)' },
-            minHeight: { xs: 540, md: 620 },
+            height: monthPreview ? 'auto' : { xs: '72vh', md: 'calc(100vh - 252px)' },
+            minHeight: monthPreview ? 0 : { xs: 540, md: 620 },
             minWidth: 0,
             bgcolor: 'background.paper',
             '& .fc': {
-                height: '100%',
+                height: monthPreview ? 'auto' : '100%',
                 bgcolor: theme.palette.background.paper,
                 '--fc-button-text-color': theme.palette.text.primary,
                 '--fc-button-bg-color': theme.palette.background.paper,
@@ -211,7 +213,10 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
             },
             '& .fc-day-other .fc-daygrid-day-number': { color: theme.palette.text.disabled },
             '& .fc-daygrid-day.fc-day-today': { bgcolor: 'action.selected' },
-            '& .fc-daygrid-day-frame': { minHeight: 96 },
+            '& .fc-daygrid-day-frame': { minHeight: monthPreview ? 72 : 96 },
+            ...(monthPreview && { '& .fc-daygrid-event.shift-calendar-event.is-selected': {
+                outline: '2px solid', outlineColor: 'primary.dark', outlineOffset: -2,
+            } }),
             '& .fc-daygrid-event-harness': { marginInline: { xs: 0, md: '3px' } },
             // Soften the individually selectable shifts, not the calendar's grid cells.
             '& .fc-daygrid-event.shift-calendar-event': {
@@ -317,7 +322,7 @@ export const ShiftCalendarViewer = forwardRef<FullCalendar, Props>(({
                 dayMaxEvents={false}
                 expandRows={true}
                 handleWindowResize={true}
-                height="100%"
+                height={monthPreview ? 'auto' : '100%'}
                 noEventsText={noEventsText}
             />
         </Box>

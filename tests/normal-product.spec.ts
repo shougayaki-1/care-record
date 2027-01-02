@@ -68,7 +68,7 @@ test('通常ログインから提供・内勤・実給与期の締め、明細�
       await inviteWorker(admin, page, employee);
       await enter(admin, owner, 'work');
       await enter(page, employee, 'me');
-      await expect(page.getByRole('link', { name: /給与管理|勤怠管理|勤怠・給与設定/ })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /給与管理|勤怠管理|勤怠・給与設定|^設定$/ })).toHaveCount(0);
       await page.getByRole('link', { name: '外部連携の確認・停止' }).click();
       await expect(page.getByText('現在、照会できる資料や確認待ちの許可はありません。')).toBeVisible();
       await clickMenu(page, 'マイ勤怠');

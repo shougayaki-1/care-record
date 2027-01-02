@@ -4,9 +4,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { AttendanceSettingsPanels, AttendanceSettingsWorkspace } from './AttendanceSettingsWorkspace';
 import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
-const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers:vi.fn(), params: new URLSearchParams(), push: vi.fn(), org: 'office', canPayroll: true }));
+const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers:vi.fn(), params: new URLSearchParams(), push: vi.fn(), org: 'office', canPayroll: true, canGeneral: false }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params, useRouter: () => ({ push: mocks.push }) }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: mocks.org }, userId:'synthetic-user', status:'ready' }) }));
+vi.mock('@/context/WorkspaceContext', async () => {
+  const { FULL_PERMISSIONS, EMPTY_PERMISSIONS } = await import('@/utils/permissions');
+  return { useWorkspace: () => ({ currentOrg: { id: mocks.org, effectivePermissions: mocks.canGeneral ? FULL_PERMISSIONS : EMPTY_PERMISSIONS },
+    userId:'synthetic-user', status:'ready' }) };
+});
 vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: mocks.blockers }));
 vi.mock('@/features/attendance/AttendanceNavigation', async () => {
   const { createContext } = await import('react');
@@ -29,7 +33,7 @@ vi.mock('./payroll/PayrollSettingsPage', () => ({
     return <div>給与条件の編集</div>;
   },
 }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.params = new URLSearchParams(); mocks.org = 'office'; mocks.canPayroll = true; invalidateWorkspaceSession(); window.history.replaceState(null, '', '/'); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.params = new URLSearchParams(); mocks.org = 'office'; mocks.canPayroll = true; mocks.canGeneral = false; invalidateWorkspaceSession(); window.history.replaceState(null, '', '/'); });
 
 it('opens no editor on the landing and preserves existing work input through its item menu', () => {
   render(<AttendanceSettingsPanels org="office" owner canWork canPayroll />);
@@ -217,4 +221,32 @@ it('does not carry a prior blocker check across a workspace boundary or a fresh 
   render(<AttendanceSettingsWorkspace initialPane="payroll" payrollTarget={{staff:'example',month}}/>);
   expect(screen.queryByRole('button',{name:'給与設定の不足を確認'})).toBeNull();
   expect(mocks.blockers).toHaveBeenCalledTimes(2);
+});
+
+
+it.each([
+  ['shiftTab=patterns&month=2027-02&returnTo=https://example.test&staffId=private', 'シフト管理に戻る', '/app/shifts/manage?shiftTab=patterns&month=2027-02'],
+  ['from=report-export&clientId=private&returnTo=https://example.test', '帳票・出力に戻る', '/app/reports?view=export'],
+])('preserves the validated original ordinary settings return (%s)', (query, label, href) => {
+  mocks.canGeneral = true;
+  mocks.params = new URLSearchParams(query);
+  render(<AttendanceSettingsWorkspace initialPane="rules" />);
+  expect(screen.getByRole('link', {name: label}).getAttribute('href')).toBe(href);
+  expect(mocks.work).toHaveBeenCalledWith('rules');
+  expect(mocks.payroll).not.toHaveBeenCalled();
+});
+
+it.each(['shiftTab=patterns&month=2027-02', 'from=report-export'])('omits ordinary origins without current permission (%s)', query => {
+  mocks.canGeneral = false;
+  mocks.params = new URLSearchParams(query);
+  render(<AttendanceSettingsWorkspace />);
+  expect(screen.queryByRole('link', { name: /シフト管理に戻る|帳票・出力に戻る/ })).toBeNull();
+});
+
+it.each(['shiftTab=patterns&from=report-export', 'from=report-export&from=report-export', 'shiftTab=patterns&fromWork=invalid',
+  'from=https://example.test', 'from=report-export&payrollMonth=invalid'])('does not treat competing or arbitrary origins as navigation (%s)', query => {
+  mocks.canGeneral = true;
+  mocks.params = new URLSearchParams(query);
+  render(<AttendanceSettingsWorkspace />);
+  expect(screen.queryByRole('link', { name: /シフト管理に戻る|帳票・出力に戻る/ })).toBeNull();
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FULL_PERMISSIONS } from '@/utils/permissions';
 import type { Report } from '@/utils/reportExportData';
@@ -93,6 +93,55 @@ describe('provided-record list date labels in JST', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /合成利用者.*の原本を確認/ }));
     expect((screen.getByRole('checkbox', { name: '合成利用者の記録を選択' }) as HTMLInputElement).checked).toBe(true);
     expect(mocks.loadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the explicitly labelled original based on actual work width and keeps it mounted while narrowing', async () => {
+    let resize: ResizeObserverCallback | undefined;
+    vi.stubGlobal('ResizeObserver',class {
+      constructor(callback: ResizeObserverCallback) { resize=callback; }
+      observe() {} disconnect() {}
+    });
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches:false, addEventListener:vi.fn(), removeEventListener:vi.fn(), media:query }));
+    mocks.params = new URLSearchParams('recordStatus=approved');
+    render(<ReportsClientPage />);
+    const entry=await screen.findByRole('button',{name:/合成利用者.*の原本を確認/});
+    expect(entry.textContent).toContain('原本を確認');
+    expect(resize).toBeDefined();
+    // Viewport can be below the old 88rem threshold while the work area fits.
+    act(() => resize?.([{contentRect:{width:1040}} as ResizeObserverEntry],{} as ResizeObserver));
+    fireEvent.click(entry);
+    const panel=screen.getByRole('region',{name:'提供記録の原本'});
+    const close=await within(panel).findByRole('button',{name:'閉じる'});
+    expect(mocks.push).not.toHaveBeenCalled();
+    act(() => resize?.([{contentRect:{width:500}} as ResizeObserverEntry],{} as ResizeObserver));
+    expect(screen.getByRole('region',{name:'提供記録の原本'})).toBe(panel);
+    expect(within(panel).getByRole('button',{name:'閉じる'})).toBe(close);
+    fireEvent.click(close);
+    expect(screen.queryByRole('region',{name:'提供記録の原本'})).toBeNull();
+    expect(mocks.loadPage).toHaveBeenCalledOnce();
+  });
+
+  it('opens output on the same search and returns without silently selecting previous bulk targets', async () => {
+    mocks.params=new URLSearchParams('status=unapproved&from=&to=2026-10-20&order=asc&orderBy=client_name');
+    const view=render(<ReportsClientPage />);
+    const selection=await screen.findByRole('checkbox',{name:'合成利用者の記録を選択'});
+    fireEvent.click(selection);
+    fireEvent.click(screen.getByRole('button',{name:'帳票・出力'}));
+    const outputUrl=new URL(mocks.push.mock.lastCall![0],'http://localhost');
+    expect(Object.fromEntries(outputUrl.searchParams)).toMatchObject({view:'export',status:'unapproved',from:'',to:'2026-10-20',order:'asc',orderBy:'client_name'});
+    mocks.params=outputUrl.searchParams;
+    view.rerender(<ReportsClientPage />);
+    await screen.findByRole('button',{name:'CSV'});
+    expect(screen.getByText('出力対象：検索結果のすべての記録')).toBeTruthy();
+    expect((screen.getByRole('checkbox',{name:'合成利用者の記録を選択'}) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole('button',{name:'記録一覧へ戻る'}));
+    const listUrl=new URL(mocks.push.mock.lastCall![0],'http://localhost');
+    expect(listUrl.searchParams.get('view')).toBeNull();
+    expect(Object.fromEntries(listUrl.searchParams)).toMatchObject({status:'unapproved',from:'',to:'2026-10-20',order:'asc',orderBy:'client_name'});
+    mocks.params=listUrl.searchParams;
+    view.rerender(<ReportsClientPage />);
+    await screen.findByRole('button',{name:/合成利用者.*の原本を確認/});
+    expect(mocks.loadPage.mock.lastCall?.[0]).toMatchObject({onlyPending:true,startDate:'',endDate:'2026-10-20',order:'asc',orderBy:'client_name'});
   });
 
   it.each(['list', 'export'] as const)('shows both sides of the JST year boundary in the %s view', async (view) => {

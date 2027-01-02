@@ -385,7 +385,7 @@ const TopAppBar = React.memo(function TopAppBar({
   );
 });
 
-type MenuEntry = { label: string; icon: React.ReactNode; path: string; target?: '_blank' };
+type MenuEntry = { label: string; icon: React.ReactNode; path: string; target?: '_blank'; searchAlias?: string };
 const manualEntry: MenuEntry = { label: 'マニュアル', icon: <MenuBookIcon fontSize="small" />, path: '/manual', target: '_blank' };
 type MenuGroup = { title: string; entries: MenuEntry[]; expandable?: boolean };
 
@@ -407,10 +407,16 @@ function authorizedMenu(currentOrg: Workspace, attendance: ReturnType<typeof use
   const hasPay = attendance?.paths.has(destinations.payroll);
   const hasSelf = attendance?.paths.has(destinations.self);
   const hasSettings = attendance?.paths.has(destinations.settings);
-  const showOfficeManagement = canManageOrganization || canManageClients || peopleHref
-    || canViewReports || canViewAuditLogs || canViewBackup;
+  const showOfficeManagement = canManageClients || peopleHref || canViewReports;
+  const settingsHref = canManageOrganization ? '/app/settings' : hasSettings ? destinations.settings : null;
 
-  const entry = (label: string, icon: React.ReactNode, path: string): MenuEntry => ({ label, icon, path });
+  const entry = (label: string, icon: React.ReactNode, path: string, searchAlias?: string): MenuEntry => ({ label, icon, path, searchAlias });
+  // One sidebar entrance, with authorized direct destinations retained for
+  // search and links from the relevant work. The route guards stay separate.
+  const settingsTargets = [
+    ...(canManageOrganization ? [entry('事業所設定', <BusinessIcon fontSize="small" />, '/app/settings')] : []),
+    ...(hasSettings ? [entry('勤怠・給与設定', <SettingsIcon fontSize="small" />, destinations.settings)] : []),
+  ];
   const groups: MenuGroup[] = [
     { title: '記録', entries: [
       entry('記録を作成', <EditNoteIcon fontSize="small" />, '/app/record'),
@@ -420,12 +426,6 @@ function authorizedMenu(currentOrg: Workspace, attendance: ReturnType<typeof use
       ...(currentOrg.effectivePermissions.records.view !== 'none' && currentOrg.effectivePermissions.records.edit !== 'none'
         ? [entry('保存した訂正案', <HistoryIcon fontSize="small" />, '/app/mcp-record-corrections')] : []),
     ] },
-    { title: '勤怠・シフト', entries: [
-      ...(attendance?.failed ? [entry('勤怠・給与を再確認', <WorkHistoryIcon fontSize="small" />, home)] : []),
-      ...(hasSelf ? [entry('マイ勤怠', <WorkHistoryIcon fontSize="small" />, destinations.self)]
-        : [entry('自分のシフト', <EditNoteIcon fontSize="small" />, '/app/shifts/my')]),
-      ...(canViewShiftManagement ? [entry('シフト管理', <CalendarMonthIcon fontSize="small" />, '/app/shifts/manage')] : []),
-    ] },
   ];
   if (canViewReports) groups.push(
     { title: '提供記録一覧', expandable: true, entries: [
@@ -433,23 +433,28 @@ function authorizedMenu(currentOrg: Workspace, attendance: ReturnType<typeof use
       entry('未承認・差戻し', <WarningAmberIcon fontSize="small" />, '/app/reports?status=unapproved'),
       entry('AI送信・要確認', <AutoFixHighIcon fontSize="small" />, '/app/ai-candidates'),
       entry('今月の記録', <CalendarMonthIcon fontSize="small" />, '/app/reports?period=current_month'),
+      entry('帳票・出力', <ArticleIcon fontSize="small" />, '/app/reports?view=export'),
     ] },
-    { title: '帳票', entries: [entry('帳票・出力', <ArticleIcon fontSize="small" />, '/app/reports?view=export')] },
   );
-  if (hasWork || hasPay || hasSettings) groups.push({ title: '勤怠・給与管理', entries: [
-    ...(hasWork ? [entry('勤怠管理', <WorkHistoryIcon fontSize="small" />, destinations.work)] : []),
-    ...(hasPay ? [entry('給与管理', <PaymentsOutlinedIcon fontSize="small" />, destinations.payroll)] : []),
-    ...(hasSettings ? [entry('勤怠・給与設定', <SettingsIcon fontSize="small" />, destinations.settings)] : []),
+  groups.push({ title: '勤怠・シフト', entries: [
+    ...(attendance?.failed ? [entry('勤怠・給与を再確認', <WorkHistoryIcon fontSize="small" />, home)] : []),
+    ...(hasSelf ? [entry('マイ勤怠', <WorkHistoryIcon fontSize="small" />, destinations.self)]
+      : [entry('自分のシフト', <EditNoteIcon fontSize="small" />, '/app/shifts/my')]),
+    ...(canViewShiftManagement ? [entry('シフト管理', <CalendarMonthIcon fontSize="small" />, '/app/shifts/manage')] : []),
+    ...(hasWork ? [entry('勤怠管理', <WorkHistoryIcon fontSize="small" />, destinations.work, '勤怠・給与管理')] : []),
+    ...(hasPay ? [entry('給与管理', <PaymentsOutlinedIcon fontSize="small" />, destinations.payroll, '勤怠・給与管理')] : []),
   ] });
   if (showOfficeManagement) groups.push({ title: '事業所管理', entries: [
     ...(peopleHref ? [entry('職員・アカウント管理', <BadgeIcon fontSize="small" />, peopleHref)] : []),
     ...(canManageClients ? [entry('利用者管理', <PeopleIcon fontSize="small" />, '/app/clients')] : []),
     ...(canViewReports ? [entry('統計・予実管理', <AssessmentIcon fontSize="small" />, '/app/statistics')] : []),
-    ...(canManageOrganization ? [entry('事業所設定', <BusinessIcon fontSize="small" />, '/app/settings')] : []),
-    ...(canViewAuditLogs ? [entry('ログ', <ListAltIcon fontSize="small" />, '/app/logs')] : []),
+  ] });
+  if (settingsHref || canViewAuditLogs || canViewBackup) groups.push({ title: '設定・運用', entries: [
+    ...(settingsHref ? [entry('設定', <SettingsIcon fontSize="small" />, settingsHref)] : []),
+    ...(canViewAuditLogs ? [entry('操作履歴', <ListAltIcon fontSize="small" />, '/app/logs', 'ログ システム稼働ログ')] : []),
     ...(canViewBackup ? [entry('バックアップ閲覧', <BackupIcon fontSize="small" />, '/app/backup')] : []),
   ] });
-  return { groups, peopleHref, footer: manualEntry };
+  return { groups, peopleHref, settingsHref, settingsTargets, footer: manualEntry };
 }
 
 function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: {
@@ -460,8 +465,9 @@ function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: 
   const recordGuard = React.useContext(RecordMenuGuardContext);
   const [query, setQuery] = useState('');
   if (!currentOrg || workspaceSelectionPending) return null;
-  const { groups, footer } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
-  const options = [...groups.flatMap(group => group.entries.map(item => ({ ...item, group: group.title }))),
+  const { groups, settingsHref, settingsTargets, footer } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
+  const options = [...groups.flatMap(group => group.entries.flatMap(item =>
+    (item.path === settingsHref ? settingsTargets : [item]).map(option => ({ ...option, group: group.title })))),
     { ...footer, group: 'ヘルプ' }];
   return <Autocomplete
     value={null}
@@ -473,7 +479,7 @@ function MenuSearch({ currentOrg, workspaceSelectionPending, aiImportEnabled }: 
     groupBy={item => item.group}
     filterOptions={(items, { inputValue }) => {
       const search = inputValue.normalize('NFKC').trim().toLocaleLowerCase('ja');
-      return items.filter(item => (item.group + ' ' + item.label).normalize('NFKC').toLocaleLowerCase('ja').includes(search));
+      return items.filter(item => (item.group + ' ' + item.label + ' ' + (item.searchAlias ?? '')).normalize('NFKC').toLocaleLowerCase('ja').includes(search));
     }}
     onChange={(_, item) => {
       if (item && options.some(option => option.path === item.path)) {
@@ -547,7 +553,10 @@ const NavDrawer = React.memo(function NavDrawer({
     else if (searchParams.get('status') === 'unapproved') activeHref = '/app/reports?status=unapproved';
   }
 
-  const { groups, peopleHref, footer } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
+  const { groups, peopleHref, settingsHref, settingsTargets, footer } = authorizedMenu(currentOrg, attendance, aiImportEnabled, workspaceSelectionPending);
+  if (settingsHref && activeHref === destinations.settings && settingsTargets.some(target => target.path === destinations.settings)) {
+    activeHref = settingsHref;
+  }
   if (peopleHref && (pathname.startsWith('/app/staff') || pathname.startsWith('/app/accounts')
     || pathname === '/app/settings/roles')) activeHref = peopleHref;
 

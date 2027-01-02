@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { payrollHref, payrollLocation, payrollReturnQuery } from './payroll/location';
 import { validMonth } from './payroll/presentation';
 import type { AttendanceAccess } from './settings';
+import { staffOriginQuery } from '@/features/people/staffLocation';
 
 export const home = '/app/attendance-v2';
 export const destinations = {
@@ -89,6 +90,13 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> 
   if (page && /^[1-9]\d{0,5}$/u.test(page) && Number(page) <= 100_000) saved.set('page', page);
   if (saved.has('staff') && validMonth(params.get('payrollMonth') ?? undefined)) {
     for (const [key, value] of new URLSearchParams(payrollReturnQuery(payrollLocation(params)))) saved.set(key, value);
+  }
+  // The originating staff detail remains a display hint through a visit to
+  // an original or settings. WorkExplorer rechecks staff permission and
+  // matches the freshly authorised staff before offering the return link.
+  if (params.getAll?.('staff').length === 1) {
+    const origin = staffOriginQuery(params, saved.get('staff') ?? undefined);
+    if (origin) for (const [key, value] of origin) saved.set(key, value);
   }
   return saved.size ? path + '?' + saved : path;
 }

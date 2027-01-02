@@ -206,8 +206,7 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
 
   return (
     <PageLayout>
-      <InnerPageHeader title="利用者管理" titleComponent="h1" actions={
-        <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>新規登録</AppButton>} />
+      <InnerPageHeader title="利用者管理" titleComponent="h1" />
       <PageBody maxWidth={false} data-client-scroll>
         <Stack direction="row" useFlexGap flexWrap="wrap" gap={1.5} alignItems="center" mb={2}>
           <AppTextField type="search" label="氏名で検索" value={search} sx={{ maxWidth: '26rem' }}
@@ -218,6 +217,7 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
             setOrigin(undefined);
             setShowArchived(e.target.checked);
           }} label="非表示の利用者も表示" />
+          <AppButton disabled={loading || !clients || error != null} startIcon={<AddIcon />} onClick={() => setOpenAdd(true)}>新規登録</AppButton>
         </Stack>
         {error != null ? (
           <Stack spacing={2} alignItems="flex-start">
@@ -236,7 +236,7 @@ function ClientList({ organizationId, userId, scope }: { organizationId: string;
                 onClick={() => { setOrigin(undefined); setPage(current + 1); }}><ChevronRightIcon /></IconButton></span></Tooltip>
             </>}
           </Stack>
-          <DataTable aria-label="利用者一覧"
+          <DataTable aria-label="利用者一覧" sx={{ maxWidth: '56rem' }}
             rows={visible}
             getRowKey={client => client.id}
             emptyTitle={term ? '該当する利用者がいません' : '利用者が登録されていません'}

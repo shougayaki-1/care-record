@@ -12,7 +12,7 @@ import {
 import { AppButton, AppDialog, AppTextField, PageBody, PageLayout, InnerPageHeader } from '@/components/ui';
 import { useFetchData } from '@/hooks/useFetchData';
 import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
-import { AttendanceSettingsPanels } from '../attendance-v2/settings/AttendanceSettingsWorkspace';
+import { readWorkSettings } from '@/app/actions/attendanceWork';
 import { SettingsSearch, areas, type Area, type StaffOption } from './SettingsSearch';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { OrganizationBasics } from '@/components/settings/OrganizationBasics';
@@ -87,13 +87,14 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     const owner = currentOrg.role === 'owner';
     const canDeleteOrganization = owner && checkManagementPermission(currentOrg.effectivePermissions, 'organizationDelete');
     const access = useFetchData(() => readActionResult(getAttendanceAccess(currentOrg.id)), null,
-        !owner && (canEditOrganization || canManageStaff), undefined, currentOrg.id);
-    const canManageWork = owner || !!access.data?.work_settings;
-    const canManagePayroll = owner || !!access.data?.payroll_manage;
+        !owner, undefined, currentOrg.id);
+    const canManageWork = owner || (!access.loading && !access.error && !!access.data?.work_settings);
+    const canManagePayroll = owner || (!access.loading && !access.error && !!access.data?.payroll_manage);
+    const canOpenPayrollSettings = canManagePayroll || (!access.loading && !access.error && !!access.data?.any_payroll_manage);
+    const canOpenSpecialist = canManageWork || canOpenPayrollSettings || (!access.loading && !access.error && !!access.data?.payroll_settings);
     const tabs = areas.filter(tab => {
         if (tab.id === 'basic' || tab.id === 'rules') return canEditOrganization;
         if (tab.id === 'google' || tab.id === 'ai') return canManageIntegrations;
-        if (tab.id === 'attendance') return canManageWork;
         return true;
     });
     const callback = ['action', 'stepup', 'reauthOrg', 'stepupError', 'success', 'error'].some(key => searchParams.has(key));
@@ -105,13 +106,34 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
     const calendarCallback = !searchParams.has('stepup') && !searchParams.has('reauthOrg') && !searchParams.has('stepupError')
         && (searchParams.get('success') === 'calendar_connected' || searchParams.has('error'));
     const requested = calendarCallback && canManageIntegrations ? 'google'
-        : requestedTab === 'google' && feature ? 'ai' : requestedTab;
+        : feature && (!requestedTab || requestedTab === 'google') ? 'ai' : requestedTab;
     const [tab, setTab] = useState<Area>(() => areas.find(area => area.id === requested)?.id ?? tabs[0].id);
     const active = tabs.find(area => area.id === tab)?.id ?? tabs[0].id;
     const [opened, setOpened] = useState<Area[]>([active]);
     const [integration, setIntegration] = useState<string>(feature ?? 'import');
     const [openedIntegrations, setOpenedIntegrations] = useState<string[]>(active === 'ai' ? [feature ?? 'import'] : []);
     const [staffOptions, setStaffOptions] = useState<StaffOption[] | null>(null);
+    const [staffLoading, setStaffLoading] = useState(false);
+    const [staffError, setStaffError] = useState(false);
+    const staffBusy = useRef(false);
+    const [showIntegrationList, setShowIntegrationList] = useState(false);
+
+    async function readStaffOptions() {
+        if (!canManageStaff || !canManageWork || staffBusy.current) return;
+        staffBusy.current = true;
+        setStaffLoading(true);
+        setStaffError(false);
+        const lifetime = captureWorkspaceSession();
+        try {
+            const result = await readActionResult(readWorkSettings(currentOrg.id));
+            if (!lifetime.aborted) setStaffOptions(result.staff.map(({ id, name }) => ({ id, name })));
+        } catch {
+            if (!lifetime.aborted) { setStaffOptions(null); setStaffError(true); }
+        } finally {
+            staffBusy.current = false;
+            if (!lifetime.aborted) setStaffLoading(false);
+        }
+    }
     // Keep previously opened editors alive for unsaved input, without mounting
     // unrelated forms or loading protected data to populate the search box.
     if (!opened.includes(active)) setOpened([...opened, active]);
@@ -135,14 +157,22 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
         && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
         && searchParams.getAll('from').length === 1 && searchParams.get('from') === 'report-export'
         && !searchParams.has('shiftTab') && searchParams.getAll('tab').length === 1
-        && areas.some(tab => tab.id === searchParams.get('tab'));
+        && (requestedTab === 'attendance' || areas.some(tab => tab.id === searchParams.get('tab')));
     const returnQuery = canReturnToExport ? 'from=report-export' : shiftQuery;
+    const specialistHref = '/app/attendance-v2/settings' + (returnQuery ? '?' + returnQuery : '');
+    const legacyWorkHref = '/app/attendance-v2/settings/work' + (returnQuery ? '?' + returnQuery : '');
+    const legacyAttendance = requestedTab === 'attendance';
+    useEffect(() => {
+        // The retired tab opened the ordinary rules editor; preserve approved
+        // direct links only for its former authorisation scope.
+        if (legacyAttendance && canManageWork && !callback) router.replace(legacyWorkHref);
+    }, [legacyAttendance, canManageWork, callback, legacyWorkHref, router]);
 
     const selectTab = (next: Area, control?: string) => {
         if (!tabs.some(area => area.id === next)) return;
         const selected = mcpControls.find(item => item.id === control)?.id ?? integration;
         setTab(next);
-        if (next === 'ai') setIntegration(selected);
+        if (next === 'ai') { setIntegration(selected); setShowIntegrationList(false); }
         router.replace('/app/settings?tab=' + next + (next === 'ai' ? '&feature=' + selected : '')
             + (returnQuery ? '&' + returnQuery : ''), { scroll: false });
     };
@@ -485,22 +515,33 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
             handleRepairCalendar={handleRepairCalendar}
             handleForceResyncCalendar={handleForceResyncCalendar}
         />;
-    const aiPanel = <Stack spacing={2}>
-        <Typography color="text.secondary" variant="body2">この事業所でAIアプリに許可する機能を設定します。有効化前に、契約・データの取扱条件・利用者への説明をご確認ください。</Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '13rem minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
-            <Box component="nav" aria-label="AI連携の機能" sx={{ minWidth: 0, maxHeight: { xs: '16rem', md: 'none' }, overflowY: 'auto', borderRight: { md: 1 }, borderColor: 'divider', pr: { md: 1 } }}>
+    const aiPanel = <Stack spacing={2} sx={{ containerType: 'inline-size' }}>
+        <Typography color="text.secondary" variant="body2" sx={{ maxWidth: '56rem' }}>この事業所でAIアプリに許可する機能を設定します。有効化前に、契約・データの取扱条件・利用者への説明をご確認ください。</Typography>
+        <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" sx={{ '@container (min-width: 50rem)': { display: 'none' } }}>
+            <Typography>{mcpControls.find(item => item.id === integration)?.label}</Typography>
+            <AppButton id="ai-feature-toggle" variant="text" aria-expanded={showIntegrationList} aria-controls="ai-feature-menu"
+                onClick={() => setShowIntegrationList(open => !open)}>{showIntegrationList ? '機能の一覧を閉じる' : '設定する機能を変更'}</AppButton>
+        </Stack>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2, alignItems: 'start',
+            '@container (min-width: 50rem)': { gridTemplateColumns: '13rem minmax(0, 1fr)' } }}>
+            <Box component="nav" id="ai-feature-menu" aria-label="AI連携の機能" sx={{ minWidth: 0,
+                display: showIntegrationList ? 'block' : 'none', borderColor: 'divider',
+                '@container (min-width: 50rem)': { display: 'block', borderRight: 1, pr: 1 } }}>
                 {(['記録', '利用者・職員', 'シフト', '統計'] as const).map(group => <Box key={group} component="section" sx={{ mb: 1 }}>
                     <Typography component="h3" variant="body2" color="text.secondary" sx={{ px: 1.5, fontWeight: 500, mb: 0.5 }}>{group}</Typography>
                     <List disablePadding>
                         {mcpControls.filter(item => item.group === group).map(item => <ListItemButton key={item.id}
                             component="button" type="button" selected={integration === item.id} aria-current={integration === item.id ? 'true' : undefined}
-                            onClick={() => selectTab('ai', item.id)} sx={{ width: '100%', textAlign: 'left', minHeight: 48, minWidth: 0, borderRadius: '999px' }}>
+                            onClick={() => {
+                                selectTab('ai', item.id);
+                                if (showIntegrationList) document.getElementById('ai-feature-toggle')?.focus();
+                            }} sx={{ width: '100%', textAlign: 'left', minHeight: 48, minWidth: 0, borderRadius: '999px' }}>
                             <ListItemText primary={item.label} />
                         </ListItemButton>)}
                     </List>
                 </Box>)}
             </Box>
-            <Box sx={{ minWidth: 0 }}>
+            <Box sx={{ minWidth: 0, maxWidth: '56rem' }}>
                 <Box component="details" sx={{ mb: 1 }}>
                     <Typography component="summary" color="primary.main" sx={{ cursor: 'pointer', py: 1, overflowWrap: 'anywhere' }}>外部AIの利用条件と事業所の責任</Typography>
                     <Typography color="text.secondary" variant="body2" sx={{ py: 1 }}>
@@ -515,8 +556,9 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
 
     return (
         <PageLayout>
-            <InnerPageHeader title="事業所設定" titleComponent="h1" />
-            <PageBody maxWidth="md">
+            <InnerPageHeader title="事業所設定" titleComponent="h1" actions={canOpenSpecialist &&
+                <AppButton variant="text" href={specialistHref} disabled={returnDisabled}>勤怠・給与設定</AppButton>} />
+            <PageBody maxWidth={false}>
                 <Stack direction="row" useFlexGap gap={1} flexWrap="wrap">
                     {canReturnToExport && (
                         <AppButton intent="secondary" variant="text"
@@ -534,23 +576,26 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
                 </Stack>
                 <SettingsSearch tabs={tabs} integrations={mcpControls} owner={owner}
                     canManagePayroll={canManagePayroll} canManageStaff={canManageStaff} canManageAccounts={canManageAccounts}
-                    canManageWork={canManageWork} staff={staffOptions} onSelect={selectTab} onReadWork={() => selectTab('attendance')} />
+                    canManageWork={canManageWork} canOpenPayrollSettings={canOpenPayrollSettings} specialistReturn={returnQuery}
+                    staff={canManageWork && canManageStaff ? staffOptions : null} staffLoading={staffLoading} staffError={staffError} navigationDisabled={returnDisabled}
+                    onSelect={selectTab} onReadWork={readStaffOptions} />
                 <Tabs value={active} onChange={(_, value: Area) => selectTab(value)} variant="scrollable"
                     allowScrollButtonsMobile aria-label="事業所設定" sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
                     {tabs.map(area => <Tab key={area.id} value={area.id} id={'tab-' + area.id}
                         aria-controls={'settings-' + area.id} label={area.label} />)}
                 </Tabs>
+                {legacyAttendance && !canManageWork && !access.loading && !access.error && <Alert severity="info">
+                    指定された勤務規則は現在の権限では編集できません。設定の担当者に確認してください。
+                </Alert>}
                 {access.error != null && <Alert severity="warning" action={<AppButton variant="text" onClick={access.refetch}>再試行</AppButton>}>
                     勤怠設定の担当範囲を確認できませんでした。
                 </Alert>}
                 {message && <Alert severity={message.type} sx={{ mb: 2 }}>{message.text}</Alert>}
                 {tabs.map(({ id }) => <Box key={id} role="tabpanel" hidden={active !== id}
-                    id={'settings-' + id} aria-labelledby={'tab-' + id} sx={{ minWidth: 0 }}>
+                    id={'settings-' + id} aria-labelledby={'tab-' + id} sx={{ minWidth: 0, maxWidth: id === 'ai' ? 'none' : '62rem' }}>
                     {opened.includes(id) && <>
                         {id === 'basic' && <OrganizationBasics orgName={orgName} setOrgName={setOrgName}
                             canEditOrganization={canEditOrganization} saving={saving} handleSave={handleSave} />}
-                        {id === 'attendance' && <AttendanceSettingsPanels org={currentOrg.id} canWork={canManageWork}
-                            canPayroll={canManagePayroll} owner={owner} initialPane="rules" onStaffLoaded={canManageStaff ? setStaffOptions : undefined} />}
                         {id === 'google' && canManageIntegrations && googlePanel}
                         {id === 'ai' && canManageIntegrations && aiPanel}
                         {id === 'rules' && (sections.error ? <Alert severity="error"

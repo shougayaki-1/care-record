@@ -25,6 +25,7 @@ export const Reports: Story = {
     const canvas = within(canvasElement);
     const preview = canvas.getByRole('button', { name: /鈴木 一郎.*原本を確認/ });
     await expect(preview).toHaveAttribute('aria-pressed', 'true');
+    await expect(preview).toHaveTextContent('原本を確認');
     preview.focus();
     await userEvent.keyboard('{Enter}');
     await expect(args.onPreview).toHaveBeenCalledWith('2');

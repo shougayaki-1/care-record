@@ -53,14 +53,14 @@ describe('StaffReportView identity preview labels', () => {
       const nameNodes = screen.getAllByText((_text, node) => node?.tagName === 'BUTTON' && node.textContent === label);
       expect(nameNodes).toHaveLength(1); // The responsive table renders each ordinal once.
       const tableCell = nameNodes.find(node => node.closest('td'))!.closest('td')!;
-      const button = within(tableCell).getByRole('button', { name: /^担当明細を開く：/ });
-      expect(button.getAttribute('aria-label')).toBe(`担当明細を開く：${label}`);
+      const button = within(tableCell).getByRole('button', { name: /^予実詳細を開く：/ });
+      expect(button.getAttribute('aria-label')).toBe(`予実詳細を開く：${label}`);
       expect(button.getAttribute('aria-expanded')).toBe('false');
       const onlyDetail = data.detailItemsPerStaff[row.staffKey!][0].clientName;
       fireEvent.click(button);
       expect(button.getAttribute('aria-expanded')).toBe('true');
       expect(await screen.findAllByText(new RegExp(onlyDetail))).toHaveLength(1);
-      fireEvent.click(within(tableCell).getByRole('button', { name: /^担当明細を閉じる：/ }));
+      fireEvent.click(within(tableCell).getByRole('button', { name: /^予実詳細を閉じる：/ }));
     }
     expect(screen.getAllByText((_text, node) => node?.tagName === 'BUTTON' && node.textContent === '同名\u00a0A')).toHaveLength(1);
     expect(container.textContent).not.toMatch(/synthetic-staff/);
@@ -80,7 +80,7 @@ describe('StaffReportView identity preview labels', () => {
       expect(data.detailItemsPerStaff[row.staffKey!].map(item => item.clientName)).toEqual([`利用者 ${index}`]);
       const label = index === 2 ? name : `${name}（同名 ${index + 1}）`;
       const matches = [...container.querySelectorAll('button[aria-label]')].filter(button =>
-        button.getAttribute('aria-label') === `担当明細を開く：${label}`);
+        button.getAttribute('aria-label') === `予実詳細を開く：${label}`);
       expect(matches).toHaveLength(1); // Halfwidth kana stays distinct.
       expect(matches.filter(button => button.closest('table'))).toHaveLength(1);
     }

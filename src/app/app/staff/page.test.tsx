@@ -9,9 +9,13 @@ import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 const state = vi.hoisted(() => ({
   organization: { id: 'synthetic-organization' },
   owner: false, permitted: true, readAccess: vi.fn(), payroll: vi.fn(), settings: vi.fn(), work: vi.fn(),
-  mobile: false,
+  mobile: false, push: vi.fn(),
   toast: vi.fn(), confirm: vi.fn(), read: vi.fn(), presets: vi.fn(),
   move: vi.fn(), save: vi.fn(), saveTerms: vi.fn(), archive: vi.fn(), remove: vi.fn(),
+}));
+vi.mock('next/navigation', async importOriginal => ({ ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => ({ push: state.push }), useSearchParams: () => new URLSearchParams(window.location.search),
+  usePathname: () => window.location.pathname,
 }));
 vi.mock('@mui/material/useMediaQuery', () => ({ default: () => state.mobile }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
@@ -50,6 +54,8 @@ vi.mock('@/lib/supabase', () => ({
 }));
 
 import StaffPage from './page';
+import { staffReturnHref } from '@/features/people/staffLocation';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 const view = () => <ThemeProvider theme={theme}><StaffPage /></ThemeProvider>;
 const empty = { data: [], error: null };
@@ -67,6 +73,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  invalidateWorkspaceSession();
   window.history.replaceState(null, '', '/');
 });
 
@@ -344,4 +351,63 @@ it.each([true, false])('disables both moves for one row (mobile=%s)', async mobi
   const moves = await screen.findAllByRole('button', { name: /甲（1行目）を[上下]へ/ });
   expect(moves).toHaveLength(2);
   expect(moves.every(button => button.hasAttribute('disabled'))).toBe(true);
+});
+
+
+it('opens only the requested related work and returns to the same staff, month, filter and position', async () => {
+  state.owner = true;
+  const person = { ...unlinked, id: '80000000-0000-4000-8000-000000000001' };
+  state.read.mockImplementation((table: string) => Promise.resolve({ data: table === 'staffs' ? [person] : [], error: null }));
+  window.history.replaceState(null, '', '/app/staff');
+  const mounted = render(view());
+  fireEvent.change(await screen.findByRole('searchbox'), {target:{value:'介護'}});
+  fireEvent.click(screen.getByRole('button', {name:'甲の職員詳細'}));
+  fireEvent.change(screen.getByLabelText('対象月'), {target:{value:'2027-03'}});
+  const related = screen.getByRole('link', {name:'勤務実績を確認'});
+  const area = related.closest<HTMLElement>('[data-directory-scroll]')!;
+  area.scrollTop = 82;
+  area.querySelector<HTMLElement>('[data-person-list]')!.scrollTop = 49;
+  const destination = new URL(related.getAttribute('href')!, location.origin);
+  fireEvent.click(related);
+  expect(state.push).toHaveBeenCalledExactlyOnceWith(related.getAttribute('href'));
+  expect(destination.pathname).toBe('/app/attendance-v2/work');
+  expect(destination.searchParams.get('start')).toBe('2027-03-01');
+  expect(destination.searchParams.get('end')).toBe('2027-04-01');
+  expect(staffReturnHref(destination.searchParams, person.id)).toBe(`/app/staff?staff=${person.id}&pane=basic&month=2027-03`);
+  mounted.unmount();
+  window.history.replaceState(null,'',staffReturnHref(destination.searchParams, person.id)!);
+  render(view());
+  const link = await screen.findByRole('link', {name:'勤務実績を確認'});
+  expect((screen.getByLabelText('対象月') as HTMLInputElement).value).toBe('2027-03');
+  expect(document.querySelector<HTMLInputElement>('input[type=search]')?.value).toBe('介護');
+  expect(link.closest<HTMLElement>('[data-directory-scroll]')!.scrollTop).toBe(82);
+  expect(link.closest<HTMLElement>('[data-directory-scroll]')!.querySelector<HTMLElement>('[data-person-list]')!.scrollTop).toBe(49);
+  expect(document.activeElement).toBe(link);
+  expect(state.payroll).not.toHaveBeenCalled();
+  expect(state.work).not.toHaveBeenCalled();
+  expect(state.settings).not.toHaveBeenCalled();
+});
+
+
+it('does not carry directory filters to another workspace or select a missing staff on return', async () => {
+  state.owner = true;
+  const person = { ...unlinked, id: '80000000-0000-4000-8000-000000000001' };
+  state.read.mockImplementation((table: string, org: string) => Promise.resolve({
+    data: table === 'staffs' && org === 'synthetic-organization' ? [person] : [], error: null,
+  }));
+  window.history.replaceState(null, '', '/app/staff');
+  const mounted = render(view());
+  fireEvent.change(await screen.findByRole('searchbox'), {target:{value:'介護'}});
+  fireEvent.click(screen.getByRole('button',{name:'甲の職員詳細'}));
+  fireEvent.change(screen.getByLabelText('対象月'),{target:{value:'2027-03'}});
+  fireEvent.click(screen.getByRole('link',{name:'勤務実績を確認'}));
+  mounted.unmount();
+  state.organization = {id:'other-org'};
+  invalidateWorkspaceSession();
+  window.history.replaceState(null,'',`/app/staff?staff=${person.id}&pane=basic&month=2027-03`);
+  render(view());
+  expect(await screen.findByText('指定した職員を確認できません。名簿から選び直してください。')).toBeTruthy();
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('');
+  expect(screen.queryByRole('heading',{name:'甲'})).toBeNull();
+  expect(state.payroll).not.toHaveBeenCalled();
 });

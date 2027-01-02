@@ -22,6 +22,8 @@ import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 import { useAttendancePermission } from '@/features/attendance/AttendanceNavigation';
 import { WorkCalendar } from '@/features/attendance/work/WorkCalendar';
 import { staffAttendanceHref } from '@/features/attendance/work/sourceLocation';
+import { staffReturnHref } from '@/features/people/staffLocation';
+import { checkManagementPermission } from '@/utils/permissions';
 import { attendanceNavigation, destinations, listLocation } from '@/features/attendance/navigation';
 import { payrollHref, payrollLocation } from '@/features/attendance/payroll/location';
 import { validMonth } from '@/features/attendance/payroll/presentation';
@@ -486,7 +488,7 @@ type ExplorerProps = {
   DayPickerComponent?: ComponentType<DayPickerProps>;
 };
 
-function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalendar}:ExplorerProps & {org:string;identity:string}) {
+function WorkList({org,identity,employee,embedded,canManageStaff,DayPickerComponent=WorkCalendar}:ExplorerProps & {org:string;identity:string;canManageStaff:boolean}) {
   const access = useAttendancePermission();
   const path = usePathname();
   const routed = useSearchParams();
@@ -585,6 +587,8 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   if (!employee) sourceParams.set('workMode',mode);
   const returnHref = path+'?'+sourceParams;
   const staffLink = !employee && staff && access.owner ? staffAttendanceHref(focus,returnHref) : null;
+  const staffOrigin = !employee && canManageStaff && valid && !loading && error == null
+    ? staffReturnHref(params,staff?.id) : null;
   function settingsForDay(targetDay:string) {
     if (!staff || !data?.canConfigure) return undefined;
     const saved = listLocation(path,sourceParams);
@@ -801,6 +805,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
         {fromPayroll && selected && !invalidTarget && attendanceNavigation(access).paths.has(destinations.payroll) &&
           <AppButton variant="text" LinkComponent={Link} href={payrollHref(payroll)}>給与管理へ戻る</AppButton>}
         {staffLink && <AppButton variant="text" LinkComponent={Link} href={staffLink}>所属・在籍期間を確認</AppButton>}
+        {staffOrigin && <AppButton variant="text" LinkComponent={Link} href={staffOrigin}>職員情報に戻る</AppButton>}
         {reviewLink}
         {outsideClosingPeriod && staff && <AppButton variant="outlined" onClick={returnToClosingPeriod}>
           元の締め期間に戻る
@@ -870,7 +875,7 @@ export function WorkExplorer({employee,embedded,DayPickerComponent}:ExplorerProp
   const identity = JSON.stringify(employee ? [userId,currentOrg.id] :
     [userId,currentOrg.id,currentOrg.role,currentOrg.effectivePermissions]);
   const list = <WorkList key={identity} identity={identity} org={currentOrg.id} employee={employee} embedded={embedded}
-    DayPickerComponent={DayPickerComponent}/>;
+    canManageStaff={Boolean(currentOrg.effectivePermissions && checkManagementPermission(currentOrg.effectivePermissions,'staffs'))} DayPickerComponent={DayPickerComponent}/>;
   if (embedded) return list;
   return <PageLayout>
     <InnerPageHeader icon={<EventNoteIcon/>} title={employee?'自分の勤務':'勤怠管理'}/>

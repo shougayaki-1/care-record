@@ -1,15 +1,15 @@
 'use client';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState, useCallback, type MouseEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Box, Typography, Stack, IconButton, Tooltip, CircularProgress, Alert } from '@/components/ui/mui';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import { PeopleDirectory, useDirectorySelection } from '@/features/people/PeopleDirectory';
+import { PeopleDirectory, useDirectorySelection, type DirectoryReturnPosition } from '@/features/people/PeopleDirectory';
 import { distinctLabel } from '@/features/attendance/settings';
 import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
@@ -51,18 +51,27 @@ const initialStaffPageData: StaffPageData = {
   positionPresets: [],
 };
 
+type StaffReturn = DirectoryReturnPosition & { scope: string; month: string; search: string; showArchived: boolean; session: AbortSignal; expires: number };
+let pendingStaffReturn: StaffReturn | undefined;
+
 export default function StaffPage() {
   const { currentOrg, loading, userId, workspaceSelectionPending } = useWorkspace();
   if (loading || workspaceSelectionPending || !currentOrg) return <Box p={5} textAlign="center"><CircularProgress /></Box>;
   if (!checkManagementPermission(currentOrg.effectivePermissions, 'staffs')) return <Alert severity="warning">職員名簿を表示できません。</Alert>;
-  return <Roster key={JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions])} currentOrg={currentOrg} />;
+  const scope = JSON.stringify([userId, currentOrg.id, currentOrg.role, currentOrg.effectivePermissions]);
+  return <Roster key={scope} currentOrg={currentOrg} scope={scope} />;
 }
 
-function Roster({ currentOrg }: { currentOrg: Workspace }) {
+function Roster({ currentOrg, scope }: { currentOrg: Workspace; scope: string }) {
   const { selected, select } = useDirectorySelection('staffs');
   const params = useSearchParams();
+  const router = useRouter();
+  const [returned] = useState(() => pendingStaffReturn?.scope === scope && pendingStaffReturn.staffId === selected
+    && params?.get('month') === pendingStaffReturn.month && params?.get('pane') === 'basic'
+    && !pendingStaffReturn.session.aborted && pendingStaffReturn.expires > Date.now() ? pendingStaffReturn : undefined);
+  useEffect(() => { pendingStaffReturn = undefined; }, []);
   const [linkAccount] = useState(() => params?.get('link'));
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(returned?.search ?? '');
   const [createdStaff, setCreatedStaff] = useState<string | null>(null);
   const [ordering, setOrdering] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -79,7 +88,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
   const [employmentType, setEmploymentType] = useState<EmploymentType>('常勤');
   const [workStyle, setWorkStyle] = useState<WorkStyle>('兼務');
   const [linkedUserId, setLinkedUserId] = useState<string>('none');
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(returned?.showArchived ?? false);
   const [openPositionDialog, setOpenPositionDialog] = useState(false);
   const [newPositionName, setNewPositionName] = useState('');
 
@@ -296,6 +305,16 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
     }
   };
 
+  function openRelated(href: string, kind: string, month: string, event: MouseEvent<HTMLElement>) {
+    if (!person) return;
+    const page = event.currentTarget.closest<HTMLElement>('[data-directory-scroll]');
+    pendingStaffReturn = { scope, staffId: person.id, month, search, showArchived, returnFocus: kind,
+      pageScroll: page?.scrollTop ?? 0, listScroll: page?.querySelector<HTMLElement>('[data-person-list]')?.scrollTop ?? 0,
+      session: captureWorkspaceSession(), expires: Date.now() + 30 * 60_000 };
+    event.preventDefault();
+    router.push(href);
+  }
+
   const list = <Stack spacing={1.5}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
       <Stack direction="row" alignItems="baseline" useFlexGap flexWrap="wrap" gap={1}>
@@ -365,7 +384,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
               {bindable ? distinctLabel(bindable, accountList) + 'と紐付ける職員を選んでください。' : '未連携のアカウントを確認できません。'}
             </Alert>}
             {selected && !person && <Alert severity="warning">指定した職員を確認できません。名簿から選び直してください。</Alert>}
-            <PeopleDirectory list={list} selected={person?.id ?? ''} title={label} onClose={() => {
+            <PeopleDirectory list={list} selected={person?.id ?? ''} title={label} compactList returnPosition={returned} onClose={() => {
               setCreatedStaff(null);
               select('');
             }}>
@@ -377,7 +396,7 @@ function Roster({ currentOrg }: { currentOrg: Workspace }) {
               {person && <StaffDetails key={person.id} org={currentOrg} staff={person} access={targetedAccess}
                 newlyRegistered={createdStaff === person.id}
                 membershipId={accountList.find(row => row.id === person.user_id)?.membershipId}
-                onEdit={section => handleOpenEdit(person, section)}
+                onOpenRelated={openRelated} onEdit={section => handleOpenEdit(person, section)}
                 onArchive={() => person.archived_at ? handleRestore(person.id) : handleArchive(person.id, person.name)}
                 onDelete={() => handleDelete(person.id, person.name)} />}
             </PeopleDirectory>

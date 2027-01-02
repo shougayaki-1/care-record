@@ -55,20 +55,23 @@ test.describe('実績一覧の絞り込み保存', () => {
     };
     await assertFilters(page);
     await expect(page).toHaveURL(/recordStatus=pending/);
+    await page.getByRole('button', { name: '帳票・出力', exact: true }).click();
+    await expect(page).toHaveURL(/view=export/);
+    await assertFilters(page);
+    await expect(page.getByText('出力対象：検索結果のすべての記録')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'CSV', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: '記録一覧へ戻る', exact: true }).click();
+    await expect(page).not.toHaveURL(/view=export/);
+    await assertFilters(page);
     await clickMenu(page, '記録を作成');
     await expect(page.getByRole('heading', { name: '利用者を選択', exact: true })).toBeVisible();
     await openReports();
     await assertFilters(page);
     const originalEntry = page.getByRole('button', { name: /の原本を確認$/ }).first();
-    if (await page.evaluate(() => window.matchMedia('(min-width: 88rem)').matches)) {
-      await originalEntry.click();
-      const original = page.getByRole('region', { name: '提供記録の原本', exact: true });
+    await openFullReportOriginal(page, originalEntry, async original => {
       await expect(original.getByRole('button', { name: '承認', exact: true })).toBeVisible();
       await expect(original.getByRole('button', { name: '差戻し', exact: true })).toHaveCount(0);
-      await original.getByRole('button', { name: '全画面で開く', exact: true }).click();
-    } else {
-      await openFullReportOriginal(page, originalEntry);
-    }
+    });
     await expect(page.getByText('記録の確認・承認')).toBeVisible();
     await openReports();
     await assertFilters(page);

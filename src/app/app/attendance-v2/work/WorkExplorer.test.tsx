@@ -6,12 +6,13 @@ import { destinations } from '@/features/attendance/navigation';
 import { workPage, type InternalReview, type WorkDay, type WorkPeriod, type WorkQuery, type WorkStaff } from '@/features/attendance/work/contract';
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { WorkExplorer } from './WorkExplorer';
+import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
 
 const mock = vi.hoisted(() => ({
-  org: 'org', payroll: false, owner: false, read: vi.fn(), save: vi.fn(), receipts: vi.fn(),
+  org: 'org', payroll: false, owner: false, staffs: false, read: vi.fn(), save: vi.fn(), receipts: vi.fn(),
 }));
 vi.mock('@/context/WorkspaceContext', () => ({
-  useWorkspace: () => ({ currentOrg: { id: mock.org }, userId: 'actor', loading: false }),
+  useWorkspace: () => ({ currentOrg: { id: mock.org, effectivePermissions: mock.staffs ? FULL_PERMISSIONS : EMPTY_PERMISSIONS }, userId: 'actor', loading: false }),
 }));
 vi.mock('next/navigation', () => ({
   usePathname: () => window.location.pathname, useSearchParams: () => new URLSearchParams(window.location.search),
@@ -57,12 +58,28 @@ beforeEach(()=>{
   mock.org = 'org';
   mock.payroll = false;
   mock.owner = false;
+  mock.staffs = false;
   mock.read.mockImplementation(async (_org:string,q:WorkQuery) => result(q.selected || q.filter ? [staff] : [staff,other]));
   vi.useFakeTimers({toFake:['Date']});
   vi.setSystemTime(new Date('2027-01-31T04:00:00Z'));
   show();
 });
 afterEach(()=>{cleanup();vi.useRealTimers();window.history.replaceState(null,'','/');});
+
+it.each(['authorized','different','duplicate','no-permission'])('職員詳細からの戻りリンクは現行認可と同一職員・正しい表示月に限定する: %s',async scenario=>{
+  mock.staffs=scenario!=='no-permission';
+  const origin=scenario==='different'?other.id:staff.id;
+  show(period+'&workMode=actuals&staff='+staff.id+'&from=staff&originStaff='+origin+'&originMonth=2026-12'+(scenario==='duplicate'?'&originMonth=2027-01':''));
+  render(view());
+  await screen.findByRole('heading',{level:1,name:/職員 甲/});
+  const link=screen.queryByRole('link',{name:'職員情報に戻る'}) as HTMLAnchorElement|null;
+  if (scenario==='authorized') {
+    expect(link?.pathname).toBe('/app/staff');
+    expect(Object.fromEntries(new URL(link!.href).searchParams)).toEqual({staff:staff.id,pane:'basic',month:'2026-12'});
+    expect(mock.read).toHaveBeenCalledOnce();
+  } else expect(link).toBeNull();
+  expect(mock.save).not.toHaveBeenCalled();
+});
 
 it('勤務実績一覧で承認待ちを探し、選択職員の暦と日別原本を追加読取なしで切り替えて同じ職員に戻る',async()=>{
   show(period+'&workMode=actuals');

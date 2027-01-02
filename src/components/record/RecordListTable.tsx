@@ -4,6 +4,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { EmptyState } from '@/components/ui/Layout';
 import type { ReactNode } from 'react';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import {
   Box, Checkbox, useMediaQuery, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TableRow, TableSortLabel, Typography,
@@ -61,10 +62,14 @@ export function RecordListTable({ rows, previewId, onPreview, emptyMessage = '�
 
   const client = (row: RecordListRow) => onPreview ? (
     <AppButton variant="text" disabled={previewDisabled} onClick={() => onPreview(row.id)} data-record-preview={row.id}
-      aria-label={row.client + ' ' + row.start + 'の原本を確認'} aria-pressed={previewId === row.id}
-      sx={{ textAlign: 'start', justifyContent: 'flex-start', fontSize: '0.875rem', fontWeight: 500, color: 'text.primary', px: 1,
+      aria-label={row.client + ' ' + row.start + 'の原本を確認'} aria-description={row.dateWarning} aria-pressed={previewId === row.id}
+      endIcon={<ChevronRightIcon aria-hidden="true" />}
+      sx={{ textAlign: 'start', justifyContent: 'flex-start', fontSize: '0.875rem', fontWeight: 500, px: 1,
         '&[aria-pressed=true]:not(.Mui-disabled)': { boxShadow: 'none', bgcolor: 'transparent', fontWeight: 600 } }}>
-      {row.client}
+      <Box sx={{ minWidth: 0 }}>
+        <Typography component="span" variant="body2" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{row.client}</Typography>
+        <Typography component="span" variant="caption" sx={{ display: 'block', color: 'inherit' }}>原本を確認</Typography>
+      </Box>
     </AppButton>
   ) : row.client;
   const status = (row: RecordListRow) => (

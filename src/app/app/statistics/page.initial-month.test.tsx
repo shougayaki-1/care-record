@@ -5,6 +5,7 @@ import type { getStatisticsData } from '@/app/actions/statistics';
 
 const mocks = vi.hoisted(() => ({ getStatisticsData: vi.fn<typeof getStatisticsData>() }));
 
+vi.mock('@/features/attendance/AttendanceNavigation', () => ({ useAttendanceMenu: () => null }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/context/WorkspaceContext', () => ({
     useWorkspace: () => ({ currentOrg: { id: 'synthetic-org' }, loading: false }),

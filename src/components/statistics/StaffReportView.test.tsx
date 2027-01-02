@@ -40,12 +40,12 @@ it('evaluates and mounts each row once, preserving its own expansion state', () 
 
   expect(screen.getAllByText('合成職員（同名 1）')).toHaveLength(1);
   expect(screen.getAllByText('合成職員（同名 2）')).toHaveLength(1);
-  expect(screen.getAllByLabelText('担当明細を閉じる：合成職員（同名 1）').map(button => (button as HTMLButtonElement).disabled))
+  expect(screen.getAllByLabelText('予実詳細を閉じる：合成職員（同名 1）').map(button => (button as HTMLButtonElement).disabled))
     .toEqual([false]);
-  expect(screen.getAllByLabelText('担当明細を開く：合成職員（同名 2）').map(button => (button as HTMLButtonElement).disabled))
-    .toEqual([true]);
+  expect(screen.getAllByLabelText('予実詳細を開く：合成職員（同名 2）').map(button => (button as HTMLButtonElement).disabled))
+    .toEqual([false]);
   expect(screen.getByRole('region', { name: 'スタッフ別明細' }).tabIndex).toBe(0);
-  expect(screen.getAllByLabelText('担当明細を閉じる：合成職員（同名 1）').every(button => button.getAttribute('aria-expanded') === 'true')).toBe(true);
-  expect(screen.getAllByLabelText('担当明細を開く：合成職員（同名 2）').every(button => button.getAttribute('aria-expanded') === 'false')).toBe(true);
+  expect(screen.getAllByLabelText('予実詳細を閉じる：合成職員（同名 1）').every(button => button.getAttribute('aria-expanded') === 'true')).toBe(true);
+  expect(screen.getAllByLabelText('予実詳細を開く：合成職員（同名 2）').every(button => button.getAttribute('aria-expanded') === 'false')).toBe(true);
   expect(getStatisticsRowKey).toHaveBeenCalledTimes(data.rows.length);
 });
