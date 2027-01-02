@@ -43,6 +43,9 @@ import { preparePayrollOperationSelector,preparePayrollOperation,payrollOperatio
 
 import { roleAssignmentDraftInput, prepareRoleAssignmentDraft } from '../_shared/mcp-role-assignment-draft.ts';
 
+import { workActionPrefillSelector,prepareWorkActionPrefill } from '../_shared/mcp-work-action-prefill.ts';
+import { workReceiptSelector,readWorkReceipt } from '../_shared/mcp-work-receipt.ts';
+
 const template = formTemplate as FormItem[];
 const uuid = z.uuid();
 const shortText = z.string().max(255);
@@ -221,6 +224,24 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       inputSchema: recordPrefillInput,
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async args=>observeMcpTool('prepare_record_prefill',async()=>prepareRecordPrefill(args,appOrigin,(name,params)=>supabase.rpc(name,params))));
+    server.registerTool('prepare_work_action_prefill', {
+      title:'勤務補完・休暇の申請候補を作成',
+      description:'本人が確認した対象職員・日付・勤務補完または休暇の内容をcandidateに指定します。保存しない入力候補を生成し、既存Webで本人が確認・正式申請します。',
+      inputSchema:z.object({candidate:workActionPrefillSelector}),
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async ({candidate})=>observeMcpTool('prepare_work_action_prefill',async()=>{
+      const output=await prepareWorkActionPrefill(candidate,()=>supabase.rpc('list_mcp_workspaces'),appOrigin);
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
+    server.registerTool('read_work_receipt', {
+      title:'正式な勤怠操作の結果を照会',
+      description:'CareRecordで発行された照会座標をreceiptに指定し、明示許可された本人または管理者の範囲で実際の処理結果と現在の状態を確認します。原本本文・給与額・自動再送は扱いません。',
+      inputSchema:z.object({receipt:workReceiptSelector}),
+      annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},
+    },async ({receipt})=>observeMcpTool('read_work_receipt',async()=>{
+      const output=await readWorkReceipt(receipt,params=>supabase.rpc('read_mcp_work_receipt',params));
+      return {structuredContent:output,content:[{type:'text',text:JSON.stringify(output)}]};
+    }));
     server.registerTool('prepare_internal_work_prefill', {
       title: '内勤実績の入力候補を作成',
       description: '本人が提示・確認した事業所・職員・実勤務日時・内容を既存Webフォームへ引き継ぐ入力候補を作ります。保存・承認はしません。',

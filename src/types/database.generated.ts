@@ -3735,6 +3735,18 @@ export type Database = {
         Args: { p_case: string; p_org: string }
         Returns: boolean
       }
+      preview_payroll_hourly_rate: {
+        Args: {
+          p_candidate_rate: string
+          p_contract: string
+          p_end: string
+          p_expected_pin: string
+          p_org: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: Json
+      }
       propose_mcp_shift_change: {
         Args: {
           p_end: string
@@ -4168,7 +4180,17 @@ export type Database = {
         Returns: Json
       }
       read_mcp_work_receipt: {
-        Args: { p_day: string; p_end: string; p_operation: string; p_org: string; p_record: string; p_request: string; p_scope: string; p_staff: string; p_start: string }
+        Args: {
+          p_day: string
+          p_end: string
+          p_operation: string
+          p_org: string
+          p_record: string
+          p_request: string
+          p_scope: string
+          p_staff: string
+          p_start: string
+        }
         Returns: Json
       }
       read_payroll_register: {
@@ -4177,18 +4199,6 @@ export type Database = {
       }
       read_payroll_statements: {
         Args: { p_former: boolean; p_month: string; p_org: string }
-        Returns: Json
-      }
-      preview_payroll_hourly_rate: {
-        Args: {
-          p_candidate_rate: string
-          p_contract: string
-          p_end: string
-          p_expected_pin: string
-          p_org: string
-          p_staff: string
-          p_start: string
-        }
         Returns: Json
       }
       read_payroll_target: {
