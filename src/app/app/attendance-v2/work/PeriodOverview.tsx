@@ -5,10 +5,10 @@ import { Alert, Box, Stack, Typography } from '@/components/ui/mui';
 import { AppButton, AppTextField, CheckboxGroupField, SectionCard } from '@/components/ui';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import type { InternalReview, WorkMutation, WorkPeriod, WorkStaff } from '@/features/attendance/work/contract';
-import { clock, dateShift, duration, nonworkCandidate, shortDate, timestamp, workReason } from '@/features/attendance/work/format';
+import { clock, dateShift, duration, nonworkCandidate, shortDate, timestamp, todayJst, workReason } from '@/features/attendance/work/format';
 import type { WorkOperations } from '@/features/attendance/work/WorkOperations';
 
-type Target = {id:string; pin:string; label:string; build:(reason:string) => WorkMutation};
+type Target = {id:string; pin:string; label:string; build:(reason:string) => WorkMutation; individualReview?:boolean; reasonRequired?:boolean};
 
 function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
   const noWork: Target[] = [];
@@ -17,7 +17,8 @@ function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
     const pin = d.pin;
     if (!staff.manage || !pin) continue;
     if (nonworkCandidate(d,today)) noWork.push({
-      id:d.workDate,pin,label:shortDate(d.workDate)+(d.plannedSeconds ? ' 予定'+duration(d.plannedSeconds) : ''),
+      id:d.workDate,pin,label:shortDate(d.workDate)+(d.plannedSeconds ? '　予定 '+duration(d.plannedSeconds)+'（実績確認）' : '　予定なし'),
+      reasonRequired:d.history.some(e=>e.active && e.state==='confirmed' && (e.kind==='clock-in'||e.kind==='clock-out')),
       build: reason => ({operation:'event',staff:staff.id,employee:false,date:d.workDate,pin,
         request:crypto.randomUUID(),command:{verb:'submit',kind:'nonwork',reason}}),
     });
@@ -34,7 +35,12 @@ function choices(staff: WorkStaff, reviews: InternalReview[], today: string) {
   }
   for (const row of reviews) {
     if (!row.review || row.status!=='pending' || row.staffId!==staff.id) continue;
-    pending.push({id:row.id,pin:row.pin,label:'内勤原本　'+timestamp(row.startAt)+'〜'+timestamp(row.endAt)+'（'+row.hours+'時間）',
+    // The ordinary bulk approval provides no explicit breaks. If the
+    // reported hours differ from elapsed time, the existing individual
+    // review must confirm those breaks before a direct approval can succeed.
+    const individualReview = Math.round((Date.parse(row.endAt)-Date.parse(row.startAt))/36_000)!==Math.round(row.hours*100);
+    pending.push({id:row.id,pin:row.pin,individualReview,label:'内勤原本　'+timestamp(row.startAt)+'〜'+timestamp(row.endAt)+'（'+row.hours+'時間）'+
+      (individualReview?'　休憩・実績の個別確認が必要':''),
       build: reason => ({operation:'internal',staff:staff.id,record:row.id,request:crypto.randomUUID(),pin:row.pin,
         command:reason ? {verb:'remand',reason} : {verb:'approve'}})});
   }
@@ -50,6 +56,9 @@ function Selection({subject, options, operations, mode}:{
   const targets = options.filter(t => selected.includes(t.id));
   const nonwork = mode==='nonwork';
   const disabled = operations.disabled || targets.length===0 || targets.length>100;
+  const individualReview = targets.some(t=>t.individualReview);
+  const reasonRequired = nonwork && targets.some(t=>t.reasonRequired);
+  const acceptDisabled = disabled || individualReview || (reasonRequired && !reason.trim());
   if (!options.length) return null;
   async function submit(verb: 'nonwork'|'approve'|'remand') {
     const action = verb==='nonwork' ? '非勤務を確定' : verb==='approve' ? '選択分を承認' : '選択分を差し戻す';
@@ -74,17 +83,19 @@ function Selection({subject, options, operations, mode}:{
         {targets.length ? '選択を解除' : options.length>100 ? '先頭100件を選択' : nonwork ? '未確認日を選択' : '承認待ちを選択'}
       </AppButton>
     </Stack>
+    {nonwork && <Typography variant="body2" color="text.secondary">実際に勤務がなかったことを確認した日だけ選択してください。予定がある場合は原本の有無も確認します。</Typography>}
     <Box sx={{maxHeight:220,overflow:'auto',overflowWrap:'anywhere',
       '& .MuiFormControlLabel-root':{ml:0,mr:1,maxWidth:'100%'}}}>
       <CheckboxGroupField options={options} row={nonwork} value={selected} onChange={setSelected}
         getOptionValue={t=>t.id} getOptionLabel={t=>t.label} disabled={operations.disabled}/>
     </Box>
     {targets.length>100 && <Alert severity="warning">一度に処理できる件数は100件です。</Alert>}
-    {targets.length>0 && <AppTextField label={nonwork?'非勤務の理由':'差戻し理由'}
-      helperText={nonwork?'打刻がある場合は必須です。':'差し戻す場合のみ入力してください。'}
+    {!nonwork && individualReview && <Alert severity="warning">休憩・実績の個別確認が必要な内勤が含まれます。内勤の詳細で確認するか、対象から外して承認してください。差戻しはできます。</Alert>}
+    {targets.length>0 && <AppTextField label={nonwork?'非勤務の理由':'差戻し理由'} required={reasonRequired}
+      helperText={nonwork?(reasonRequired?'打刻がある日を選択しているため必須です。':'打刻がある場合は必須です。'):'差し戻す場合のみ入力してください。'}
       value={reason} onChange={e=>setReason(e.target.value)} slotProps={{htmlInput:{maxLength:500}}}/>}
     <Stack direction={{xs:'column',sm:'row'}} spacing={1}>
-      <AppButton disabled={disabled} onClick={()=>void submit(nonwork?'nonwork':'approve')}>
+      <AppButton disabled={acceptDisabled} onClick={()=>void submit(nonwork?'nonwork':'approve')}>
         {nonwork?'選択した日を非勤務にする':'選択した申請を承認'}
       </AppButton>
       {!nonwork && <AppButton variant="outlined" intent="warning" disabled={disabled || !reason.trim()}
@@ -145,9 +156,9 @@ function difference(current:number,previous:number) {
   return (current>previous?'＋':'')+duration(current-previous);
 }
 
-export function PeriodOverview({staff,period,start,end,operations,enabled,canConfigure,onDay}:{
+export function PeriodOverview({staff,period,start,end,operations,enabled,canConfigure,onDay,ruleSettingsHref}:{
   staff:WorkStaff;period:WorkPeriod;start:string;end:string;operations:WorkOperations;enabled:boolean;
-  canConfigure:boolean;onDay:(date:string)=>void;
+  canConfigure:boolean;onDay:(date:string)=>void;ruleSettingsHref?:string;
 }) {
   const [reason,setReason] = useState('');
   const confirm = useConfirm();
@@ -155,6 +166,12 @@ export function PeriodOverview({staff,period,start,end,operations,enabled,canCon
   const action = last ? '訂正後の勤務を締める' : '勤務を締める';
   const ready = period.status==='ready';
   const checkDate = period.checkDate;
+  const periodNotOver = end>todayJst();
+  const futureOnly = periodNotOver && (period.reason==='future' ||
+    Boolean(checkDate && checkDate>=todayJst() && (period.reason==='planned'||period.reason==='unconfirmed')));
+  const ruleHref = ruleSettingsHref ?? '/app/attendance-v2/settings/work?'+new URLSearchParams({
+    settingsPane:'rules',ruleDate:checkDate ?? start,
+  });
   async function seal() {
     if (!await confirm({title:action, message:staffLabel(staff)+'　'+start+'〜'+dateShift(end,-1)+'　実働 '+duration(period.workedSeconds),
       confirmText:'締めを確定'})) return;
@@ -163,32 +180,50 @@ export function PeriodOverview({staff,period,start,end,operations,enabled,canCon
   }
   return <SectionCard>
     <Stack spacing={1.5}>
-      <Typography id="work-period" tabIndex={-1} component="h2" variant="h6">勤務の締め</Typography>
-      <Typography>{start}〜{dateShift(end,-1)}　{staff.days.length}日間</Typography>
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" justifyContent="space-between" spacing={1}>
+        <Typography id="work-period" tabIndex={-1} component="h2" variant="h6">勤務の締め</Typography>
+        {last?.current ? <Typography fontWeight={500}>締め済み（第{last.version}版）</Typography> :
+          <Typography fontWeight={500}>{ready ? (last?'再締め可能':'締め可能')
+            : futureOnly?'期間終了待ち':last?'締め後の確認が必要':'締め前の確認が必要'}</Typography>}
+      </Stack>
+      <Typography variant="body2">対象期間　{start}〜{dateShift(end,-1)}　{staff.days.length}日間</Typography>
       {ready ? <>
         <Typography data-testid="work-total" variant="h6">対象期間の実働　{duration(period.workedSeconds)}</Typography>
-        <Overview period={period}/>
-        {!period.officeOnly && <Typography variant="body2">日超 {duration(period.dailySeconds)}　追加の週超 {duration(period.additionalWeeklySeconds)}</Typography>}
-      </> : <Alert severity="warning">
-        {checkDate && <AppButton variant="text" onClick={()=>onDay(checkDate)}>{checkDate}</AppButton>}
-        {workReason(period.reason)}
-        {period.reason==='rules' && canConfigure && <AppButton variant="text" href="/app/attendance-v2/settings/work">勤務規則を確認</AppButton>}
-      </Alert>}
-      {last?.current ? <Typography>締め済み（第{last.version}版）</Typography> : last &&
-        <Alert severity="warning">締め後に変更があります。{ready && period.workedSeconds !== null &&
-          <>前回との差　{difference(period.workedSeconds,last.workedSeconds)}</>}</Alert>}
+        {period.officeOnly && <Typography variant="body2" color="text.secondary">この事業所の時間を表示しています。</Typography>}
+      </> : futureOnly ?
+        <Typography color="text.secondary" variant="body2">対象期間が終わってから締められます。未来の日の勤務有無を確定する必要はありません。</Typography> :
+        <Stack spacing={1} alignItems="flex-start">
+          <Alert severity="warning">{workReason(period.reason)}</Alert>
+          {period.reason==='rules' && canConfigure ?
+            <AppButton href={ruleHref}>勤務規則を確認</AppButton> :
+            checkDate && <AppButton onClick={()=>onDay(checkDate)}>{checkDate} の勤務を確認</AppButton>}
+        </Stack>}
+      {last && !last.current && <Alert severity="warning">締め後に変更があります。{ready && period.workedSeconds !== null &&
+        <>前回との差　{difference(period.workedSeconds,last.workedSeconds)}</>}</Alert>}
       {enabled && ready && !last?.current && <>
         {last && <AppTextField required label="締め直す理由" value={reason} onChange={e=>setReason(e.target.value)}
           slotProps={{htmlInput:{maxLength:500}}}/>}
-        <AppButton disabled={operations.disabled || Boolean(last && !reason.trim())} onClick={()=>void seal()}>{action}</AppButton>
+        <Stack alignItems="flex-start">
+          <AppButton disabled={operations.disabled || Boolean(last && !reason.trim())} onClick={()=>void seal()}>{action}</AppButton>
+        </Stack>
       </>}
-      {period.history.map((h,i)=><details key={h.id} open={i===0}>
+      {last?.current && <Typography variant="body2" color="text.secondary">変更がなければ、もう一度締める必要はありません。</Typography>}
+      {ready && <Box component="details" sx={{borderTop:1,borderColor:'divider'}}>
+        <summary>時間外・深夜・休日・休暇の内訳</summary>
+        <Stack spacing={0.5} sx={{py:1}}>
+          <Overview period={period}/>
+          {!period.officeOnly && <Typography variant="body2">日超 {duration(period.dailySeconds)}　追加の週超 {duration(period.additionalWeeklySeconds)}</Typography>}
+        </Stack>
+      </Box>}
+      {period.history.map(h=><Box component="details" key={h.id}>
         <summary>{h.current?'現在':'過去'}の締め　第{h.version}版　実働 {duration(h.workedSeconds)}</summary>
-        <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>{timestamp(h.at)}　{h.actor}　{h.reason}</Typography>
-        <Overview period={h}/>
-        {h.previousSeconds!==null && <Typography variant="body2">差分　{difference(h.workedSeconds,h.previousSeconds)}</Typography>}
-        {h.changes.map(c => <Typography variant="body2" key={c.workDate}>{c.workDate}　{duration(c.before)} → {duration(c.after)}</Typography>)}
-      </details>)}
+        <Stack spacing={0.5} sx={{py:1}}>
+          <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>{timestamp(h.at)}　{h.actor}　{h.reason}</Typography>
+          <Overview period={h}/>
+          {h.previousSeconds!==null && <Typography variant="body2">差分　{difference(h.workedSeconds,h.previousSeconds)}</Typography>}
+          {h.changes.map(c => <Typography variant="body2" key={c.workDate}>{c.workDate}　{duration(c.before)} → {duration(c.after)}</Typography>)}
+        </Stack>
+      </Box>)}
     </Stack>
   </SectionCard>;
 }

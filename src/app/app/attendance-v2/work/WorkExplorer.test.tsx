@@ -68,6 +68,8 @@ it('一覧で承認待ちを探し、選択職員の暦と日別原本を追加�
   render(view());
   await screen.findByRole('button',{name:staff.name});
   expect(mock.read).toHaveBeenCalledExactlyOnceWith('org',{...range,employee:false,selected:'',group:'',page:0,filter:''});
+  expect(button(other.name).closest('tr')?.textContent).toContain('勤務情報の一部が未取得');
+  expect(screen.getByText(/未取得の日は件数に含めていません。/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText('状態（このページ）'),{target:{value:'pending'}});
   expect(screen.queryByRole('button',{name:other.name})).toBeNull();
   expect(screen.getByText('2時間（一部）')).toBeTruthy();
@@ -388,4 +390,80 @@ it('締め後の差分と訂正理由を表示し、同じ職員・期間の前�
   expect(screen.getByText(/過去の締め.*第1版.*実働 3時間/)).toBeTruthy();
   expect(screen.getByText(/2027-01-07 1時間 → 2時間/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'訂正後の勤務を締める'})).toBeNull();
+});
+
+it('月初の日々の確認は未来・今日の通常予定を除き、未来の実際の休暇申請と矛盾は残す',async()=>{
+  vi.setSystemTime(new Date('2027-01-02T03:00:00Z'));
+  const waiting = {
+    id:id(41),previous:null,kind:'leave' as const,state:'pending' as const,actor:null,at:'2027-01-02T00:00:00Z',
+    reason:null,start:null,end:null,seconds:0,mine:true,active:true,unit:'day' as const,leaveId:id(42),minutes:480,
+  };
+  const month:WorkDay[] = days.map((d,i)=>({
+    ...d,status:'held',reason:i===2 || i===1 ? 'planned' : i===3 ? 'pending' : i===4 ? 'source_conflict' : 'unconfirmed',
+    workedSeconds:null,plannedSeconds:i===2 || i===1 ? 3600 : 0,nonwork:false,
+    plans:i===2 || i===1 ? [[32400,36000]] : [],history:i===3 ? [waiting] : [],pending:[],sources:[],
+  }));
+  const person = {...staff,days:month};
+  const clear = {...other,days:month.map((d,i)=>i===0 ? {...d,status:'ready' as const,nonwork:true,reason:null,workedSeconds:0}
+    : i===3 || i===4 ? {...d,reason:'unconfirmed',history:[]} : d)};
+  mock.read.mockImplementation(async (_org:string,q:WorkQuery)=>result(q.selected?[person]:[person,clear],[]));
+  render(view());
+  const row = (await screen.findByRole('button',{name:staff.name})).closest('tr')!;
+  expect(within(row).getByText('要対応 3日')).toBeTruthy();
+  expect(within(row).getByRole('button',{name:staff.name+' 2027-01-01 勤務の有無を確認'})).toBeTruthy();
+  expect(within(row).getByRole('button',{name:staff.name+' 2027-01-04 承認待ちを確認'})).toBeTruthy();
+  expect(within(row).queryByRole('button',{name:/2027-01-0[23] /})).toBeNull();
+  expect(button(other.name).closest('tr')?.textContent).toContain('日々の要対応なし');
+  fireEvent.change(screen.getByLabelText('状態（このページ）'),{target:{value:'attention'}});
+  expect(screen.queryByRole('button',{name:other.name})).toBeNull();
+  fireEvent.click(within(row).getByRole('button',{name:staff.name+' 2027-01-04 承認待ちを確認'}));
+  await screen.findByRole('region',{name:/01\/04.*内訳/});
+  expect(button('勤務日 2027-01-02 今日・進行中')).toBeTruthy();
+  expect(button('勤務日 2027-01-03 予定あり')).toBeTruthy();
+  expect(button('勤務日 2027-01-05 要確認')).toBeTruthy();
+  expect(screen.getByText('要対応').parentElement?.textContent).toContain('3日');
+  expect(screen.queryByRole('button',{name:'勤務を締める'})).toBeNull();
+  expect(mock.save).not.toHaveBeenCalled();
+  expect(mock.read).toHaveBeenCalledTimes(2);
+  fireEvent.click(button('職員一覧へ戻る'));
+  expect(screen.getByRole('tab',{name:'日々の確認'}).getAttribute('aria-selected')).toBe('true');
+  expect(mock.read).toHaveBeenCalledTimes(2);
+});
+
+it('給与から受け取った在籍期間で締め、範囲外の依存日確認後に名目給与期間ではなく元の実期間へ戻る',async()=>{
+  const actual = {start:'2026-12-14',end:'2026-12-16'};
+  const nominal = [staff.id,id(8),'2026-11-16','2026-12-16'].join('/');
+  show('?'+new URLSearchParams({...actual,staff:staff.id,payrollMonth:'2026-12',payrollRow:nominal}));
+  mock.payroll = true;
+  const totals = {officeOnly:false,overtimeSeconds:0,over60Seconds:0,nightSeconds:0,holidaySeconds:0,paidLeaveSeconds:0};
+  const held:WorkPeriod = {...totals,status:'held',reason:'prior_week',checkDate:'2026-11-30',pin,
+    workedSeconds:null,dailySeconds:null,additionalWeeklySeconds:null,history:[]};
+  const ready:WorkPeriod = {...held,status:'ready',reason:null,checkDate:null,workedSeconds:7200,dailySeconds:0,additionalWeeklySeconds:0};
+  const target = {...staff,period:held,days:[{...days[4],workDate:actual.start},{...days[4],workDate:'2026-12-15'}]};
+  const dependency = {...staff,period:ready,days:[{...days[4],workDate:'2026-11-30'}]};
+  mock.read.mockResolvedValueOnce(result([target],[]))
+    .mockResolvedValueOnce(result([dependency],[]))
+    .mockResolvedValue(result([{...target,period:ready}],[]));
+  mock.save.mockResolvedValue({ok:true,data:[{status:'applied'}]});
+  render(view());
+  const jump = await screen.findByRole('button',{name:'2026-11-30 の勤務を確認'});
+  expect(screen.getByRole('tab',{name:'期間締め'}).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByText(/給与対象期間\s+2026-12-14〜2026-12-15/)).toBeTruthy();
+  expect(screen.getByRole('heading',{name:'勤務の締め'}).compareDocumentPosition(
+    screen.getByRole('heading',{name:'2026-12-14〜2026-12-15の勤務'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(jump);
+  await screen.findByRole('region',{name:/11\/30.*内訳/});
+  expect(mock.read.mock.lastCall?.[1]).toMatchObject({start:'2026-11-01',end:'2026-12-01',selected:staff.id});
+  expect(screen.queryByRole('button',{name:'勤務を締める'})).toBeNull();
+  expect(new URLSearchParams(window.location.search).get('closeStart')).toBe(actual.start);
+  fireEvent.click(button('元の締め期間に戻る'));
+  const close = await screen.findByRole('button',{name:'勤務を締める'});
+  expect(mock.read.mock.lastCall?.[1]).toMatchObject({...actual,selected:staff.id});
+  expect(screen.getByText(/給与対象期間\s+2026-12-14〜2026-12-15/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'元の締め期間に戻る'})).toBeNull();
+  fireEvent.click(close);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'締めを確定'}));
+  await waitFor(()=>expect(mock.save).toHaveBeenCalledExactlyOnceWith('org',[expect.objectContaining({
+    operation:'close',staff:staff.id,...actual,pin,prior:'',
+  })]));
 });

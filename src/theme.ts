@@ -259,7 +259,6 @@ const theme = createTheme({
         '&[data-lines="2"]': { height: desktop.doubleRow, [touchInput]: { height: touch.doubleRow } },
         '&.MuiTableRow-hover:hover': { backgroundColor: surface.hover },
         '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: brand.light },
-        '&.Mui-selected > :first-of-type': { boxShadow: `inset 3px 0 ${brand.main}` },
       } },
     },
     MuiTableContainer: { styleOverrides: { root: { backgroundColor: surface.paper, boxShadow: 'none', borderRadius: 0 } } },

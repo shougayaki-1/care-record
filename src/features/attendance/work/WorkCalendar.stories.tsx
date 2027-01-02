@@ -124,3 +124,23 @@ export const Narrow: Story = {
     }
   },
 };
+
+export const DailyAttention: Story = {
+  args: {
+    today:'2027-01-02',focus:'2027-01-02',
+    days:days.map((day,i)=>({
+      ...day,status:'held',reason:i===1 || i===2 ? 'planned' : i===3 ? 'pending' : 'unconfirmed',
+      workedSeconds:null,plannedSeconds:i===1 || i===2 ? 7200 : 0,nonwork:false,fullLeave:false,
+      plans:i===1 || i===2 ? [[32400,39600]] : [],history:i===3 ? [{...halfDay,state:'pending'}] : [],
+    })),
+  },
+  play: async ({canvasElement})=>{
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('要対応').parentElement).toHaveTextContent('2日');
+    await expect(canvas.getByRole('button',{name:'勤務日 2027-01-01 未確認'})).toBeVisible();
+    await expect(canvas.getByRole('button',{name:'勤務日 2027-01-02 今日・進行中'})).toBeVisible();
+    await expect(canvas.getByRole('button',{name:'勤務日 2027-01-03 予定あり'})).toBeVisible();
+    await expect(canvas.getByRole('button',{name:'勤務日 2027-01-04 承認待ち'})).toBeVisible();
+    await expect(canvas.getByRole('button',{name:'勤務日 2027-01-05 予定なし'})).toBeVisible();
+  },
+};

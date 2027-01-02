@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { generateUser, registerStaff, setupNewOrg } from './helpers';
 import { selectPayrollStaff, configurePayroll, confirmPayroll, downloadPayroll, publishPayroll, readOwnPayroll } from './helpers/normal-payroll';
-import { openAttendanceSettings, openWork, setupWorkRules, sealWork } from './helpers/normal-work';
+import { openAttendanceSettings, openWork, setupWorkRules, sealWork, openWorkDisclosure } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -61,6 +61,7 @@ test('次の単価を登録済みでも、同じ契約の期中単価を追加�
   await test.step('2日各1時間で一度締めて確定し初版を公開', async () => {
     for (const day of [firstDay, changedDay]) {
       await openWork(page, { ...work, day });
+      await openWorkDisclosure(page, '勤務の補完・訂正');
       await page.getByLabel(/^開始時刻/).fill('09:00:00');
       await page.getByLabel(/^終了時刻/).fill('10:00:00');
       await page.getByLabel(/^補完・訂正の理由/).fill('合成試験　研修の補完');

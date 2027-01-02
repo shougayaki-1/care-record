@@ -29,19 +29,26 @@ type Member = AttendanceSettings['members'][number];
 
 function OfficeEditor({ data, saving, save }: Editor) {
   const [office, setOffice] = useState(data.office);
+  const changed = office.enabled !== data.office.enabled || office.manualApproval !== data.office.manualApproval
+    || office.employerConfirmed !== data.office.employerConfirmed;
   return <SectionCard>
     <Stack spacing={2}>
-      <Typography variant="h6" component="h2">事業所の運用</Typography>
+      <Typography variant="h6" component="h2">給与計算の雇用主</Typography>
+      <Typography role="status">{data.office.employerConfirmed ? '単独の雇用主として確認済み' : '事業所の単独雇用主は未確認'}</Typography>
+      <SwitchField label="この事業所を単独の雇用主として給与を計算する" checked={office.employerConfirmed}
+        disabled={saving}
+        helperText="単独の雇用主であることを確認できた場合に選択してください。登録済みの複数事業所の雇用関係は優先されます。"
+        onChange={e => setOffice({ ...office, employerConfirmed: e.target.checked })} />
+      <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
+        <Typography variant="h6" component="h2">事業所の運用</Typography>
+      </Box>
       <SwitchField label="勤怠・給与を利用する" checked={office.enabled} disabled={saving}
         helperText="停止中も提供記録と内勤記録の通常業務、保存済みの履歴の閲覧は続けられます。"
         onChange={e => setOffice({ ...office, enabled: e.target.checked })} />
       <SwitchField label="手入力の勤務に承認を求める" checked={office.manualApproval} disabled={saving}
         helperText="提供記録と内勤記録は、元の記録が承認されると自動で反映されます。"
         onChange={e => setOffice({ ...office, manualApproval: e.target.checked })} />
-      <SwitchField label="この事業所を単独の雇用主として給与を計算する" checked={office.employerConfirmed}
-        disabled={saving}
-        helperText="雇用主が確認できた場合に選択してください。複数事業所の雇用関係が登録済みの職員は、その内容を優先します。"
-        onChange={e => setOffice({ ...office, employerConfirmed: e.target.checked })} />
+      {changed && <Typography variant="body2" color="text.secondary" role="status">変更は未保存です。運用設定を保存してください。</Typography>}
       <AppButton loading={saving} onClick={() => void save({ kind: 'office', ...office })}>運用設定を保存</AppButton>
     </Stack>
   </SectionCard>;
@@ -173,7 +180,7 @@ function StaffEditor({ staff, data, saving, save }: Editor & { staff: Staff & St
   </Stack>;
 }
 
-function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean; returnToWork?: string }) {
+function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean; returnToWork?: string; returnToPayroll?: string }) {
   const { data, saving, save, initialStaff, embedded } = props;
   const [selected, setSelected] = useState(initialStaff ?? '');
   const [name, setName] = useState('');
@@ -197,6 +204,8 @@ function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean;
           }))} />}
         {staff && staff.id === initialStaff && props.returnToWork &&
           <AppButton variant="text" href={props.returnToWork} disabled={saving}>勤務実績に戻る</AppButton>}
+        {staff && staff.id === initialStaff && props.returnToPayroll &&
+          <AppButton variant="text" href={props.returnToPayroll} disabled={saving}>給与管理に戻る</AppButton>}
         {staff && <StaffEditor key={[staff.id, staff.employmentId, staff.version, staff.bindingVersion, staff.periods.length].join('/')} staff={staff} {...props} />}
       </Stack>
     </SectionCard>
@@ -215,9 +224,9 @@ function StaffPanel(props: Editor & { initialStaff?: string; embedded?: boolean;
   </Stack>;
 }
 
-export function AttendanceSettingsPanel({ organizationId, section, initialStaff, initialMember, embedded, onOfficeChanged, returnToWork }: {
+export function AttendanceSettingsPanel({ organizationId, section, initialStaff, initialMember, embedded, onOfficeChanged, returnToWork, returnToPayroll }: {
   organizationId: string; section: Section; initialStaff?: string; initialMember?: string; embedded?: boolean;
-  returnToWork?: string;
+  returnToWork?: string; returnToPayroll?: string;
   onOfficeChanged?: (enabled: boolean, manualApproval: boolean) => void;
 }) {
   const { data, setData, error, loading, refetch } = useFetchData<AttendanceSettings | null>(
@@ -258,13 +267,13 @@ export function AttendanceSettingsPanel({ organizationId, section, initialStaff,
   return <Stack spacing={2}>
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
     {section === 'member' ? <MemberPanel key={initialMember} initialMember={initialMember} embedded={embedded} {...props} />
-      : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} returnToWork={returnToWork} embedded={embedded} {...props} />
+      : section === 'staff' ? <StaffPanel key={initialStaff} initialStaff={initialStaff} returnToWork={returnToWork} returnToPayroll={returnToPayroll} embedded={embedded} {...props} />
       : <OfficeEditor key={data.office.version} {...props} />}
   </Stack>;
 }
 
-export function AttendanceDirectory({ section, initialStaff, initialMember, returnToWork }: {
-  section: 'staff' | 'member'; initialStaff?: string; initialMember?: string; returnToWork?: string;
+export function AttendanceDirectory({ section, initialStaff, initialMember, returnToWork, returnToPayroll }: {
+  section: 'staff' | 'member'; initialStaff?: string; initialMember?: string; returnToWork?: string; returnToPayroll?: string;
 }) {
   const { currentOrg, loading } = useWorkspace();
   const isStaff = section === 'staff';
@@ -278,7 +287,7 @@ export function AttendanceDirectory({ section, initialStaff, initialMember, retu
         </AppButton>} />
       {loading ? <LinearProgress /> : currentOrg?.role === 'owner'
         ? <AttendanceSettingsPanel key={currentOrg.id} organizationId={currentOrg.id} section={section}
-          initialStaff={initialStaff} initialMember={initialMember} returnToWork={returnToWork} />
+          initialStaff={initialStaff} initialMember={initialMember} returnToWork={returnToWork} returnToPayroll={returnToPayroll} />
         : <Alert severity="warning">この設定を変更できるのは事業所のオーナーです。</Alert>}
       <AppButton sx={{ mt: 2 }} variant="text" href="/app/attendance-v2/settings">勤怠・給与設定へ</AppButton>
     </PageBody>

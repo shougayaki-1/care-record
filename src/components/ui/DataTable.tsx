@@ -80,7 +80,7 @@ export function DataTable<T>({
               <Box key={getRowKey(row)} role="listitem" aria-current={isRowSelected?.(row) || undefined}
                 onClick={onRowClick ? event => clickRow(event, row) : undefined}
                 sx={{ cursor: onRowClick ? 'pointer' : undefined, p: 1.5, overflowWrap: 'anywhere',
-                  '&[aria-current]': { bgcolor: 'background.tint', borderLeft: 3, borderColor: 'primary.main' } }}>
+                  '&[aria-current]': { bgcolor: 'background.tint' } }}>
                 {mobileCardRender(row)}
               </Box>
             ))}

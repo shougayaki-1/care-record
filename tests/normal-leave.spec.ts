@@ -3,7 +3,7 @@ import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { acceptTerms, clickMenu, generateUser, registerStaff, setupNewOrg, signUp } from './helpers';
 import { day, inviteWorker } from './helpers/normal-sources';
 import { addShift, openMine, select } from './helpers/normal-shift';
-import { openWork, setupWorkRules } from './helpers/normal-work';
+import { openWork, setupWorkRules, openWorkDisclosure } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -86,12 +86,14 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
       await setupWorkRules(admin, work);
       await openMine(page, applicant.name, day);
       await expect(page.getByText('勤務予定 09:00〜17:00', { exact: true })).toBeVisible();
+      await openWorkDisclosure(page, '休暇を申請・確認');
       await expect(empty(page)).toBeVisible();
-      await expect(page.getByRole('button', { name: '休暇を申請' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '休暇を申請', exact: true, includeHidden: true })).toHaveCount(0);
     });
     await test.step('1日480分で5日分を付与し、本人申請後も承認待ちの間は5日', async () => {
       await grant(admin, applicant);
       await page.reload();
+      await openWorkDisclosure(page, '休暇を申請・確認');
       await expect(balance(page, 5)).toBeVisible();
       await select(page, page.getByRole('combobox', { name: '使用する休暇' }), '年次有給休暇');
       await select(page, page.getByRole('combobox', { name: '取得単位' }), '1日');
@@ -99,29 +101,36 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
       await expect(record(page, '承認待ち')).toBeVisible();
       await page.reload();
       await expect(record(page, '承認待ち')).toBeVisible();
+      await openWorkDisclosure(page, '休暇を申請・確認');
       await expect(balance(page, 5)).toBeVisible();
-      await expect(page.getByRole('button', { name: '申請を承認' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '申請を承認', exact: true, includeHidden: true })).toHaveCount(0);
     });
     await test.step('担当が承認し、本人・担当が実働0分と有給休暇8時間・残4日を再読', async () => {
       await openWork(admin, work);
+      await openWorkDisclosure(admin, '休暇を申請・確認');
       await expect(balance(admin, 5)).toBeVisible();
       await record(admin, '承認待ち').getByRole('button', { name: '申請を承認' }).click();
+      await openWorkDisclosure(admin, '申請・打刻・訂正履歴');
       await expect(record(admin, '確認済み')).toBeVisible();
       for (const viewer of [admin, page]) {
         await viewer.reload();
+        await openWorkDisclosure(viewer, '休暇を申請・確認');
+        await openWorkDisclosure(viewer, '申請・打刻・訂正履歴');
         await expect(balance(viewer, 4)).toBeVisible();
         await expect(record(viewer, '確認済み')).toContainText('休暇 8時間');
         await expect(viewer.getByTestId('day-worked')).toHaveText('実働 0分');
       }
+      await openWorkDisclosure(admin, '時間外・深夜・休日・休暇の内訳');
       await expect(admin.getByText(/法定休日\s+0分\s+有給休暇\s+8時間/)).toBeVisible();
-      await expect(page.getByRole('button', { name: '休暇を取り消す' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '休暇を取り消す', exact: true, includeHidden: true })).toHaveCount(0);
     });
     await test.step('同じ事業所の別職員には申請者の予定・残数・履歴と担当操作を表示しない', async () => {
       await openMine(other, colleague.name, day);
+      await openWorkDisclosure(other, '休暇を申請・確認');
       await expect(empty(other)).toBeVisible();
       await expect(other.getByText(/年次有給休暇|勤務予定 09:00〜17:00/)).toHaveCount(0);
-      await expect(record(other, '確認済み')).toHaveCount(0);
-      await expect(other.getByRole('button', { name: /申請を承認|休暇を取り消す|休暇を申請/ })).toHaveCount(0);
+      await expect(other.getByRole('group', { name: '休暇 確認済み', exact: true, includeHidden: true })).toHaveCount(0);
+      await expect(other.getByRole('button', { name: /^(申請を承認|休暇を取り消す|休暇を申請)$/, includeHidden: true })).toHaveCount(0);
     });
     await test.step('担当の理由付き取消で元の5日へ復元し、申請・承認・取消の履歴を再読', async () => {
       const confirmed = record(admin, '確認済み');
@@ -129,9 +138,12 @@ test('勤務予定のある本人の有給休暇を5日から承認で4日、取
       await confirmed.getByRole('button', { name: '休暇を取り消す' }).click();
       await confirmed.getByLabel(/^取消理由/).fill(reason);
       await confirmed.getByRole('button', { name: '取消を確定' }).click();
+      await openWorkDisclosure(admin, '申請・打刻・訂正履歴');
       await expect(record(admin, '取消済み')).toBeVisible();
       for (const viewer of [admin, page]) {
         await viewer.reload();
+        await openWorkDisclosure(viewer, '休暇を申請・確認');
+        await openWorkDisclosure(viewer, '申請・打刻・訂正履歴');
         await expect(balance(viewer, 5)).toBeVisible();
         await expect(record(viewer, '承認待ち（旧版）')).toBeVisible();
         await expect(record(viewer, '確認済み（旧版）')).toBeVisible();

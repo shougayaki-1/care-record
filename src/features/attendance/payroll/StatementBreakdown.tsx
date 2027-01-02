@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { PageSection } from '@/components/ui';
 import { Stack, Typography } from '@/components/ui/mui';
 import { workDuration } from '@/features/attendance-v2/payroll-trial/payrollPresentation';
@@ -15,8 +15,9 @@ function exact(units: bigint) {
   return number.format(units / a) + ' ÷ ' + number.format(yenScale / a) + '円';
 }
 
-export function StatementBreakdown({ detail, summarized = false, disclosure }: {
+export function StatementBreakdown({ detail, summarized = false, disclosure, summaryAction }: {
   detail: StatementDetail; summarized?: boolean;
+  summaryAction?: ReactNode;
   disclosure?: (key: string) => Pick<ComponentProps<'details'>, 'open' | 'onToggle'>;
 }) {
   const costs = detail.lines.filter(x => x.kind === 'expense').reduce((sum, line) => sum + BigInt(line.units), BigInt(0));
@@ -27,6 +28,7 @@ export function StatementBreakdown({ detail, summarized = false, disclosure }: {
     {detail.leave > 0 && <Typography>有給扱いの休暇 {workDuration(detail.leave)}。実働には含めません。</Typography>}
     {costs > BigInt(0) && <Typography>別途精算する経費　{exact(costs)}</Typography>}
     <Typography variant="body2">{detail.rounding === 'none' ? '金額の丸めなし' : '全項目を合計してから円未満を切り上げ'}。内訳は丸め前の金額です。</Typography>
+    {summaryAction}
     {detail.lines.map((line, index) => <details key={index}
       {...disclosure?.([index, line.kind, line.day, line.until, line.unit, line.label].join('/'))}>
       <summary>{line.kind === 'expense' ? '経費　' : ''}{line.label}　{exact(BigInt(line.units))}</summary>

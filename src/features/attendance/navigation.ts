@@ -70,6 +70,21 @@ export function listLocation(path: string, params: Pick<URLSearchParams, 'get'> 
   if (status && ['attention', 'pending', 'ready'].includes(status) && (params.getAll?.('workStatus').length ?? 1) === 1) {
     saved.set('workStatus', status);
   }
+  // Display coordinates only: a mode and the exact period to return to
+  // after visiting a dependency date. They confer no read or close authority.
+  const mode = params.get('workMode');
+  if (mode && ['daily', 'closing', 'actuals'].includes(mode) && (params.getAll?.('workMode').length ?? 1) === 1) {
+    saved.set('workMode', mode);
+  }
+  const closeStart = params.get('closeStart');
+  const closeEnd = params.get('closeEnd');
+  if (saved.has('staff') && saved.has('workMode') && closeStart && closeEnd
+    && (params.getAll?.('closeStart').length ?? 1) === 1 && (params.getAll?.('closeEnd').length ?? 1) === 1
+    && z.iso.date().safeParse(closeStart).success && z.iso.date().safeParse(closeEnd).success
+    && closeStart < closeEnd && Date.parse(closeEnd) - Date.parse(closeStart) <= 62 * 86_400_000) {
+    saved.set('closeStart', closeStart);
+    saved.set('closeEnd', closeEnd);
+  }
   const page = params.get('page');
   if (page && /^[1-9]\d{0,5}$/u.test(page) && Number(page) <= 100_000) saved.set('page', page);
   if (saved.has('staff') && validMonth(params.get('payrollMonth') ?? undefined)) {

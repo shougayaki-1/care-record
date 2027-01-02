@@ -46,11 +46,14 @@ const mobileArgs = {
 
 export const MobileRows: Story = {
   ...narrow,
-  args: { ...mobileArgs, rows: [...rows, { id: 3, name: '職員 C', status: '有効' }], onRowClick: fn() },
+  args: { ...mobileArgs, rows: [...rows, { id: 3, name: '職員 C', status: '有効' }], onRowClick: fn(), isRowSelected: row => row.id === 2 },
   play: async ({ canvasElement, args }) => {
     const list = await within(canvasElement).findByRole('list', { name: 'データ一覧' });
     await expect(Array.from(list.children, child => child.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem']);
     await expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual(args.rows.map(row => row.name));
+    const selectedRow = within(list).getAllByRole('listitem')[1];
+    await expect(selectedRow).toHaveAttribute('aria-current', 'true');
+    await expect(getComputedStyle(selectedRow).borderLeftWidth).toBe('0px');
     await userEvent.click(within(list).getByRole('button', { name: args.rows[1].name }));
     await expect(openMobile).toHaveBeenCalledWith(args.rows[1]);
     await expect(args.onRowClick).not.toHaveBeenCalled();

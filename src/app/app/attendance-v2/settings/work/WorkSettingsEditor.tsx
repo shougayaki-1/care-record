@@ -11,7 +11,7 @@ import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { getActionErrorMessage, needsActionRecovery, readActionResult } from '@/utils/actionResult';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import type { SettingCommand, WorkSettings } from '@/features/attendance/work/contract';
-import { duration, dateShift, holidayLabels, timestamp, weekLabels } from '@/features/attendance/work/format';
+import { duration, dateShift, holidayLabels, timestamp, todayJst, weekLabels } from '@/features/attendance/work/format';
 import { WorkNotice, useWorkOperations } from '@/features/attendance/work/WorkOperations';
 
 import { LimitSettings } from './LimitSettings';
@@ -27,12 +27,17 @@ function Heading({children}:{children:ReactNode}) {
   return <Typography variant="h6" component="h2" gutterBottom>{children}</Typography>;
 }
 
-function Rules({settings,save,busy}:{settings:WorkSettings;save:Save;busy:boolean}) {
+function Rules({settings,save,busy,ruleDate}:{settings:WorkSettings;save:Save;busy:boolean;ruleDate?:string}) {
   const [effectiveFrom, setEffective] = useState('');
   const [week, setWeek] = useState('');
   const [hours, setHours] = useState('');
   const [premium, setPremium] = useState('');
   const [holiday, setHoliday] = useState('');
+  const [editing, setEditing] = useState(false);
+  const targetDate = ruleDate ?? todayJst();
+  const applicable = settings.rules.filter(r => r.effectiveFrom <= targetDate).sort((a,b) =>
+    b.effectiveFrom.localeCompare(a.effectiveFrom) || Date.parse(b.at)-Date.parse(a.at))[0];
+  const showEditor = !applicable || editing;
   const submit = async () => {
     if (hours !== '40' && hours !== '44') return;
     await save({kind:'rule',regime:'ordinary',effectiveFrom,weekStart:Number(week),
@@ -42,8 +47,17 @@ function Rules({settings,save,busy}:{settings:WorkSettings;save:Save;busy:boolea
   return <SectionCard>
     <Heading>通常勤務の規則</Heading>
     <Stack spacing={2}>
-      <Typography variant="body2">1日8時間、深夜22時〜翌5時の通常勤務が対象です。実際に適用する規則を確認して登録してください。同じ開始日の再登録は新しい版として残ります。</Typography>
-      {!settings.rules.length && <Alert severity="info">勤務規則は未設定です。設定前でも提供記録と内勤の承認、勤務実績の確認は利用できます。</Alert>}
+      <Typography variant="body2" color="text.secondary">確認対象日　{targetDate}</Typography>
+      {applicable ? <Stack spacing={1}>
+        <Typography>適用中の版　{applicable.effectiveFrom}から</Typography>
+        <Typography variant="body2">{weekLabels[applicable.weekStart]}曜起算・週{applicable.weeklyHours}時間　割増月は{applicable.premiumStart}日起算</Typography>
+        <Typography variant="body2">法定休日：{applicable.holiday < 0 ? '日付ごとに設定' : weekLabels[applicable.holiday]+'曜日'}</Typography>
+        <Typography color="text.secondary" variant="body2">該当日の規則を表示しています。個別の休日指定や実績は勤務詳細で確認してください。</Typography>
+        <AppButton variant="outlined" onClick={()=>setEditing(value=>!value)}>{editing ? '規則の入力欄を閉じる' : '勤務規則を改定・訂正'}</AppButton>
+      </Stack> : <Alert severity="warning">対象日に適用する勤務規則が未設定です。実際の規則を登録してください。設定前でも提供記録・内勤の承認と勤務実績の確認はできます。</Alert>}
+      <Box hidden={!showEditor} sx={{'&[hidden]':{display:'none'}}}>
+      <Stack spacing={2}>
+      <Typography variant="body2">1日8時間、深夜22時〜翌5時の通常勤務が対象です。同じ適用開始日で保存すると新しい版として残ります。</Typography>
       <Stack direction={row} spacing={2}>
         <DateTimeField required kind="date" label="適用開始日" value={effectiveFrom} onChange={e => setEffective(e.target.value)} />
         <SelectField required label="週の起算日" value={week} onChange={setWeek} options={days}/>
@@ -51,29 +65,37 @@ function Rules({settings,save,busy}:{settings:WorkSettings;save:Save;busy:boolea
           options={[{value:'40',label:'40時間'},{value:'44',label:'44時間（特例適用時）'}]}/>
       </Stack>
       <Stack direction={row} spacing={2}>
-        <NumberField required label="割増月の起算日" helperText="1〜28日" value={premium}
+        <NumberField required label="割増月の起算日" helperText="1〜28日。給与の締日とは別です。" value={premium}
           onChange={e => setPremium(e.target.value)} slotProps={{htmlInput:{min:1,max:28,step:1}}}/>
         <SelectField required label="法定休日" value={holiday} onChange={setHoliday} options={holidayOptions}/>
       </Stack>
       <AppButton disabled={busy || !complete} onClick={() => void submit()}>勤務規則を保存</AppButton>
-      {settings.rules.map((r,i) => <Stack key={r.at}>
+      </Stack>
+      </Box>
+      {!!settings.rules.length && <Box component="details">
+        <Box component="summary" sx={{minHeight:44,py:1,cursor:'pointer'}}>勤務規則の登録履歴（{settings.rules.length}件）</Box>
+        <Stack spacing={1.5}>
+      {settings.rules.map((r,i) => <Stack key={r.effectiveFrom+'/'+r.at+'/'+i}>
         <Typography fontWeight="bold">{r.effectiveFrom}から　{weekLabels[r.weekStart]}曜起算・週{r.weeklyHours}時間</Typography>
         <Typography variant="body2">割増月は{r.premiumStart}日起算　法定休日は{r.holiday<0 ? '日付ごとに設定' : weekLabels[r.holiday]+'曜日'}</Typography>
         <Typography variant="caption" color="text.secondary">{settings.rules[i-1]?.effectiveFrom === r.effectiveFrom ? '旧版　' : ''}{timestamp(r.at)} 登録</Typography>
       </Stack>)}
+        </Stack>
+      </Box>}
     </Stack>
   </SectionCard>;
 }
 
-function Holidays({settings,save,busy,staffId}:{settings:WorkSettings;save:Save;busy:boolean;staffId?:string}) {
-  const [date,setDate] = useState('');
+function Holidays({settings,save,busy,staffId,ruleDate,targetStaff}:{settings:WorkSettings;save:Save;busy:boolean;staffId?:string;ruleDate?:string;targetStaff?:string}) {
+  const [date,setDate] = useState(ruleDate ?? '');
   const [choice,setChoice] = useState('');
   const [reason,setReason] = useState('');
-  const [staff,setStaff] = useState(staffId ?? 'all');
+  const [staff,setStaff] = useState(staffId ?? (targetStaff ? (settings.staff.some(s=>s.id===targetStaff) ? targetStaff : '') : 'all'));
   const [action,setAction] = useState('designation');
   const [replacement,setReplacement] = useState('');
   const pair = action!=='designation';
-  const complete = staff && date && reason.trim() && (pair ? staff!=='all' && replacement && date!==replacement : choice);
+  const validStaff = staff==='all' || settings.staff.some(s=>s.id===staff);
+  const complete = validStaff && date && reason.trim() && (pair ? staff!=='all' && replacement && date!==replacement : choice);
   const submit = () => {
     if (action==='predesignated_substitute' || action==='retroactive_rest' || action==='restore') {
       return save({kind:'holiday_pair',action,effectiveFrom:date,replacement,staffId:staff,reason});
@@ -84,6 +106,7 @@ function Holidays({settings,save,busy,staffId}:{settings:WorkSettings;save:Save;
     <Heading>日付別の休日指定</Heading>
     <Stack spacing={2}>
       <Typography variant="body2">職員ごとの指定を優先します。振替や代休は対象職員と両日をまとめて記録します。</Typography>
+      {targetStaff && !settings.staff.some(s=>s.id===targetStaff) && <Alert severity="warning">指定した職員を確認できません。休日を指定する職員を選び直してください。</Alert>}
       <Stack direction={row} spacing={2}>
         <SelectField label="休日の扱い" options={Object.entries(holidayLabels).map(([value,label])=>({value,label}))}
           value={action} onChange={next=>{
@@ -168,9 +191,10 @@ function LeaveSettings({settings,save,busy,staffId}:{settings:WorkSettings;save:
   </SectionCard>;
 }
 
-export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded}:{
+export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded, ruleDate, targetStaff}:{
   org:string; staffId?:string; section?:'all'|'rules'|'individual';
   onStaffLoaded?:(staff:{id:string; name:string}[] | null) => void;
+  ruleDate?:string; targetStaff?:string;
 }) {
   const [seen, setSeen] = useState<typeof section[]>([section]);
   if (!seen.includes(section)) setSeen([...seen, section]);
@@ -203,10 +227,10 @@ export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded
   return <Stack spacing={2}>
     <WorkNotice operations={operations}/>
     {!staffId && (showRules || seen.includes('rules') || seen.includes('all')) &&
-      <Box hidden={!showRules}><Rules {...props}/></Box>}
+      <Box hidden={!showRules}><Rules {...props} ruleDate={ruleDate}/></Box>}
     {(showIndividual || seen.includes('individual') || seen.includes('all')) &&
       <Stack spacing={2} hidden={!showIndividual} sx={{ '&[hidden]': { display: 'none' } }}>
-        <Holidays {...props} staffId={staffId}/>
+        <Holidays {...props} staffId={staffId} ruleDate={ruleDate} targetStaff={targetStaff}/>
         <LeaveSettings {...props} staffId={staffId}/>
         <LimitSettings {...props} fixedStaff={staffId}/>
       </Stack>}

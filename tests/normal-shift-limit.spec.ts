@@ -107,7 +107,11 @@ test('上限を超える予定の短縮と取消は保存でき、超過を増�
 
 async function readGeneratedDays(reader: Page, held: string, accepted: string) {
   await chooseWorkDay(reader, held);
-  await expect(reader.getByText('実績を確認し、勤務がなかった場合は非勤務にしてください。', { exact: true })).toBeVisible();
+  const upcoming = reader.getByText('これからの勤務日です。勤務の有無を今確定する必要はありません。', { exact: true });
+  const nonwork = reader.getByRole('button', { name: 'この日を非勤務にする', exact: true, includeHidden: true });
+  await expect(upcoming).toBeVisible();
+  await expect(reader.getByRole('button', { name: '勤務日 ' + held + ' 予定なし', exact: true })).toBeVisible();
+  await expect(nonwork).toHaveCount(0);
   await expect(reader.getByRole('group', { name: '勤務予定', exact: true })).toHaveCount(0);
   await expect(reader.getByTestId('day-worked')).toHaveCount(0);
   await chooseWorkDay(reader, accepted);
@@ -115,7 +119,9 @@ async function readGeneratedDays(reader: Page, held: string, accepted: string) {
   await chooseWorkDay(reader, accepted);
   const plans = reader.getByRole('group', { name: '勤務予定', exact: true });
   await expect(plans.getByText('勤務予定 09:00〜19:00', { exact: true })).toBeVisible();
-  await expect(reader.getByText('予定のみです。実績を確認してください。', { exact: true })).toBeVisible();
+  await expect(upcoming).toBeVisible();
+  await expect(reader.getByRole('button', { name: '勤務日 ' + accepted + ' 予定あり', exact: true })).toBeVisible();
+  await expect(nonwork).toHaveCount(0);
   await expect(reader.getByTestId('day-worked')).toHaveCount(0);
 }
 
