@@ -15,6 +15,7 @@ import { importReviewInputSchema, validateImportReviewResult } from '../_shared/
 import { importReceiptResourceUri, importReceiptHtml } from '../_shared/mcp-import-receipt-app.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
 import { myOverviewSelector, myOverviewUri, readMyOverview } from '../_shared/mcp-my-overview.ts';
+import { myOverviewReadSelector, readMyOverviewSection } from '../_shared/mcp-my-overview-read.ts';
 import { myOverviewHtml } from '../_shared/mcp-my-overview-app.ts';
 import { searchManualGuidance } from '../_shared/mcp-manual-guidance.ts';
 import { readClientRecordForm } from '../_shared/mcp-client-record-form.ts';
@@ -217,6 +218,16 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async args => observeMcpTool('get_my_dashboard', async () => {
       const output = await readMyOverview(args, (name, params) => supabase.rpc(name, params), appOrigin);
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+    }));
+
+    server.registerTool('read_my_work_overview', {
+      title: '本人の勤務情報・公開明細一覧を確認',
+      description: '本人と紐付いた職員に限定し、JSTの開始日を含み終了日を含まない最大31日間のシフト・提供記録・勤務実績と休暇や修正状態・本人公開済み給与明細メタデータのいずれかを確認します。本人の明示許可と既存機能の権限が必要です。給与金額、明細本文、正式訂正履歴全件は取得しません。利用できない場合はCareRecordの本人用連携設定（/app/attendance-v2/me/connector）で確認してください。',
+      inputSchema: myOverviewReadSelector,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async args => observeMcpTool('read_my_work_overview', async () => {
+      const output = await readMyOverviewSection(args, params => supabase.rpc('read_mcp_my_overview', params));
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 

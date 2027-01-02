@@ -36,11 +36,11 @@ test('my overview never expands the existing OAuth read contracts', async t => {
   await import('../../supabase/functions/care-record-mcp/index.ts');
   assert.deepEqual(adapters, ['user', 'oauth']);
 
-  async function invoke(input = {}, supplied = []) {
+  async function invoke(input = {}, supplied = [], name = 'get_my_dashboard') {
     outcomes.push(...supplied);
     const response = await handle(new Request('https://fixture.invalid/mcp', {
       method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-        params: { name: 'get_my_dashboard', arguments: { organization_id: office, ...input } } }),
+        params: { name, arguments: { organization_id: office, ...input } } }),
     }));
     const { result } = await response.json();
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
@@ -89,4 +89,14 @@ test('my overview never expands the existing OAuth read contracts', async t => {
   await assert.rejects(invoke({ purpose: 'aggregate' }));
   await assert.rejects(invoke({ day: '2027-02-30' }));
   assert.equal(calls.length, before);
+  const own = { start: day, end: '2027-01-03', section: 'schedule' };
+  const rows = [{ id: resource, status: 'published', start_at: '2027-01-02T09:00:00+09:00', end_at: '2027-01-02T10:00:00+09:00' }];
+  const result = { section: own.section, start: own.start, end: own.end, rows, hasMore: false };
+  assert.deepEqual(await invoke(own, [{data:result}], 'read_my_work_overview'), {state:'available',...result});
+  assert.deepEqual(calls.at(-1), ['read_mcp_my_overview', {p_org:office,p_start:own.start,p_end:own.end,p_section:own.section}]);
+  assert.deepEqual(await invoke(own, [{error:{message:'denied'}}], 'read_my_work_overview'), {state:'unavailable',section:'schedule'});
+  const readBefore = calls.length;
+  await assert.rejects(invoke({...own,staff_id:resource}, [], 'read_my_work_overview'));
+  assert.deepEqual(await invoke({...own,end:'2027-03-01'}, [], 'read_my_work_overview'), {state:'unavailable',section:'schedule'});
+  assert.equal(calls.length,readBefore);
 });
