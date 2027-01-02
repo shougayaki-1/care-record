@@ -51,7 +51,7 @@ grant execute on function pg_temp.org(),pg_temp.oauth(integer),pg_temp.web() to 
 -- defaults for a roster-only account. Start before both the fixture data and
 -- the day CI actually runs, with no end date.
 select pg_temp.web();
-select public.set_attendance_office(pg_temp.org(),0,true,false,true);
+select public.set_attendance_office(pg_temp.org(),0,true,true,true);
 select public.set_attendance_staff(pg_temp.org(),s.id,0,
  coalesce((select max(b.version) from private.attendance_account_bindings b where b.staff_id=s.id),0),
  least((clock_timestamp() at time zone 'Asia/Tokyo')::date,'2027-01-01'::date)-1,
@@ -60,6 +60,11 @@ select public.set_attendance_staff(pg_temp.org(),s.id,0,
 set local role authenticated;
 select is(public.read_attendance_access(pg_temp.org(),'85600000-0000-4000-8000-000000000006')->>'own','true',
  'fixture actor has normal active self attendance entitlement');
+select set_config('test.mcp_receipt_day',(least((clock_timestamp() at time zone 'Asia/Tokyo')::date,'2027-01-01'::date)-1)::text,true);
+select is(public.set_attendance_work_settings(pg_temp.org(),gen_random_uuid(),
+ public.read_attendance_work_settings(pg_temp.org())->>'pin',
+ jsonb_build_object('kind','rule','regime','ordinary','effectiveFrom',current_setting('test.mcp_receipt_day'),
+ 'weekStart',0,'weeklyHours',40,'premiumStart',1,'holiday',0))->>'status','applied','synthetic canonical ordinary rule');
 reset role;
 
 select ok(not has_table_privilege('mcp_import','private.mcp_personal_overview_consents','SELECT'),'no direct consent table access');
@@ -99,6 +104,35 @@ set local role mcp_import;
 select pg_temp.oauth();
 select is(jsonb_array_length(public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','attendance')->'rows'),1,'authorized exact personal date');
 select throws_ok($$select public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','statements')$$,'42501',null,'attendance permission not statements permission');
+-- Actual canonical Web writes, followed by exact MCP receipt reads. A draft,
+-- mismatched request, or a different purpose is never evidence of completion.
+reset role;
+set local role authenticated;
+select pg_temp.web();
+select set_config('test.mcp_event',public.record_attendance_event(pg_temp.org(),'85600000-0000-4000-8000-000000000006',
+ current_setting('test.mcp_receipt_day')::date,'85600000-0000-4000-8000-000000000021',
+ public.read_attendance_work(pg_temp.org(),current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1,true,
+ '85600000-0000-4000-8000-000000000006')#>>'{staff,0,days,0,pin}',true,
+ '{"verb":"submit","kind":"work","reason":"Synthetic proposal reviewed","start":39600,"end":43200}')::text,true);
+select is(current_setting('test.mcp_event')::jsonb->>'state','pending','normal own supplement submitted by Web');
+select set_config('test.mcp_internal',public.save_internal_work_idempotent(pg_temp.org(),'85600000-0000-4000-8000-000000000006',
+ '85600000-0000-4000-8000-000000000022','Synthetic training','meeting',
+ (current_setting('test.mcp_receipt_day')::date+time '09:00') at time zone 'Asia/Tokyo',
+ (current_setting('test.mcp_receipt_day')::date+time '10:00') at time zone 'Asia/Tokyo',1,'')->>'id',true);
+reset role;
+set local role mcp_import;
+select pg_temp.oauth();
+select is(public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000006','85600000-0000-4000-8000-000000000021',
+ 'own','event',current_setting('test.mcp_receipt_day')::date,null,null,null)->>'resource_id',
+ current_setting('test.mcp_event')::jsonb->>'id','exact canonical submitted event receipt');
+select is(public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000006','85600000-0000-4000-8000-000000000022',
+ 'own','internal_create',null,null,null,null)->>'resource_id',current_setting('test.mcp_internal'),'exact canonical internal original receipt');
+select throws_ok($$select public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000006',gen_random_uuid(),
+ 'own','event',current_setting('test.mcp_receipt_day')::date,null,null,null)$$,'42501',null,'draft/nonexistent request not successful');
+select throws_ok($$select public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000016','85600000-0000-4000-8000-000000000021',
+ 'own','event',current_setting('test.mcp_receipt_day')::date,null,null,null)$$,'42501',null,'different staff denied');
+select throws_ok($$select public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000006','85600000-0000-4000-8000-000000000021',
+ 'admin','event',current_setting('test.mcp_receipt_day')::date,null,null,null)$$,'42501',null,'admin scope not implied by own grant');
 select pg_temp.oauth(15);
 select throws_ok($$select public.read_mcp_my_overview(pg_temp.org(),'2027-01-02','2027-01-03','attendance')$$,'42501',null,'another OAuth session denied');
 reset role;
@@ -125,11 +159,27 @@ set local role authenticated;
 select pg_temp.web();
 select is(jsonb_array_length(public.mcp_personal_overview_choices(pg_temp.org(),null,'admin_attendance','list')),2,'admin consent lists exact active owner connections');
 select is(public.mcp_personal_overview_choices(pg_temp.org(),'85600000-0000-4000-8000-000000000005','admin_attendance','allow')->>'state','allowed','distinct Web owner admin consent');
+select set_config('test.mcp_review',public.review_attendance_internal(pg_temp.org(),'85600000-0000-4000-8000-000000000006',
+ current_setting('test.mcp_internal')::uuid,'85600000-0000-4000-8000-000000000023',
+ (select r->>'pin' from jsonb_array_elements(public.read_attendance_internal(pg_temp.org(),
+ current_setting('test.mcp_receipt_day')::date,current_setting('test.mcp_receipt_day')::date+1,'85600000-0000-4000-8000-000000000006')) r
+ where r->>'id'=current_setting('test.mcp_internal')),'{"verb":"approve"}')::text,true);
+select is(current_setting('test.mcp_review')::jsonb->>'status','applied','ordinary Web internal approval actually succeeded');
 select set_config('test.mcp_admin_work',public.read_attendance_work(pg_temp.org(),'2027-01-02','2027-01-03',false,
  '85600000-0000-4000-8000-000000000016')::text,true);
+select set_config('test.mcp_admin_recalc',public.read_attendance_recalculation(pg_temp.org(),
+ '85600000-0000-4000-8000-000000000016','2027-01-02','time')#>>'{periods,0,state}',true);
 reset role;
+-- Shift/report fixture writers already enqueue recalculation via ordinary
+-- triggers. Capture exact target/progress identities and state before MCP.
+select set_config('test.mcp_recalc_snapshot',coalesce((select jsonb_agg(jsonb_build_object('target',to_jsonb(t),'progress',to_jsonb(p)) order by t.target_id)
+ from private.attendance_v2_recalc_targets t left join private.attendance_recalc_progress p using(target_id)
+ where t.organization_id=pg_temp.org() and t.worker_id='85600000-0000-4000-8000-000000000016'),'[]'::jsonb)::text,true);
 set local role mcp_import;
 select pg_temp.oauth();
+select is(public.read_mcp_work_receipt(pg_temp.org(),'85600000-0000-4000-8000-000000000006','85600000-0000-4000-8000-000000000023',
+ 'admin','internal',null,current_setting('test.mcp_internal')::uuid,null,null)->>'current_state','approved',
+ 'exact canonical internal approval and current status');
 select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')#>>'{data,0,status}',
  current_setting('test.mcp_admin_work')::jsonb#>>'{staff,0,days,0,status}','actual status agrees with existing Web projection for target');
 select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')#>>'{data,0,plannedSeconds}',
@@ -137,7 +187,13 @@ select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-800
 select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','closing')#>>'{data,status}',
  current_setting('test.mcp_admin_work')::jsonb#>>'{staff,0,period,status}','closing status agrees with existing Web projection');
 select is(public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','recalculation')#>>'{data,state}',
- 'unrequested','no recalc initiated by read');
+ current_setting('test.mcp_admin_recalc'),'MCP recalc state agrees with canonical Web state before read');
+reset role;
+select is(coalesce((select jsonb_agg(jsonb_build_object('target',to_jsonb(t),'progress',to_jsonb(p)) order by t.target_id)
+ from private.attendance_v2_recalc_targets t left join private.attendance_recalc_progress p using(target_id)
+ where t.organization_id=pg_temp.org() and t.worker_id='85600000-0000-4000-8000-000000000016'),'[]'::jsonb),
+ current_setting('test.mcp_recalc_snapshot')::jsonb,'no new recalc targets or changed progress from MCP read');
+set local role mcp_import;
 select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000012','2027-01-02','2027-01-03','actuals')$$,'42501',null,'outside target unavailable');
 select pg_temp.oauth(15);
 select throws_ok($$select public.read_mcp_admin_attendance(pg_temp.org(),'85600000-0000-4000-8000-000000000016','2027-01-02','2027-01-03','actuals')$$,'42501',null,'other session lacks admin consent');

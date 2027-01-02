@@ -4167,6 +4167,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_mcp_work_receipt: {
+        Args: { p_day: string; p_end: string; p_operation: string; p_org: string; p_record: string; p_request: string; p_scope: string; p_staff: string; p_start: string }
+        Returns: Json
+      }
       read_payroll_register: {
         Args: { p_month: string; p_org: string }
         Returns: Json

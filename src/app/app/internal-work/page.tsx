@@ -25,6 +25,8 @@ import {
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { useRecordQuery } from '@/hooks/useRecordQuery';
 import InternalWorkDialog, { internalWorkTypes } from '@/components/internal-work/InternalWorkDialog';
+import {ReceiptCoordinateView} from '@/features/attendance/work/ReceiptCoordinateView';
+import type {ReceiptCoordinate} from '@/features/attendance/work/receiptCoordinate';
 import dynamic from 'next/dynamic';
 import { normalizePermissions, type RecordScope } from '@/utils/permissions';
 
@@ -152,6 +154,7 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
   const selectMonth = (month: string) => { if (validMonth(month)) setTargetMonth(month); };
   const [selectedStaffId, setSelectedStaffId] = useState('all');
   const [openDialog, setOpenDialog] = useState(mcpPrefill);
+  const [lastReceipt,setLastReceipt]=useState<ReceiptCoordinate|null>(null);
   const internalWorkPermissions = normalizePermissions(currentOrg?.effectivePermissions).internalWork;
   const requestAll = internalWorkPermissions.view === 'all';
   const canCreateInternalWork = internalWorkPermissions.create !== 'none';
@@ -187,6 +190,7 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
         actions={!recordId && canCreateInternalWork ? <AppButton startIcon={<AddIcon />}
           onClick={() => setOpenDialog(true)} disabled={loading || !!loadError || staffOptions.length === 0}>新規記録</AppButton> : undefined} />
       <PageBody maxWidth={900}>
+        {lastReceipt&&<ReceiptCoordinateView receipt={lastReceipt}/>}
         <Stack spacing={2} sx={{ minWidth: 0, '& summary': { cursor: 'pointer', minHeight: 44, py: 1 } }}>
           {recordId ? <PageToolbar>
             {returnHref && <AppButton LinkComponent={Link} href={returnHref} variant="outlined">
@@ -254,7 +258,10 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
         </Stack>
       </PageBody>
       {!recordId && canCreateInternalWork &&
-        <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} mcpPrefill={mcpPrefill} onClose={() => setOpenDialog(false)} />}
+        <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} mcpPrefill={mcpPrefill} onSaved={receipt=>{
+          if(receipt&&receipt.organizationId===currentOrg.id)setLastReceipt({organization_id:receipt.organizationId,staff_id:receipt.staffId,
+            request_id:receipt.requestId,scope:currentOrg.role==='owner'?'admin':'own',operation:'internal_create'});
+        }} onClose={() => setOpenDialog(false)} />}
     </PageLayout>
   );
 }

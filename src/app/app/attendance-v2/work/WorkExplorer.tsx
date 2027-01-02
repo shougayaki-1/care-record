@@ -771,6 +771,9 @@ function WorkList({org,identity,employee,embedded,canManageStaff,DayPickerCompon
         ...(!focusedMode && {'@container (min-width: 62rem)':{borderTop:0,borderLeft:1,borderColor:'divider',pl:2,pt:0}})}}>
       <DayDetails key={staff.id+focus+day.pin} day={day} staff={staff} employee={employee}
         returnHref={returnHref} onSource={rememberSource} onClose={closeDay} reviews={reviews}
+        prefill={employee&&staff.mine&&day.workDate===date&&params.getAll('mcpPrefill').length===1&&
+          (params.get('mcpPrefill')==='manual'||params.get('mcpPrefill')==='leave')?
+          {organizationId:org,staffId:staff.id,action:params.get('mcpPrefill')==='manual'?'manual':'leave'}:undefined}
         ruleSettingsHref={dayRuleSettingsHref}
         canReviewInternal={staff.review && reviews.some(review =>
           review.staffId === staff.id && review.review && review.status === 'approved'
