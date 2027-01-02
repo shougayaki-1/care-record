@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SettingsPage from './page';
+import { rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 const state = vi.hoisted(() => ({
-    params: new URLSearchParams(),
+    params: new URLSearchParams(), userId: 'synthetic-user',
     updateFolder: vi.fn(), sections: vi.fn(), toast: vi.fn(), access: vi.fn(), office: vi.fn(),
     work: vi.fn(), mcp: vi.fn(), details: vi.fn(), grant: vi.fn(), disconnect: vi.fn(),
     router: { replace: vi.fn(), push: vi.fn() },
@@ -14,7 +16,7 @@ const state = vi.hoisted(() => ({
     },
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => state.router, useSearchParams: () => state.params }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.currentOrg, loading: false }) }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.currentOrg, userId: state.userId, loading: false }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('@/hooks/useReauth', () => ({ useReauth: () => ({}) }));
@@ -61,7 +63,9 @@ state.office.mockResolvedValue({ ok: true, data: { office: { version: 1, enabled
 afterEach(() => {
     cleanup();
     state.currentOrg.role = 'member';
+    state.userId = 'synthetic-user';
     state.currentOrg.effectivePermissions.management.staffs = false;
+    invalidateWorkspaceSession();
     vi.clearAllMocks();
     state.access.mockResolvedValue({ ok: true, data: {} });
 });
@@ -309,4 +313,51 @@ it('does not replace the callback route with the retired attendance tab even for
     await act(async () => { render(<SettingsPage />); });
     expect(screen.getByRole('tab', { name: 'Google連携' }).getAttribute('aria-selected')).toBe('true');
     expect(state.router.replace).not.toHaveBeenCalled();
+});
+
+const exportShift = '60000000-0000-4000-8000-000000000001';
+function rememberExport(userId = state.userId) {
+    return rememberReportExportSettingsReturn({ userId, organizationId: 'test-org' }, {
+        organizationId: 'test-org', filterClientId: 'all', filterStatus: 'approved', startDate: '2027-01-02',
+        endDate: '2027-01-08', filterShiftId: exportShift, onlyPending: false, order: 'asc', orderBy: 'start_at',
+    }, false)!;
+}
+it('preserves only the opaque export receipt across tabs and returns to the original filtered shift once', async () => {
+    const token = rememberExport();
+    expect(token).toBeTruthy();
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=google&from=report-export&exportReturn=' + token + '&shiftId=untrusted&returnTo=https://example.invalid');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.getByRole('link', { name: '勤怠・給与設定' }).getAttribute('href')).toBe('/app/attendance-v2/settings?from=report-export&exportReturn=' + token);
+    fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
+    expect(state.router.replace).toHaveBeenCalledWith('/app/settings?tab=rules&from=report-export&exportReturn=' + token, { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+    const returned = new URL(state.router.replace.mock.calls.at(-1)![0], 'https://example.invalid');
+    expect(returned.pathname).toBe('/app/reports');
+    expect(Object.fromEntries(returned.searchParams)).toMatchObject({
+        view: 'export', shiftId: exportShift, clientId: 'all', recordStatus: 'approved',
+        from:'2027-01-02', to:'2027-01-08', order:'asc', orderBy:'start_at', status:'all',
+    });
+    expect(returned.searchParams.has('exportReturn')).toBe(false);
+    expect(returned.searchParams.has('returnTo')).toBe(false);
+    state.router.replace.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+    expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
+    expect(state.router.replace).not.toHaveBeenCalled();
+});
+
+it.each(['malformed', 'duplicate', 'different-actor', 'aborted'] as const)('never falls back to broad export when a supplied receipt cannot be restored (%s)', async kind => {
+    const token = rememberExport(kind === 'different-actor' ? 'other-user' : state.userId);
+    const suffix = kind === 'malformed' ? 'https%3A%2F%2Fexample.invalid'
+        : kind === 'duplicate' ? token + '&exportReturn=' + token : token;
+    if (kind === 'aborted') invalidateWorkspaceSession();
+    state.params = new URLSearchParams('tab=google&from=report-export&exportReturn=' + suffix);
+    await act(async () => { render(<SettingsPage />); });
+    fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
+    expect(state.router.replace).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=rules&from=report-export&exportReturn=' +
+        (kind === 'malformed' || kind === 'duplicate' ? 'invalid' : token), { scroll: false });
+    state.router.replace.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+    expect(state.router.replace).not.toHaveBeenCalled();
+    expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
 });

@@ -8,6 +8,7 @@ import { FULL_PERMISSIONS } from '@/utils/permissions';
 import type { Report } from '@/utils/reportExportData';
 import { clearReportListRecordReturn, completeReportListReturn, rememberReportListReturn } from '@/utils/reportListRecordReturn';
 import type { RecordListRow } from '@/components/record/RecordListTable';
+import { completeReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
 
 const state = vi.hoisted(() => ({
   loadPage: vi.fn(),
@@ -18,7 +19,7 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => Promise<unknown>>(),
   scope: 'all',
   orgId: 'org', actor: 'user', ready: true,
-  isExportView: false, push: vi.fn(), returnToken: null as string | null,
+  isExportView: false, push: vi.fn(), returnToken: null as string | null, shiftId: null as string | null,
   confirm: vi.fn(),
   toast: vi.fn(),
   transition: vi.fn(),
@@ -58,9 +59,9 @@ vi.mock('@/utils/reportListData', async (original) => ({
 }));
 vi.mock('@/hooks/useReportFilters', () => ({ useReportFilters: () => ({
   filterClientId: 'all', filterStatus: state.scope, startDate: '', endDate: '', onlyPending: false,
-  filterShiftId: null, order: 'asc', orderBy: 'start_at', isCurrentMonth: false, ready: state.ready, isExportView: state.isExportView, reportReturnToken: state.returnToken,
+  filterShiftId: state.shiftId, order: 'asc', orderBy: 'start_at', isCurrentMonth: false, ready: state.ready, isExportView: state.isExportView, reportReturnToken: state.returnToken,
   setFilterClientId: vi.fn(), setFilterStatus: vi.fn(), setStartDate: vi.fn(), setEndDate: vi.fn(),
-  setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(),
+  setOnlyPending: vi.fn(), setOrder: vi.fn(), setOrderBy: vi.fn(), resetFilters: vi.fn(), cancelCanonicalReplace: vi.fn(),
 }) }));
 vi.mock('@/components/record/RecordListFilterBar', () => ({ RecordListFilterBar: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('@/components/record/RecordListTable', () => ({ RecordListTable: ({ rows, selectedIds, onToggle, onSelectAll, onPreview }: {
@@ -100,7 +101,7 @@ beforeEach(() => {
   state.realWorkspace=false;state.authEvent=null;
   state.scope = 'all';
   state.orgId = 'org'; state.actor = 'user'; state.ready = true;
-  state.isExportView = false; state.returnToken = null; clearReportListRecordReturn();
+  state.isExportView = false; state.returnToken = null; state.shiftId=null; clearReportListRecordReturn();
   state.listeners.clear(); state.revalidate.mockResolvedValue(undefined);
   state.loadCount.mockResolvedValue(0);
   state.loadPage.mockImplementation(async (_filters, page: number) => ({ reports: reports.slice(page * 50, page * 50 + 50), total: reports.length }));
@@ -143,12 +144,23 @@ describe('report pagination integration', () => {
     }
   });
 
-  it('opens only the fixed Drive settings route without transferring selections or filters', async () => {
+  it('opens only the fixed Drive settings route with an opaque scope-bound receipt, preserving the shift and no selection', async () => {
     state.isExportView = true;
+    state.shiftId='00000000-0000-4000-8000-000000000002';
     await start();
     click('report-1');
     click('出力先の設定');
-    expect(state.push).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=google&from=report-export');
+    expect(state.push).toHaveBeenCalledOnce();
+    const settings=new URL(state.push.mock.lastCall![0],'https://example.test');
+    expect(settings.pathname).toBe('/app/settings');
+    expect([...settings.searchParams.keys()].sort()).toEqual(['exportReturn','from','tab']);
+    expect(settings.searchParams.get('tab')).toBe('google');
+    expect(settings.searchParams.get('from')).toBe('report-export');
+    const href=completeReportExportSettingsReturn({userId:state.actor,organizationId:state.orgId},settings.searchParams.get('exportReturn')!)!;
+    const dest=new URL(href,'https://example.test');
+    expect(dest.pathname).toBe('/app/reports');
+    expect(Object.fromEntries(dest.searchParams)).toMatchObject({shiftId:state.shiftId,recordStatus:'all',view:'export',exportScope:'restored'});
+    expect(href).not.toContain('report-1');
     expect(state.loadAll).not.toHaveBeenCalled();
   });
 

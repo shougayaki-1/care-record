@@ -34,6 +34,7 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { AppButton, DateTimeField, InnerPageHeader, PageBody, PageLayout, SelectField, TablePageSkeleton } from '@/components/ui';
 import { checkManagementPermission, checkRecordPermission } from '@/utils/permissions';
 import { rememberReportListReturn, takeReportListReturnPosition } from '@/utils/reportListRecordReturn';
+import { rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { designTokens } from '@/theme';
@@ -498,7 +499,8 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     verifySelectedReports: verifySelected, getOperationSignal,
   });
   const controlsDisabled = reviewBusy || loading || loadError != null || invalidPage || selectingAll || processing || exporting || transitionRecovery != null;
-  const exportDisabled = controlsDisabled || total === 0;
+  const unavailableExportClient = isExportView && filterClientId !== 'all' && Boolean(clients && !clients.some(client => client.id === filterClientId));
+  const exportDisabled = controlsDisabled || total === 0 || unavailableExportClient;
   const filtered = filterClientId !== 'all' || filterStatus !== 'all' || onlyPending || Boolean(startDate || endDate || filterShiftId);
 
   const handleSelectAllClick = async (checked: boolean) => {
@@ -724,8 +726,14 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
           isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'reports')
             && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
             ? <AppButton size="small" variant="text" intent="secondary" startIcon={<SettingsIcon />}
-                disabled={exporting || selectingAll || processing}
-                onClick={() => router.push('/app/settings?tab=google&from=report-export')}>出力先の設定</AppButton>
+                disabled={exporting || selectingAll || processing || transitionRecovery != null || reviewBusy || unavailableExportClient}
+                onClick={() => {
+                  if (sessionLifetime.current.aborted || operationOwner.current !== null || transitionRecovery || exporting || selectingAll || processing || reviewBusyRef.current) return;
+                  const token = rememberReportExportSettingsReturn({userId, organizationId}, requestFilters, isCurrentMonth);
+                  if (!token) { showToast('検索条件を復元できません。記録一覧から選び直してください。', 'warning'); return; }
+                  filters.cancelCanonicalReplace();
+                  router.push('/app/settings?tab=google&from=report-export&exportReturn=' + token);
+                }}>出力先の設定</AppButton>
             : undefined}
         </>} />
 
@@ -756,8 +764,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            {transitionReadback && !listAccessError && <Alert ref={readbackAlert} tabIndex={-1} severity={transitionRecovery ? "warning" : "info"} sx={{ mb: 2 }}>{transitionReadback}</Alert>}
            <RecordListFilterBar source="reports" canViewReports disabled={reviewBusy || transitionRecovery != null}>
              <SelectField label="利用者" value={filterClientId} disabled={!clients || reviewBusy || transitionRecovery != null}
-               helperText={!clients && clientsError == null ? '利用者一覧を読み込み中' : undefined}
+               helperText={unavailableExportClient ? '指定の利用者を確認できません。出力対象を選び直してください。' : !clients && clientsError == null ? '利用者一覧を読み込み中' : undefined}
                onChange={setFilterClientId} options={[{ value: 'all', label: '全員' },
+                 ...(unavailableExportClient ? [{value: filterClientId, label: '指定の利用者（確認できません）'}] : []),
                  ...(clients ?? []).map(c => ({ value: c.id, label: c.name }))]} />
              <SelectField label="状態" value={onlyPending && filterStatus === 'all' ? 'unapproved' : filterStatus} onChange={setReviewStatus}
                disabled={reviewBusy || transitionRecovery != null}

@@ -144,6 +144,16 @@ describe('provided-record list date labels in JST', () => {
     expect(mocks.loadPage.mock.lastCall?.[0]).toMatchObject({onlyPending:true,startDate:'',endDate:'2026-10-20',order:'asc',orderBy:'client_name'});
   });
 
+  it('requires a new target rather than enabling a broader export if the restored client is unavailable',async()=>{
+    mocks.params=new URLSearchParams('view=export&exportScope=restored&clientId=00000000-0000-4000-8000-000000000001&shiftId=00000000-0000-4000-8000-000000000002');
+    render(<ReportsClientPage/>);
+    const csv=await screen.findByRole<HTMLButtonElement>('button',{name:'CSV'});
+    expect(await screen.findByText('指定の利用者を確認できません。出力対象を選び直してください。')).toBeTruthy();
+    expect(csv.disabled).toBe(true);
+    expect(mocks.loadPage.mock.lastCall?.[0]).toMatchObject({filterClientId:'00000000-0000-4000-8000-000000000001',filterShiftId:'00000000-0000-4000-8000-000000000002'});
+    expect(screen.queryByRole('button',{name:'CSV'})?.hasAttribute('disabled')).toBe(true);
+  });
+
   it.each(['list', 'export'] as const)('shows both sides of the JST year boundary in the %s view', async (view) => {
     mocks.params = new URLSearchParams('from=2026-12-31&to=2027-01-01');
     if (view === 'export') mocks.params.set('view', 'export');

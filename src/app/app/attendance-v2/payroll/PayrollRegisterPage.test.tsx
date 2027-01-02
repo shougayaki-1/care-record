@@ -8,6 +8,8 @@ import type { Row } from '@/features/attendance/payroll/schema';
 import { sourceReturnHref } from '@/features/attendance/work/sourceLocation';
 import { PayrollRegisterPage } from './PayrollRegisterPage';
 import { EMPTY_PERMISSIONS, FULL_PERMISSIONS } from '@/utils/permissions';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 
 const mock = vi.hoisted(() => ({
   org: 'one', role: 'owner', canRoster: true, register: vi.fn(), target: vi.fn(), work: vi.fn(), apply: vi.fn(), confirm: vi.fn(),
@@ -90,6 +92,21 @@ describe('職員情報からの復帰', () => {
     mock.canRoster = false;
     rendered.rerender(<PayrollRegisterPage />);
     expect(screen.queryByRole('link', { name: '職員情報に戻る' })).toBeNull();
+  });
+
+  it('uses Next client navigation so the original document keeps its staff return position', async () => {
+    go(payrollHref({ ...scope, staff: staffId }) + '&' + origin);
+    const push = vi.fn().mockResolvedValue(true);
+    const router = {
+      pathname: '/app/attendance-v2/payroll', asPath: window.location.pathname + window.location.search,
+      push, prefetch: vi.fn().mockResolvedValue(undefined),
+    } as unknown as NextRouter;
+    render(<RouterContext.Provider value={router}><PayrollRegisterPage /></RouterContext.Provider>);
+    const link = await screen.findByRole('link', { name: '職員情報に戻る' });
+    const href = link.getAttribute('href');
+    expect(fireEvent.click(link)).toBe(false); // native anchor navigation was cancelled
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push.mock.calls[0][0]).toBe(href);
   });
 
   it.each(['duplicate', 'absent', 'no roster permission'])('never offers the return for %s', async reason => {

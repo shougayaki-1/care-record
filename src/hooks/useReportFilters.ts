@@ -17,7 +17,7 @@ const preferencesSchema = z.object({
   isCurrentMonth: z.boolean(),
 });
 type Preferences = z.infer<typeof preferencesSchema>;
-type Filters = Preferences & { filterShiftId: string | null };
+type Filters = Preferences & { filterShiftId: string | null; protectedExportScope: boolean };
 type Options = { userId: string | null; organizationId?: string; clients?: readonly { id: string }[] };
 
 function currentMonthDates() {
@@ -32,7 +32,7 @@ function defaults(isExportView: boolean): Filters {
   return {
     version: 1, filterClientId: 'all', filterStatus: isExportView ? 'approved' : 'all',
     startDate: currentMonthDates().startDate, endDate: '', onlyPending: false,
-    order: 'desc', orderBy: 'start_at', isCurrentMonth: false, filterShiftId: null,
+    order: 'desc', orderBy: 'start_at', isCurrentMonth: false, filterShiftId: null, protectedExportScope: false,
   };
 }
 
@@ -45,12 +45,15 @@ function restore(key: string): Preferences | undefined {
 
 function resolveFilters(params: URLSearchParams, saved: Preferences | undefined, isExportView: boolean, clients?: readonly { id: string }[]): Filters | undefined {
   const filters = { ...defaults(isExportView), ...saved };
+  filters.protectedExportScope = isExportView && params.getAll('exportScope').length === 1 && params.get('exportScope') === 'restored';
   if (params.has('clientId')) filters.filterClientId = params.get('clientId') || 'all';
   // The roster only gates a specifically requested client. Never replace a
   // saved or linked selection with an all-client search while it is unavailable.
   if (filters.filterClientId !== 'all') {
     if (clients === undefined) return;
-    if (!clients.some((client) => client.id === filters.filterClientId)) filters.filterClientId = 'all';
+    // On an export screen a disappearing target must never widen the output
+    // to every client. Keep it visibly unresolved until the user reselects.
+    if (!filters.protectedExportScope && !clients.some((client) => client.id === filters.filterClientId)) filters.filterClientId = 'all';
   }
   if (params.has('recordStatus')) {
     filters.filterStatus = preferencesSchema.shape.filterStatus.safeParse(params.get('recordStatus')).data ?? defaults(isExportView).filterStatus;
@@ -95,6 +98,7 @@ function queryFor(filters: Filters, isExportView: boolean) {
   if (filters.filterShiftId) params.set('shiftId', filters.filterShiftId);
   if (filters.isCurrentMonth) params.set('period', 'current_month');
   if (isExportView) params.set('view', 'export');
+  if (isExportView && filters.protectedExportScope) params.set('exportScope', 'restored');
   return params.toString();
 }
 
@@ -146,6 +150,10 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
     };
   }, [synchronized, key, filters, canonicalQuery, query, router]);
 
+  const cancelCanonicalReplace = () => {
+    if (replaceTimer.current !== null) window.clearTimeout(replaceTimer.current);
+    replaceTimer.current = null;
+  };
   const update = (patch: Partial<Filters>) => {
     setState((previous) => ({ ...previous, filters: { ...previous.filters, ...patch } }));
   };
@@ -156,12 +164,12 @@ export function useReportFilters({ userId, organizationId, clients }: Options) {
     switchMode: (exportView: boolean) => {
       // A user can switch immediately after editing a filter, before its
       // scheduled canonical replace. Do not let that replace undo the mode.
-      if (replaceTimer.current !== null) window.clearTimeout(replaceTimer.current);
-      replaceTimer.current = null;
+      cancelCanonicalReplace();
       router.push(`/app/reports?${queryFor(filters, exportView)}`);
     },
+    cancelCanonicalReplace,
     reportReturnToken: synchronized && searchParams.getAll('reportReturn').length === 1 ? searchParams.get('reportReturn') : null,
-    setFilterClientId: (filterClientId: string) => update({ filterClientId }),
+    setFilterClientId: (filterClientId: string) => update({ filterClientId, protectedExportScope: false }),
     setFilterStatus: (filterStatus: string) => update({ filterStatus: preferencesSchema.shape.filterStatus.parse(filterStatus), ...pendingPatch(filterStatus === 'pending') }),
     setReviewStatus: (value: string) => value === 'unapproved'
       ? update({ filterStatus: 'all', onlyPending: true, ...pendingPatch(true) })

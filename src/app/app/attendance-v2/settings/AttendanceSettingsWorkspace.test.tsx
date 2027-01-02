@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { AttendanceSettingsPanels, AttendanceSettingsWorkspace } from './AttendanceSettingsWorkspace';
 import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
 
-const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers:vi.fn(), params: new URLSearchParams(), push: vi.fn(), org: 'office', canPayroll: true, canGeneral: false }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params, useRouter: () => ({ push: mocks.push }) }));
+const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers:vi.fn(), params: new URLSearchParams(), push: vi.fn(), replace: vi.fn(), org: 'office', canPayroll: true, canGeneral: false }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params, useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }));
 vi.mock('@/context/WorkspaceContext', async () => {
   const { FULL_PERMISSIONS, EMPTY_PERMISSIONS } = await import('@/utils/permissions');
   return { useWorkspace: () => ({ currentOrg: { id: mocks.org, effectivePermissions: mocks.canGeneral ? FULL_PERMISSIONS : EMPTY_PERMISSIONS },
@@ -249,4 +250,37 @@ it.each(['shiftTab=patterns&from=report-export', 'from=report-export&from=report
   mocks.params = new URLSearchParams(query);
   render(<AttendanceSettingsWorkspace />);
   expect(screen.queryByRole('link', { name: /シフト管理に戻る|帳票・出力に戻る/ })).toBeNull();
+});
+
+
+it('consumes an ordinary export receipt after entering the specialist settings instead of widening the return search', () => {
+  const shiftId = '60000000-0000-4000-8000-000000000001';
+  const token = rememberReportExportSettingsReturn({ userId: 'synthetic-user', organizationId: 'office' }, {
+    organizationId: 'office', filterClientId: 'all', filterStatus: 'approved', filterShiftId: shiftId,
+    startDate: '2027-01-02', endDate: '2027-01-08', onlyPending: false, order: 'desc', orderBy: 'start_at',
+  }, false);
+  expect(token).toBeTruthy();
+  mocks.canGeneral = true;
+  mocks.params = new URLSearchParams('from=report-export&exportReturn=' + token);
+  render(<AttendanceSettingsWorkspace initialPane="rules" />);
+  expect(screen.queryByRole('link', { name: '帳票・出力に戻る' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+  const returned = new URL(mocks.replace.mock.calls[0][0], 'https://example.invalid');
+  expect(returned.pathname).toBe('/app/reports');
+  expect(returned.searchParams.get('shiftId')).toBe(shiftId);
+  expect(returned.searchParams.get('from')).toBe('2027-01-02');
+  expect(returned.searchParams.get('view')).toBe('export');
+  expect(returned.searchParams.has('exportReturn')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+  expect(mocks.replace).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
+});
+
+it.each(['exportReturn=invalid', 'exportReturn=invalid&exportReturn=another'])('does not broaden an invalid specialist return (%s)', tokenQuery => {
+  mocks.canGeneral = true;
+  mocks.params = new URLSearchParams('from=report-export&' + tokenQuery);
+  render(<AttendanceSettingsWorkspace />);
+  fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+  expect(mocks.replace).not.toHaveBeenCalled();
+  expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
 });

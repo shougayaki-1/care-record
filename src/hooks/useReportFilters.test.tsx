@@ -280,6 +280,18 @@ describe('saved report filters', () => {
     expect(result.current).toMatchObject({ ready: true, filterClientId: 'all', filterStatus: 'all', order: 'desc' });
   });
 
+  it('never broadens a restored export when its previous client is missing, but lets the user choose a new target',()=>{
+    navigation.params=new URLSearchParams('view=export&exportScope=restored&shiftId=shift-a&clientId=deleted-client&from=&to=2026-12-20');
+    const hook=renderHook(()=>useReportFilters(options));
+    expect(hook.result.current).toMatchObject({ready:true,filterClientId:'deleted-client',filterShiftId:'shift-a',protectedExportScope:true});
+    act(()=>vi.runOnlyPendingTimers());
+    const restoredQuery=new URL(navigation.replace.mock.lastCall![0],'https://example.test').searchParams;
+    expect(restoredQuery.get('exportScope')).toBe('restored');
+    expect(localStorage.getItem('care-record-report-filters:v1:user-a:org-a:export')).not.toContain('protectedExportScope');
+    act(()=>hook.result.current.setFilterClientId('all'));
+    expect(hook.result.current).toMatchObject({filterClientId:'all',filterShiftId:'shift-a',protectedExportScope:false});
+  });
+
   it('drops a missing client and never persists a temporary shift filter', () => {
     saveFilters();
     navigation.params = new URLSearchParams('shiftId=shift-a&clientId=deleted-client');

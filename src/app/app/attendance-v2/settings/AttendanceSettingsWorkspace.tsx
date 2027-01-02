@@ -17,6 +17,7 @@ import { currentMonth, validMonth } from '@/features/attendance/payroll/presenta
 import { getPayrollSettingsBlockers } from '@/app/actions/normalPayroll';
 import { readActionResult } from '@/utils/actionResult';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { completeReportExportSettingsReturn, reportExportSettingsToken } from '@/utils/reportExportSettingsReturn';
 import { usePayrollWorkspace } from '@/features/attendance/payroll/workspace';
 import { checkManagementPermission } from '@/utils/permissions';
 import { shiftReturnQuery } from '@/features/shifts/rulesNavigation';
@@ -290,8 +291,10 @@ export function AttendanceSettingsWorkspace({ initialPane, payrollTarget }: {
   initialPane?: Selection; payrollTarget?: PayrollTarget;
 }) {
   const a = useAttendancePermission();
-  const { currentOrg } = useWorkspace();
+  const { currentOrg, userId } = useWorkspace();
   const params = useSearchParams();
+  const router = useRouter();
+  const [failedExportReturn, setFailedExportReturn] = useState<string | null>(null);
   if (!currentOrg) return null;
   const requested = params.get('settingsPane');
   const fromUrl = (['menu', 'office', 'rules', 'individual', 'payroll'] as const).find(id => id === requested);
@@ -308,11 +311,12 @@ export function AttendanceSettingsWorkspace({ initialPane, payrollTarget }: {
   // allowlisted work origins. Reject competing hints and check current access.
   const permissions = currentOrg.effectivePermissions;
   const generalOrigin = !params.has('fromWork') && !params.has('payrollMonth') && permissions;
-  const shiftQuery = generalOrigin && !params.has('from') && permissions.shifts.view === 'all'
+  const shiftQuery = generalOrigin && !params.has('from') && !params.has('exportReturn') && permissions.shifts.view === 'all'
     && checkManagementPermission(permissions, 'organization') ? shiftReturnQuery(params) : undefined;
   const exportBack = generalOrigin && !params.has('shiftTab')
     && params.getAll('from').length === 1 && params.get('from') === 'report-export'
     && checkManagementPermission(permissions, 'reports') && checkManagementPermission(permissions, 'integrations');
+  const exportToken = exportBack ? reportExportSettingsToken(params) : null;
   const back = workBack || ((fromUrl ?? initialPane) !== 'payroll' ? salaryBack : null)
     || (shiftQuery ? '/app/shifts/manage?' + shiftQuery : exportBack ? '/app/reports?view=export' : null);
   const backLabel = workBack ? '勤務実績に戻る' : salaryBack ? '給与管理に戻る'
@@ -320,7 +324,15 @@ export function AttendanceSettingsWorkspace({ initialPane, payrollTarget }: {
   return <PageLayout><PageBody maxWidth={false}>
     <Box sx={{ maxWidth: '62rem', minWidth: 0 }}>
     <PageHeader title="勤怠・給与設定" description={currentOrg.name} actions={back ?
-      <AppButton variant="text" href={back}>{backLabel}</AppButton> : undefined} />
+      exportBack && exportToken !== null
+        ? <AppButton variant="text" onClick={() => {
+          const destination = completeReportExportSettingsReturn({ userId, organizationId: currentOrg.id }, exportToken);
+          if (destination) router.replace(destination);
+          else setFailedExportReturn(exportToken);
+        }}>{backLabel}</AppButton>
+        : <AppButton variant="text" href={back}>{backLabel}</AppButton> : undefined} />
+    {exportBack && exportToken !== null && failedExportReturn === exportToken &&
+      <Alert severity="warning">元の帳票の検索条件を復元できませんでした。元の帳票画面から出力先の設定を開き直してください。</Alert>}
     <AttendanceSettingsPanels key={currentOrg.id} org={currentOrg.id} owner={a.owner}
       canWork={a.work_settings} canPayroll={a.payroll_manage || a.any_payroll_manage}
       initialPane={fromUrl ?? initialPane} payrollTarget={payrollTarget} canAccounts={!!currentOrg.effectivePermissions && checkManagementPermission(currentOrg.effectivePermissions, 'accounts')} persistChoice ruleDate={ruleDate} targetStaff={targetStaff} showPayrollPreparation />

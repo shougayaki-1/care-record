@@ -15,6 +15,7 @@ import { getAttendanceAccess } from '@/app/actions/attendanceSettings';
 import { readWorkSettings } from '@/app/actions/attendanceWork';
 import { SettingsSearch, areas, type Area, type StaffOption } from './SettingsSearch';
 import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
+import { completeReportExportSettingsReturn, reportExportSettingsToken } from '@/utils/reportExportSettingsReturn';
 import { OrganizationBasics } from '@/components/settings/OrganizationBasics';
 import { GoogleIntegrationSettings } from '@/components/settings/GoogleIntegrationSettings';
 import { McpImportSettings } from '@/components/settings/McpImportSettings';
@@ -75,7 +76,7 @@ const mcpControls = [
 ] as const;
 
 function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
-    const { refreshWorkspace } = useWorkspace();
+    const { refreshWorkspace, userId } = useWorkspace();
     const router = useRouter();
     const searchParams = useSearchParams();
     const { showToast } = useToast();
@@ -149,7 +150,7 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
 
     // A return marker is a navigation hint only. Never carry selected records,
     // arbitrary destinations or multiple competing origins through settings.
-    const shiftQuery = !callback && !searchParams.has('from') && currentOrg?.effectivePermissions.shifts.view === 'all'
+    const shiftQuery = !callback && !searchParams.has('from') && !searchParams.has('exportReturn') && currentOrg?.effectivePermissions.shifts.view === 'all'
         && checkManagementPermission(currentOrg.effectivePermissions, 'organization')
         ? shiftReturnQuery(searchParams) : undefined;
 
@@ -158,7 +159,18 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
         && searchParams.getAll('from').length === 1 && searchParams.get('from') === 'report-export'
         && !searchParams.has('shiftTab') && searchParams.getAll('tab').length === 1
         && (requestedTab === 'attendance' || areas.some(tab => tab.id === searchParams.get('tab')));
-    const returnQuery = canReturnToExport ? 'from=report-export' : shiftQuery;
+    const exportToken = canReturnToExport ? reportExportSettingsToken(searchParams) : null;
+    const [failedExportReturn, setFailedExportReturn] = useState<string | null>(null);
+    const returnQuery = canReturnToExport
+        ? new URLSearchParams({ from: 'report-export', ...(exportToken !== null ? { exportReturn: exportToken } : {}) }).toString()
+        : shiftQuery;
+    function returnToExport() {
+        if (!canReturnToExport) return;
+        const destination = exportToken === null ? '/app/reports?view=export'
+            : completeReportExportSettingsReturn({ userId, organizationId: currentOrg.id }, exportToken);
+        if (destination) router.replace(destination);
+        else setFailedExportReturn(exportToken);
+    }
     const specialistHref = '/app/attendance-v2/settings' + (returnQuery ? '?' + returnQuery : '');
     const legacyWorkHref = '/app/attendance-v2/settings/work' + (returnQuery ? '?' + returnQuery : '');
     const legacyAttendance = requestedTab === 'attendance';
@@ -563,7 +575,7 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
                     {canReturnToExport && (
                         <AppButton intent="secondary" variant="text"
                             disabled={returnDisabled}
-                            onClick={() => router.replace('/app/reports?view=export')}>
+                            onClick={returnToExport}>
                             帳票・出力に戻る
                         </AppButton>
                     )}
@@ -574,6 +586,8 @@ function SettingsContent({ currentOrg }: { currentOrg: Workspace }) {
                         </AppButton>
                     )}
                 </Stack>
+                {canReturnToExport && exportToken !== null && failedExportReturn === exportToken &&
+                    <Alert severity="warning">元の帳票の検索条件を復元できませんでした。元の帳票画面から出力先の設定を開き直してください。</Alert>}
                 <SettingsSearch tabs={tabs} integrations={mcpControls} owner={owner}
                     canManagePayroll={canManagePayroll} canManageStaff={canManageStaff} canManageAccounts={canManageAccounts}
                     canManageWork={canManageWork} canOpenPayrollSettings={canOpenPayrollSettings} specialistReturn={returnQuery}

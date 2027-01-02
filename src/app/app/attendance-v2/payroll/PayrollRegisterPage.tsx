@@ -5,6 +5,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { monthOf, monthRange } from '@/features/attendance/work/format';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { checkManagementPermission } from '@/utils/permissions';
@@ -440,7 +441,7 @@ function Register({ org }: { org: string }) {
         void query.refresh();
       }}><RefreshIcon /></IconButton></span></Tooltip>
     </Stack>} />
-    {returnToStaff && <Box sx={{ mb: 1 }}><AppButton variant="text" disabled={busy} href={returnToStaff}
+    {returnToStaff && <Box sx={{ mb: 1 }}><AppButton variant="text" disabled={busy} LinkComponent={Link} href={returnToStaff}
       startIcon={<ChevronLeftIcon />}>職員情報に戻る</AppButton></Box>}
     <Box sx={{ display: 'grid', minWidth: 0, gap: 2, gridTemplateColumns: 'minmax(0,1fr)',
       ...(active && { [parallel]: { gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' } }) }}>
