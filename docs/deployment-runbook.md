@@ -5,17 +5,24 @@
 ## 目標とする構成
 
 - CodexのIssue自動実装は `codex/issue-<番号>-<説明>`、手動機能開発は `feature/<説明>`、Issueを伴わない保守は目的が分かる `docs/*`、`chore/*` などを使います。原則1 Issue = 1 branch = 1 PRとし、作業開始時点の最新 `origin/main` を基点にします。作業中のbranch/worktreeを無断で再利用せず、マージ後の不要branchは参照確認と必要な承認を経て削除します。詳細は[AGENTS.md](../AGENTS.md)。常設の `staging` ブランチは任意ですが、配備参照を確認できるまで削除しません。
-- 既存のVercelプロジェクト `care-record`（Production）と `care-record-staging`（Preview）を維持します。目標は、`care-record` では `main` からProductionへ配備し、`care-record-staging` ではfeatureブランチからPreviewへ配備する構成です。
+- 既存のVercelプロジェクト `care-record`（Production）と `care-record-staging`（Preview）を維持します。目標は、`care-record` では `main` からProductionへ配備し、`care-record-staging` では必要な統合候補のcommitだけを明示的にPreviewへ配備する構成です。
 - StagingとProductionのSupabaseプロジェクトを分けます。ローカルE2Eで確認できないホスト済みAuth、Storage、外部連携の確認にはStagingプロジェクトを使い、合成データまたは匿名化データを使用します。
-- アプリケーションの配備はVercel Git連携で行います。通常のリリースに手動のアプリ配備workflowは使いません。
+- 本番は既存のVercel Git連携（mainのみ）を維持します。通常の開発pushはGitHub CIだけで検証し、ホスト済み検証に必要な統合候補だけStaging Previewへ明示配備します。新しい配備workflow・token・有料プランは追加しません。
 - `full-backup.yml` と `backup-freshness.yml` は、バックアップと鮮度確認の別々の運用として維持します。`/api/health` のエンドポイントと通知経路が正常になった後も、外形監視を1系統維持します。バックアップとhealth確認は互いの代わりにはなりません。
 
-Vercelでは、設定されたProduction BranchからProductionへ配備され、その他のブランチはPreviewへ配備できます。Productionプロジェクトのブランチを `main` に設定し、Production projectではすべてのPreviewを省略し、Staging projectではPreviewを許可します。`feature/*` と `codex/issue-*` はこの環境フィルターの対象ですが、自動workerは公開前に現在branchの `vercel.json` の `git.deploymentEnabled` を `false` とすることを必須にしており、Previewも抑止します。この安全条件は維持し、Previewが必要な場合は[workerの公開条件](codex-continuous-worker.md)と照合して別途判断します。[Vercel Git配備のドキュメント](https://vercel.com/docs/deployments/git)を参照してください。
+### ビルド枠を節約する運用（2027-01-02改訂）
+
+- `vercel.json` の `git.deploymentEnabled` は `{"**": false, "main": true}` を正本にします。Vercelのminimatchで全branchを非配備にし、完全一致のmainだけを許可します。複数規則に一致すると一つでもtrueなら配備されます。旧来の個別branch除外451件を置き換え、今後はbranch名を追記しません。
+- subagentは個別worktreeで並列開発し、対象テストをローカルで実施。互換性のある変更を統合候補にまとめ、GitHub CIの必要な検証は従来通り通します。失敗を修正してpushするたびにVercel Previewを作らないでください。
+- CI合格後、実際のホストやOAuth等の検証が必要な場合だけ `care-record-staging` のDeployments → Create Deploymentから合格済みのcommit SHAを指定し、**Preview**対象・Staging専用環境であることを確認して明示配備します。通常の開発や資料更新だけなら不要です。自動配備用の例外branchは作成しません。
+- `care-record` のmain配備と既存の環境分離・Cron・秘密情報・復旧方法は維持します。main統合前にCI、必要なStaging検証、DB変更の有無と安全な適用順を確認します。既存のmain自動配備を無条件のリリース承認とみなさず、DB/本番操作の承認範囲を維持してください。
+- VercelのIgnored Build Stepでキャンセルされた配備も上限に数えられるため、これだけに依存しません。上限に達した場合は新規配備・再試行を止め、CI/ローカル開発を進め、回復後に必要な候補を一度だけ配備します。別アカウント・追加課金・上限回避は行いません。
+- [Vercel Git設定](https://vercel.com/docs/project-configuration/git-configuration) / [ビルド管理](https://vercel.com/docs/builds/managing-builds) / [配備方法](https://vercel.com/docs/deployments)。この改訂のrepoテストは実配備成功を意味しません。自動抑止の外部実測と明示Previewは、次の必要な操作の機会に検証します。
 
 ## 初回設定と切替
 
 1. GitHubで `main` のrulesetまたはbranch protectionを設定し、[testing.md](testing.md)に記載した固定名のCI判定を必須にします。単独の保守担当者は自己レビューとチェック成功後にマージできる設定とし、通常変更に2人目の人間によるレビューを必須にしません。
-2. Vercelの設定を読み戻して確認します。`care-record` のProduction Branchは `main` とし、Previewフィルターではfeatureブランチを除外します。このPreviewスキップフィルターは2026-09-23に適用し、読み戻して確認済みです。`care-record-staging` はPreview専用フィルターを維持し、featureブランチからPreviewが作られることを確認します。Deployment Protectionと、PreviewがProductionの秘密情報やデータへアクセスできないことも確認します。
+2. Vercelの設定を読み戻して確認します。`care-record` のProduction Branchは `main` とし、Previewフィルターではfeatureブランチを除外します。このPreviewスキップフィルターは2026-09-23に適用し、読み戻して確認済みです。`care-record-staging` はPreview専用フィルターを維持し、CI合格済みcommitを明示指定したPreviewが作られることを確認します。Deployment Protectionと、PreviewがProductionの秘密情報やデータへアクセスできないことも確認します。
 3. [.env.example](../.env.example)を変数名の参照先として、各Vercelプロジェクトの適切な環境スコープにアプリ変数を設定します。Supabaseの参照先と鍵は環境ごとに分けます。サーバー専用値に `NEXT_PUBLIC_` から始まる名前を使わないでください。[`care-record` の環境変数設定](https://vercel.com/shougayaki-1s-projects/care-record/settings/environment-variables)で、`SUPABASE_SERVICE_ROLE_KEY` を**Productionのみ**に設定してください。値はSupabase Dashboardの**本番プロジェクト**の Settings → API Keys で確認し、既存の本番Supabase URLと同じプロジェクトの鍵を使います。ヘルスエンドポイントがこの変数を必要とします。値はVercelの安全な入力欄で設定し、ログ、PR、文書、チャットへ表示・転記しないでください。確認時は変数名と環境スコープだけを読み戻します。変更は既存の配備には反映されず、次のProduction配備から有効になります。
 4. バックアップと外形監視のworkflowでは、既存のGitHub Environmentを再利用します。workflowは小文字の `staging` と `production` を指定しますが、確認済みアカウントには `Production` という既存Environmentがあります。workflowの参照先がこの既存Environmentであることを確認してください。大文字・小文字だけが異なるEnvironmentを追加作成しないでください。
 
@@ -46,7 +53,7 @@ Vercelでは、設定されたProduction BranchからProductionへ配備され�
 ## 通常のアプリケーションリリース
 
 1. 作業開始時点の最新 `origin/main` から、上記の用途別命名に従うbranchと専用worktreeを作り、変更を加えてPRを作成します。
-2. 差分全体を自己レビューします。CIの結論と対象Previewを確認します。ホスト済みAuthや外部連携の確認が必要な場合はStaging Supabaseプロジェクトを使い、Preview URLを記録します。
+2. 差分全体を自己レビューし、GitHub CIの結論を確認します。ホスト済みAuthや外部連携の確認が必要な場合のみ、上記手順で合格済みcommitのStaging Previewを明示配備し、Preview URLを記録します。
 3. データベース変更がなければ、チェック成功後にPRをマージします。Vercel Git連携により、結果の `main` commitがProductionへ配備されます。今回の切替に関するPR #17とProduction配備は、上記の個別承認を得てから進めます。
 4. `/api/health` を確認し、サインインして最小限のテスト記録を1件保存します。候補SHA、CI結果、配備URL、スモークチェック結果をPRに記録します。
 5. リリースに失敗した場合は、以下のアプリケーション切り戻し手順を使い、対象となった配備と結果を記録します。
