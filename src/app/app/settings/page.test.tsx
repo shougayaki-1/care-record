@@ -27,7 +27,6 @@ vi.mock('@/components/settings/McpImportSettings', () => ({ McpImportSettings: (
     state.mcp();
     return <input aria-label="AI提供先" />;
 } }));
-vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: vi.fn() }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access, getAttendanceSettings: state.office }));
 vi.mock('@/features/attendance/AttendanceNavigation', () => ({ OfficeChanged: React.createContext(null), useAttendancePermission: () => ({}) }));
 vi.mock('../attendance-v2/settings/payroll/PayrollSettingsPage', () => ({ PayrollSettingsPage: () => null }));

@@ -234,9 +234,37 @@ describe('給与台帳と勤務原本', () => {
     expect(screen.getByText('給与確定は2027-01-16以降です。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '前の締め月を見る' }));
     view.rerender(<PayrollRegisterPage />);
-    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ month: '2026-12', staff: staffId, filter: 'all', page: 0 });
+    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual({ month: '2026-12', staff: staffId, filter: 'all', page: 0, status: 'all' });
     await waitFor(() => expect(mock.register).toHaveBeenLastCalledWith('one', '2026-12'));
     expect(mock.target).not.toHaveBeenCalled();
+  });
+
+  it('stays in the list when removing the last staff filter from a legacy staff/month link', async () => {
+    go(payrollHref({ ...scope, status: undefined, staff: staffId }));
+    const view = render(<PayrollRegisterPage />);
+    const staff = await screen.findByRole('combobox', { name: '職員' });
+    fireEvent.mouseDown(staff);
+    fireEvent.keyDown(staff, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: '担当する全職員' }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual(scope);
+    expect(screen.getByRole('heading', { name: /給与一覧.*3件/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '給与確定状況' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '給与管理へ戻る' }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.getByRole('heading', { name: '給与確定状況' })).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('stays in the list when removing the last range filter from a legacy period link', async () => {
+    go(payrollHref({ ...scope, status: undefined, filter: periodKey(row) }));
+    const view = render(<PayrollRegisterPage />);
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '給与期間' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'すべての期間' }));
+    view.rerender(<PayrollRegisterPage />);
+    expect(payrollLocation(new URLSearchParams(window.location.search))).toEqual(scope);
+    expect(screen.getByRole('heading', { name: /給与一覧.*3件/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '給与確定状況' })).toBeNull();
   });
 
   it('restores the status filter independently of the staff and period filters', async () => {

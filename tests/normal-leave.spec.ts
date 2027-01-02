@@ -3,7 +3,7 @@ import { e2eAppOrigin } from '../scripts/e2e/rewrites.mjs';
 import { acceptTerms, clickMenu, generateUser, registerStaff, setupNewOrg, signUp } from './helpers';
 import { day, inviteWorker } from './helpers/normal-sources';
 import { addShift, openMine, select } from './helpers/normal-shift';
-import { openWork, setupWorkRules, openWorkDisclosure, chooseWorkMode, chooseWorkDay } from './helpers/normal-work';
+import { openAttendanceSettings, openWork, setupWorkRules, openWorkDisclosure, chooseWorkMode, chooseWorkDay } from './helpers/normal-work';
 
 test.use({ timezoneId: 'Asia/Tokyo' });
 
@@ -43,7 +43,7 @@ async function inviteColleague(admin: Page, page: Page, colleague: User) {
 }
 
 async function grant(admin: Page, employee: User) {
-  await admin.getByRole('tab', { name: '休日・休暇・上限', exact: true }).click();
+  await openAttendanceSettings(admin, '休日・休暇・上限');
   await select(admin, admin.getByRole('combobox', { name: /^付与する職員/ }), new RegExp(employee.name));
   await select(admin, admin.getByRole('combobox', { name: /^休暇の種類/ }), '年次有給休暇');
   await admin.getByLabel(/^付与開始日/).fill(day);

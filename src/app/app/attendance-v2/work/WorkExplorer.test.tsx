@@ -595,3 +595,41 @@ it('締め一覧は選択前の勤務日数から実勤務期間・締め可能�
   expect(mock.read.mock.lastCall?.[1]).toMatchObject({...range,selected:staff.id});
   expect(mock.read).toHaveBeenCalledTimes(2);
 });
+
+it.each(['name','group'])('絞り込み %s 後の対応0件を全対象の完了として表示しない',async filter=>{
+  const cleared={...other,days:days.map(d=>({...d,reason:null,status:'ready' as const,workedSeconds:0,nonwork:true,sources:[],history:[],pending:[]}))};
+  const groupId=id(90);
+  mock.read.mockImplementation(async (_org:string,q:WorkQuery)=>result(q.filter || q.group?[cleared]:[staff,cleared],[]));
+  if (filter==='group') show(period+'&group='+groupId);
+  render(view());
+  if (filter==='name') {
+    await screen.findByRole('heading',{name:/表示中の対応事項 1件/});
+    screen.getByText('絞り込み',{selector:'summary'}).closest('details')!.open=true;
+    fireEvent.change(screen.getByLabelText('職員名'),{target:{value:cleared.name}});
+    fireEvent.click(button('絞り込む'));
+  }
+  await screen.findByRole('heading',{name:'表示中の対応事項はありません'});
+  expect(screen.queryByText('日々の確認は完了しました')).toBeNull();
+  expect(screen.queryByText('追加の対応はありません。')).toBeNull();
+  expect(mock.read.mock.lastCall?.[1]).toMatchObject(filter==='name'?{filter:cleared.name}:{group:groupId});
+});
+
+it('同じ職員・日・版のまま表示目的を切り替えても勤務補完の未保存入力を失わない',async()=>{
+  render(view());
+  fireEvent.click(await screen.findByRole('button',{name:staff.name+' '+date+' 承認待ちを確認'}));
+  const pane=await screen.findByRole('region',{name:/01\/07.*内訳/});
+  const correction=within(pane).getByText('勤務の補完・訂正',{selector:'summary'}).closest('details')!;
+  correction.open=true;
+  const input=within(pane).getByLabelText(/^補完・訂正の理由/) as HTMLInputElement;
+  fireEvent.change(input,{target:{value:'保存前の合成理由'}});
+  for (const tab of ['勤務実績','期間締め','日々の確認']) {
+    fireEvent.click(screen.getByRole('tab',{name:tab}));
+    const current=await screen.findByRole('region',{name:/01\/07.*内訳/});
+    expect(current).toBe(pane);
+    expect(correction.open).toBe(true);
+    expect(within(current).getByLabelText(/^補完・訂正の理由/)).toBe(input);
+    expect(input.value).toBe('保存前の合成理由');
+  }
+  expect(mock.read).toHaveBeenCalledTimes(2);
+  expect(mock.save).not.toHaveBeenCalled();
+});

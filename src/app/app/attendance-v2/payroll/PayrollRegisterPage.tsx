@@ -152,7 +152,13 @@ function Register({ org }: { org: string }) {
   const locked = busy || query.loading;
 
   function changeScope(changes: Partial<PayrollLocation>) {
-    window.history.replaceState(null, '', payrollHref({ ...scope, page: 0, row: undefined, statement: undefined, day: undefined, ...changes }));
+    // Legacy staff/period/page links open a list without an explicit status.
+    // Once in that list, removing its last filter must not return to overview.
+    // Only an explicit status change (e.g. 給与管理へ戻る) changes that view.
+    window.history.replaceState(null, '', payrollHref({
+      ...scope, status: showList ? statusFilter ?? 'all' : undefined,
+      page: 0, row: undefined, statement: undefined, day: undefined, ...changes,
+    }));
     setFinalized(undefined);
     setSelected({});
     setSelectionChanged(false);
@@ -486,7 +492,7 @@ function Register({ org }: { org: string }) {
           {allFuture && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
             <Typography variant="body2">この範囲の給与は締日前です。</Typography>
             {canGoPrevious && <AppButton variant="text" disabled={locked} onClick={() =>
-              changeScope({ month: monthOf(monthRange(month, -1).start), filter: 'all', status: undefined })}>前の締め月を見る</AppButton>}
+              changeScope({ month: monthOf(monthRange(month, -1).start), filter: 'all', status: 'all' })}>前の締め月を見る</AppButton>}
           </Stack>}
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13rem), 1fr))' }}>
             <Autocomplete options={staffOptions} getOptionLabel={option => option.label}

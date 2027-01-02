@@ -9,8 +9,6 @@ import {
   target, termsInput, type Adoption, type Download, type FormerWindowInput, type Materials, type Period, type TermsInput,
 } from '@/features/attendance/payroll/schema';
 import { decodePayrollFile } from '@/features/attendance/payroll/verifiedCsv';
-import { heldMessage, payrollResolution, periodOf, personLabel, rowKey } from '@/features/attendance/payroll/presentation';
-import { payrollHref, payrollReturnQuery, periodKey, periodLabel } from '@/features/attendance/payroll/location';
 
 function validated<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input);
@@ -94,31 +92,6 @@ export async function getPayrollRegister(org: string, month: string) {
     if (error) fail(error);
     return register.parse(data);
   });
-}
-
-// Project the existing, scoped monthly register on the server; the settings
-// menu needs neither amounts nor payroll policies. This is advisory guidance
-// from the register (the individual reader still checks its current evidence).
-export async function getPayrollSettingsBlockers(org: string, month: string) {
-  const result = await getPayrollRegister(org, month);
-  if (!result.ok) return result;
-  const manageable = result.data.rows.filter(row => row.canManage);
-  const blockers = !result.data.enabled ? [] : manageable.flatMap(row => {
-    const resolution = payrollResolution(row.reason);
-    if (row.state !== 'held' || !row.reason || row.reason === 'excluded'
-      || !['conditions', 'employer', 'employment', 'rules'].includes(resolution)) return [];
-    const period = periodOf(row);
-    if (!period && row.reason !== 'terms') return [];
-    const scope = { month, staff: row.staffId, filter: periodKey(row), page: 0,
-      row: rowKey(row), statement: row.statementId ?? undefined };
-    const editor = new URLSearchParams({ staff: row.staffId, month });
-    if (period) editor.set('contract', period.contractId);
-    const href = resolution === 'conditions'
-      ? '/app/attendance-v2/settings/payroll?' + editor.toString() + '&' + payrollReturnQuery(scope)
-      : payrollHref(scope);
-    return [{ name: personLabel(row, manageable), period: periodLabel(scope.filter), reason: heldMessage(row.reason), href }];
-  });
-  return { ok: true as const, data: blockers };
 }
 
 export async function getPayrollTarget(org: string, input: Period) {

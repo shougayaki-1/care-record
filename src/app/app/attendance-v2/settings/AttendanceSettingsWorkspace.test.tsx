@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AttendanceSettingsPanels, AttendanceSettingsWorkspace } from './AttendanceSettingsWorkspace';
 
-const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), blockers: vi.fn(), params: new URLSearchParams() }));
+const mocks = vi.hoisted(() => ({ work: vi.fn(), payroll: vi.fn(), params: new URLSearchParams() }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => mocks.params }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: { id: 'office' }, userId:'synthetic-user', status:'ready' }) }));
-vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: mocks.blockers }));
 vi.mock('@/features/attendance/AttendanceNavigation', async () => {
   const { createContext } = await import('react');
   return { OfficeChanged: createContext(null), useAttendancePermission: () => ({
@@ -102,29 +101,11 @@ it('preserves work and payroll coordinates on a rule link and explicit office ta
   expect(screen.getByRole('link',{name:'給与管理に戻る'}).getAttribute('href')).toContain('payrollPage=2');
 });
 
-it('shows only the confirmed register guidance before ordinary setting choices, with no editor preloaded', async () => {
-  mocks.blockers.mockResolvedValue({ ok: true, data: [
-    { name:'合成職員A', period:'期間未設定', reason:'給与条件を設定してください。', href:'/app/attendance-v2/settings/payroll?staff=example' },
-  ] });
-  const view = render(<AttendanceSettingsWorkspace />);
-  expect(await screen.findByText('給与条件を設定してください。')).toBeTruthy();
-  expect(screen.getByRole('link', { name: '確認する' }).getAttribute('href')).toContain('/app/attendance-v2/settings/payroll?');
-  expect(mocks.blockers).toHaveBeenCalledTimes(1);
+it('links to authorized payroll preparation and mounts no editor instead of preloading the full register', () => {
+  render(<AttendanceSettingsWorkspace />);
+  const href = screen.getByRole('link', { name: '給与計算の準備を確認' }).getAttribute('href')!;
+  expect(href).toContain('/app/attendance-v2/payroll?');
+  expect(href).toContain('payrollStatus=prepare');
   expect(mocks.work).not.toHaveBeenCalled();
   expect(mocks.payroll).not.toHaveBeenCalled();
-  const guidance = screen.getByText(/給与設定の確認事項/);
-  const menu = screen.getByRole('heading', { name:'事業所全体' });
-  expect(guidance.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  view.unmount();
-  vi.clearAllMocks();
-  render(<AttendanceSettingsPanels org="office" owner={false} canWork canPayroll={false} showBlockers />);
-  expect(mocks.blockers).not.toHaveBeenCalled();
-});
-
-it('keeps ordinary settings usable without asserting absence of problems on a failed read', async () => {
-  mocks.blockers.mockResolvedValue({ ok:false, error:{code:'FORBIDDEN', message:'合成権限なし'} });
-  render(<AttendanceSettingsWorkspace />);
-  await waitFor(() => expect(screen.getByRole('status').textContent).toContain('取得できませんでした'));
-  expect(screen.getByRole('button', {name:'給与条件'})).toBeTruthy();
-  expect(screen.queryByText(/問題はありません/)).toBeNull();
 });

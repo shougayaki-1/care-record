@@ -6,7 +6,6 @@ import theme from '@/theme';
 import { AttendanceSettingsWorkspace } from '../AttendanceSettingsWorkspace';
 
 const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),find:vi.fn(),params:new URLSearchParams()}));
-vi.mock('@/app/actions/normalPayroll',()=>({getPayrollSettingsBlockers:vi.fn()}));
 vi.mock('@/app/actions/attendanceWork',()=>({
   readWorkSettings:mocks.read,saveWork:mocks.save,findWorkReceipts:mocks.find,
 }));
@@ -106,4 +105,42 @@ it('does not carry an old holiday draft to a different explicitly linked person 
   expect(screen.getByRole('combobox',{name:'休日を指定する職員'}).textContent).toContain('合成職員B');
   expect(screen.getByLabelText<HTMLInputElement>(/指定理由/).value).toBe('');
   expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it('keeps an ordinary holiday draft separate and resets the exact designation each time the missing date is opened', async () => {
+  const staff='60000000-0000-4000-8000-000000000001';
+  const other='60000000-0000-4000-8000-000000000002';
+  const data=snapshot([{...prior,holiday:-1}]);
+  mocks.read.mockResolvedValue({...data,data:{...data.data,staff:[{id:staff,name:'合成職員A'},{id:other,name:'合成職員B'}]}});
+  const view=editor('2027-01-15');
+  mocks.params.set('staff',staff);
+  render(view);
+  await screen.findByText(/法定休日区分は未指定/);
+  fireEvent.click(screen.getByRole('button',{name:'設定へ戻る'}));
+  fireEvent.click(screen.getByRole('button',{name:'休日・休暇・上限'}));
+  const date = screen.getByLabelText<HTMLInputElement>(/^休日指定日/);
+  fireEvent.change(date,{target:{value:'2027-01-20'}});
+  await select('休日を指定する職員','合成職員B（00000002）');
+  await select('休日の扱い','事前の振替休日');
+  fireEvent.change(screen.getByLabelText(/指定理由/),{target:{value:'一般作業の未保存理由'}});
+  fireEvent.click(screen.getByRole('button',{name:'設定へ戻る'}));
+  fireEvent.click(screen.getByRole('button',{name:'勤務規則'}));
+  fireEvent.click(screen.getByRole('button',{name:'対象日の休日を指定'}));
+  expect(screen.getByRole('combobox',{name:'休日を指定する職員'}).textContent).toContain('合成職員A');
+  expect(screen.getByLabelText<HTMLInputElement>(/^休日指定日/).value).toBe('2027-01-15');
+  expect(screen.getByLabelText<HTMLInputElement>(/指定理由/).value).toBe('');
+  expect(screen.queryByLabelText(/振替先・代休日/)).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'休日指定を保存'}).disabled).toBe(true);
+  await select('休日区分','法定休日');
+  fireEvent.change(screen.getByLabelText(/指定理由/),{target:{value:'対象日の合成確認'}});
+  fireEvent.click(screen.getByRole('button',{name:'休日指定を保存'}));
+  await waitFor(()=>expect(mocks.save).toHaveBeenCalledExactlyOnceWith('office',[
+    expect.objectContaining({operation:'settings',command:{kind:'holiday',staffId:staff,
+      effectiveFrom:'2027-01-15',statutory:true,reason:'対象日の合成確認'}}),
+  ]));
+  fireEvent.click(screen.getByRole('button',{name:'設定へ戻る'}));
+  fireEvent.click(screen.getByRole('button',{name:'休日・休暇・上限'}));
+  expect(screen.getByRole('combobox',{name:'休日を指定する職員'}).textContent).toContain('合成職員B');
+  expect(screen.getByLabelText<HTMLInputElement>(/^元の法定休日/).value).toBe('2027-01-20');
+  expect(screen.getByLabelText<HTMLInputElement>(/指定理由/).value).toBe('一般作業の未保存理由');
 });

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyPayrollOperation, downloadPayrollStatement, getFormerPayrollStatements, getPayrollTarget,
-  getPayrollRegister, getPayrollSettingsBlockers, getMyPayrollStatements,
+  getPayrollRegister, getMyPayrollStatements,
 } from './normalPayroll';
 
 const client = vi.hoisted(() => ({
@@ -54,43 +54,6 @@ describe('payroll permission boundaries', () => {
 
   it('validates the month before a registry query', async () => {
     expect(await getPayrollRegister(org, '2027-13')).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
-    expect(client.rpc).toHaveBeenCalledTimes(1);
-  });
-
-  it('projects only scoped, actionable settings blockers without returning monetary values or payroll details', async () => {
-    const { staffId, contractId, periodStart, periodEnd } = period;
-    const base = { staffId, name: '合成職員', groupName: null, canManage: true, canOpenWork: true, state: 'held' };
-    client.rpc.mockResolvedValueOnce({ data: { enabled: true, rows: [
-      { ...base, reason: 'terms' },
-      { ...base, contractId, periodStart, periodEnd, reason: 'premium', confirmed: 123456, calculated: 789123 },
-      { ...base, contractId, periodStart, periodEnd, reason: 'rules' },
-      { ...base, name: '閲覧のみ', staffId: randomUUID(), canManage: false, reason: 'terms' },
-      { ...base, contractId, periodStart, periodEnd, reason: 'unsealed' },
-      { ...base, contractId, periodStart, periodEnd, reason: 'future' },
-      { ...base, reason: 'excluded' },
-    ] } });
-    const result = await getPayrollSettingsBlockers(org, '2026-01');
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw Error('unexpected failed read');
-    expect(result.data).toHaveLength(3);
-    expect(result.data[0]).toEqual({
-      name: base.name, period: '期間未設定', reason: expect.stringContaining('給与条件'), href: expect.stringContaining('/app/attendance-v2/settings/payroll?'),
-    });
-    expect(result.data[0].href).toContain('payrollRow=' + encodeURIComponent(staffId + '///'));
-    expect(result.data[1].href).toContain('contract=' + contractId);
-    expect(result.data[2].href).toContain('/app/attendance-v2/payroll?');
-    expect(JSON.stringify(result)).not.toMatch(/123456|789123|閲覧のみ|confirmed|calculated|pin/);
-    expect(client.rpc).toHaveBeenCalledTimes(2);
-    expect(client.rpc).toHaveBeenLastCalledWith('read_payroll_register', { p_org: org, p_month: '2026-01-01' });
-  });
-
-  it('does not claim active blockers from paused payroll or extend register read permission', async () => {
-    client.rpc.mockResolvedValueOnce({ data: { enabled: false, rows: [
-      { staffId: period.staffId, name: '合成職員', groupName: null, canManage: true, canOpenWork: true, state: 'held', reason: 'terms' },
-    ] } });
-    expect(await getPayrollSettingsBlockers(org, '2026-01')).toEqual({ ok: true, data: [] });
-    client.rpc.mockReset().mockResolvedValueOnce({ data: { own: true, payroll_manage: false, payroll_read: false } });
-    expect(await getPayrollSettingsBlockers(org, '2026-01')).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
     expect(client.rpc).toHaveBeenCalledTimes(1);
   });
 

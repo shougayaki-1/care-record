@@ -260,7 +260,7 @@ function DailyOverview({data,rows,query,status,today,onOpen,children}:{
   const internal = tasks.reduce((n,t)=>n+t.attached.length+(t.review?1:0),0);
   const incomplete = data.staff.some(s=>rosterRow(s,data.reviews,today,query.start,query.end).missing);
   const totalPage = Math.max(1,Math.ceil(data.count/12));
-  const scoped = data.count>12 || query.page>0 || status==='pending';
+  const scoped = data.count>12 || query.page>0 || status==='pending' || Boolean(query.filter || query.group);
   return <Stack spacing={1}>
     <Box role="status">
       <Typography id="work-roster" tabIndex={-1} component="h1" variant="h6" fontWeight={500}>
@@ -750,7 +750,7 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
   }
   function dayContent() {
     if (!staff || !day || !data) return null;
-    return <Box ref={panel} tabIndex={-1} role="region" aria-label={shortDate(day.workDate)+'の内訳'}
+    return <Box key="attendance-day-detail" ref={panel} tabIndex={-1} role="region" aria-label={shortDate(day.workDate)+'の内訳'}
       data-day={day.workDate} hidden={!showDay}
       onKeyDown={e=>{
         if (e.key==='Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) closeDay();
@@ -766,6 +766,15 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
         approval={data.manualApproval} enabled={data.enabled} today={today} operations={operations}/>
     </Box>;
   }
+  // Keep the same keyed day pane mounted when changing the work purpose.
+  // A layout switch must not discard a correction draft for the same day/pin.
+  const calendarPane = <Box key="attendance-calendar" ref={picker} tabIndex={-1} sx={{minWidth:0}}>
+    {focusedMode ? staff?.days.length ? <Box component="details" sx={{borderTop:1,borderColor:'divider'}}>
+      <summary>勤務実績を確認</summary>
+      {calendarContent()}
+    </Box> : null : calendarContent()}
+  </Box>;
+  const dayPane = dayContent();
   return <Stack spacing={compactPersonal?0.5:1.5} sx={{minWidth:0,containerType:'inline-size',maxWidth:detail?'176rem':'87rem',overflowWrap:'anywhere',
     '& summary':{cursor:'pointer',py:1,minHeight:44},
     '& input':{minWidth:0},'& .MuiFormControl-root':{minWidth:0}}}>
@@ -812,41 +821,28 @@ function WorkList({org,identity,employee,embedded,DayPickerComponent=WorkCalenda
         {mode==='closing' && staff?.period && !outsideClosingPeriod && <PeriodOverview key={staff.period.pin+staff.period.history.length} staff={staff}
           period={staff.period} start={start} end={end} enabled={data.enabled} operations={operations}
           canConfigure={data.canConfigure} onDay={checkClosingDay} ruleSettingsHref={ruleSettingsHref}/>}
-        {staff && (focusedMode ? <Box sx={{display:'grid',minWidth:0,gap:2,alignItems:'start',
-          gridTemplateColumns:'minmax(0,1fr)',
-          '@container (min-width: 88rem)':{gridTemplateColumns:showAside?'clamp(18rem,25%,30rem) minmax(0,1fr)':'minmax(0,1fr)'}}}>
-          {showAside && roster.data && <Box component="nav" aria-label={mode==='daily'?'表示中の対応事項':'表示中の締め対象'}
-            sx={{display:'none',minWidth:0,pr:2,borderRight:1,borderColor:'divider','@container (min-width: 88rem)':{display:'block'}}}>
+        {staff && <Box sx={{
+          display:'grid',minWidth:0,alignItems:'start',gap:2,
+          gridTemplateColumns:'minmax(0, 1fr)',
+          ...(!focusedMode && {'@container (min-width: 62rem)': {
+            gridTemplateColumns:showDay ? 'minmax(0, 1.5fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+          }}),
+          '@container (min-width: 88rem)':{
+            gridTemplateColumns:focusedMode
+              ? showAside?'clamp(18rem,25%,30rem) minmax(0,1fr)':'minmax(0,1fr)'
+              : (beside ? 'clamp(18rem,22%,32rem) ' : '')+
+                (showDay ? 'minmax(0, 1.5fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'),
+          },
+        }}>
+          {focusedMode ? showAside && roster.data && <Box component="nav" aria-label={mode==='daily'?'表示中の対応事項':'表示中の締め対象'}
+            sx={{display:'none',minWidth:0,pr:2,borderRight:1,borderColor:'divider',
+              '@container (min-width: 88rem)':{display:'block',gridRow:showDay?'span 2':undefined}}}>
             {mode==='daily' ? <DailyTaskList tasks={visibleTasks} today={today} roster={roster.data.staff} onOpen={openStaff}
               selected={selected} focus={focus} compact/>
               : <ClosingOverview data={roster.data} rows={rows} query={query} today={today} onOpen={openStaff} selected={selected} compact/>}
-          </Box>}
-          <Stack spacing={2} sx={{minWidth:0}}>
-            {day && dayContent()}
-            {staff.days.length>0 && <Box ref={picker} tabIndex={-1} sx={{minWidth:0}}>
-              <Box component="details" sx={{borderTop:1,borderColor:'divider'}}>
-                <summary>勤務実績を確認</summary>
-                {calendarContent()}
-              </Box>
-            </Box>}
-          </Stack>
-        </Box> : <Box sx={{
-          display:'grid', minWidth:0, alignItems:'start', gap:2,
-          gridTemplateColumns:'minmax(0, 1fr)',
-          '@container (min-width: 62rem)':{
-            gridTemplateColumns:showDay ? 'minmax(0, 1.5fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
-          },
-          '@container (min-width: 88rem)':{
-            gridTemplateColumns:(beside ? 'clamp(18rem,22%,32rem) ' : '')+
-              (showDay ? 'minmax(0, 1.5fr) minmax(0, 1fr)' : 'minmax(0, 1fr)'),
-          },
-        }}>
-          {beside && <RosterPane rows={rows} selected={selected} onOpen={openStaff}/>}
-          <Box ref={picker} tabIndex={-1} sx={{minWidth:0}}>
-            {calendarContent()}
-          </Box>
-          {day && dayContent()}
-        </Box>)}
+          </Box> : beside && <RosterPane rows={rows} selected={selected} onOpen={openStaff}/>}
+          {focusedMode ? [dayPane,calendarPane] : [calendarPane,dayPane]}
+        </Box>}
         {!detail && <WorkTable key={filter+group} query={query} data={data} rows={rows} status={workStatus} mode={mode}
           focus={focus} onFilter={setFilter} onOpen={openStaff}
           operations={operations} today={today}/>}

@@ -106,13 +106,35 @@ function Rules({settings,save,busy,ruleDate,targetStaff,onOpenIndividual}:{
   </SectionCard>;
 }
 
-function Holidays({settings,save,busy,staffId,ruleDate,targetStaff}:{settings:WorkSettings;save:Save;busy:boolean;staffId?:string;ruleDate?:string;targetStaff?:string}) {
-  const [date,setDate] = useState(ruleDate ?? '');
-  const [choice,setChoice] = useState('');
-  const [reason,setReason] = useState('');
-  const [staff,setStaff] = useState(staffId ?? (targetStaff ? (settings.staff.some(s=>s.id===targetStaff) ? targetStaff : '') : 'all'));
-  const [action,setAction] = useState('designation');
-  const [replacement,setReplacement] = useState('');
+type HolidayDraft = { date:string; choice:string; reason:string; staff:string; action:string; replacement:string };
+
+function Holidays({settings,save,busy,staffId,ruleDate,targetStaff,holidayRequest}:{
+  settings:WorkSettings;save:Save;busy:boolean;staffId?:string;ruleDate?:string;targetStaff?:string;holidayRequest?:number;
+}) {
+  const initialDraft = (): HolidayDraft => ({
+    date: ruleDate ?? '', choice: '', reason: '',
+    staff: staffId ?? (targetStaff ? (settings.staff.some(s=>s.id===targetStaff) ? targetStaff : '') : 'all'),
+    action: 'designation', replacement: '',
+  });
+  const [ordinary, setOrdinary] = useState(initialDraft);
+  const [focused, setFocused] = useState(initialDraft);
+  const [request, setRequest] = useState(holidayRequest);
+  // A clicked missing-holiday action is a fresh, explicit target. Never
+  // repurpose an ordinary (possibly pair/correction) form or its old reason.
+  if (request !== holidayRequest) {
+    setRequest(holidayRequest);
+    if (holidayRequest !== undefined) setFocused(initialDraft());
+  }
+  const isFocused = holidayRequest !== undefined;
+  const {date, choice, reason, staff, action, replacement} = isFocused ? focused : ordinary;
+  const update = (patch: Partial<HolidayDraft>) =>
+    (isFocused ? setFocused : setOrdinary)(draft => ({...draft,...patch}));
+  const setDate = (date:string) => update({date});
+  const setChoice = (choice:string) => update({choice});
+  const setReason = (reason:string) => update({reason});
+  const setStaff = (staff:string) => update({staff});
+  const setAction = (action:string) => update({action});
+  const setReplacement = (replacement:string) => update({replacement});
   const pair = action!=='designation';
   const validStaff = staff==='all' || settings.staff.some(s=>s.id===staff);
   const complete = validStaff && date && reason.trim() && (pair ? staff!=='all' && replacement && date!==replacement : choice);
@@ -211,10 +233,10 @@ function LeaveSettings({settings,save,busy,staffId}:{settings:WorkSettings;save:
   </SectionCard>;
 }
 
-export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded, ruleDate, targetStaff, onOpenIndividual}:{
+export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded, ruleDate, targetStaff, holidayRequest, onOpenIndividual}:{
   org:string; staffId?:string; section?:'all'|'rules'|'individual';
   onStaffLoaded?:(staff:{id:string; name:string}[] | null) => void;
-  ruleDate?:string; targetStaff?:string;onOpenIndividual?:()=>void;
+  ruleDate?:string; targetStaff?:string; holidayRequest?:number;onOpenIndividual?:()=>void;
 }) {
   const [seen, setSeen] = useState<typeof section[]>([section]);
   if (!seen.includes(section)) setSeen([...seen, section]);
@@ -250,7 +272,7 @@ export function WorkSettingsEditor({org, staffId, section = 'all', onStaffLoaded
       <Box hidden={!showRules}><Rules {...props} ruleDate={ruleDate} targetStaff={targetStaff} onOpenIndividual={onOpenIndividual}/></Box>}
     {(showIndividual || seen.includes('individual') || seen.includes('all')) &&
       <Stack spacing={2} hidden={!showIndividual} sx={{ '&[hidden]': { display: 'none' } }}>
-        <Holidays {...props} staffId={staffId} ruleDate={ruleDate} targetStaff={targetStaff}/>
+        <Holidays {...props} staffId={staffId} ruleDate={ruleDate} targetStaff={targetStaff} holidayRequest={holidayRequest}/>
         <LeaveSettings {...props} staffId={staffId}/>
         <LimitSettings {...props} fixedStaff={staffId}/>
       </Stack>}
