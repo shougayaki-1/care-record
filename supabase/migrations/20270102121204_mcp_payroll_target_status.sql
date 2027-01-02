@@ -12,6 +12,8 @@ declare
   reason text;
   published boolean;
   issued boolean;
+  can_publish boolean:=false;
+  has_issued_history boolean:=false;
   statement_id uuid;
   response jsonb;
 begin
@@ -37,6 +39,14 @@ begin
       where (d.organization_id,d.contract_id,d.period_start,d.period_end)=(p_org,p_contract,p_start,p_end)
         and private.payroll_statement_staff(d)=p_staff order by d.created_at desc limit 1;
     if not eligible and prior.statement_id is not null then preview:='{"status":"held","reason":"archive"}'::jsonb;end if;
+    -- Match the authorized Web history list, not only the latest version:
+    -- the same exact target may have a previously issued intact statement
+    -- even while its current calculation is held or pending correction.
+    has_issued_history:=exists(select from private.attendance_v2_statements d
+      join private.attendance_v2_statement_events f on f.statement_id=d.statement_id and f.stage='finalize'
+      join private.attendance_v2_statement_events i on i.statement_id=d.statement_id and i.stage='issue'
+      where (d.organization_id,d.contract_id,d.period_start,d.period_end)=(p_org,p_contract,p_start,p_end)
+        and private.payroll_statement_staff(d)=p_staff and private.payroll_statement_intact(d));
     if prior.statement_id is not null and not private.payroll_statement_intact(prior) then
       reason:='history';
     elsif preview->>'status'='ready' then
@@ -50,6 +60,10 @@ begin
         issued:=exists(select from private.attendance_v2_statement_events i
           where i.statement_id=prior.statement_id and i.stage='issue');
         status:=case when published then 'published' else 'finalized' end;
+        -- The shared owner-only guard establishes the same payroll-manage
+        -- authorization as the Web canPublish predicate. Return only a
+        -- boolean, never recipient or publication-delivery details.
+        can_publish:=status='finalized' and private.payroll_statement_delivery(prior) is not null;
       else
         select c.candidate_id into candidate from private.payroll_candidates c
           join private.attendance_v2_statement_events r on r.candidate_id=c.candidate_id and r.stage='review'
@@ -67,7 +81,8 @@ begin
     'leave','materials','precision','premium','rate','reconcile','review','rounding','stale') then reason:='unavailable';end if;
   if status='held' and reason is null then reason:='unavailable';end if;
   response:=jsonb_build_object('staff_id',p_staff,'contract_id',p_contract,'period_start',p_start,'period_end',p_end,
-    'state',status,'reason',reason,'statement_id',statement_id,'csv_issued',issued);
+    'state',status,'reason',reason,'statement_id',statement_id,'csv_issued',issued,
+    'can_publish',can_publish,'has_issued_history',has_issued_history);
   if private.mcp_payroll_status_allowed(p_org,p_staff,p_contract,p_start,p_end) is not true then raise insufficient_privilege;end if;
   insert into public.audit_events(organization_id,actor_id,session_id,action_type,resource_type,resource_id,outcome)
     values(p_org,auth.uid(),auth.jwt()->>'session_id','mcp.payroll.target_status.read','payroll_target',p_staff::text,'success');

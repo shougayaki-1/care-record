@@ -20,16 +20,28 @@ export async function preparePayrollOperation(input:Preparation,read:TargetRpc,a
  const allowed=operation==='materials'?current.state==='held'&&current.reason==='materials'
    :operation==='review'?current.state==='candidate'
    :operation==='finalize'?current.state==='reviewed'
-   :operation==='release'?current.state==='finalized'
+   :operation==='release'?current.state==='finalized'&&current.can_publish
    :operation==='rate_comparison'?['candidate','reviewed','finalized','published'].includes(current.state)
    :operation==='csv_issue'?['finalized','published'].includes(current.state)&&current.csv_issued===false
-   :['finalized','published'].includes(current.state)&&current.csv_issued===true;
+   :current.has_issued_history;
+ let webUrl=current.web_url;
+ // The history may predate a new calculation. Without the current
+ // statement selector we cannot safely open the exact detail on the Web;
+ // preserve the authorized staff/period filters and let the user choose
+ // the existing row and historical version rather than guess one.
+ if(operation==='csv_retrieve'&&webUrl&&!current.statement_id){
+   const url=new URL(webUrl);
+   url.searchParams.delete('payrollRow');
+   url.searchParams.delete('payrollStatement');
+   webUrl=url.href;
+ }
  return {
-   state:allowed&&current.web_url?'web_confirmation_required':'held',
+   state:allowed&&webUrl?'web_confirmation_required':'held',
    requested_operation:operation,current_state:current.state,reason:current.reason,
-   statement_id:current.statement_id,web_url:current.web_url,formal_write_supported:false,
-   message:allowed?(operation==='rate_comparison'?'CareRecordで同じ対象期間の「未保存の時給比較」を開き、仮の基本時給を入力してください。比較の成立条件はWebで確認します。試算金額はMCPで取得せず、正式な保存や給与確定は行いません。':
+   statement_id:operation==='csv_retrieve'?null:current.statement_id,web_url:webUrl,formal_write_supported:false,
+   message:allowed?(operation==='rate_comparison'?'CareRecordで同じ対象期間の「未保存の時給比較」を開き、仮の基本時給を入力してください。比較の成立条件はWebで確認します。試算金額はMCPで取得せず、正式な保存や給与確定は行いません。':operation==='csv_retrieve'?'CareRecordの一覧で同じ対象職員・契約・期間を確認し、「確定・公開・発行履歴」を開いて発行済みの版を選んで既存の再取得操作を実行してください。現在の計算・公開状態や現行版を再取得対象とみなしません。操作後の照会用IDで記録を確認できます。':
      labels[operation]+'を行う候補です。CareRecordで最新の対象・版・金額・根拠を確認し、本人が既存の操作を実行してください。操作後に表示される照会用IDを会話に戻すと、実際に記録された操作結果を確認できます。'):
+     operation==='release'&&current.state==='finalized'&&!current.can_publish?'現在の確定版は本人公開できる状態と確認できません。CareRecordの公開可否を確認してください。別操作を自動実行しません。':
      '現在の状態は指定した操作と一致しません。CareRecordで最新の状態を確認してください。別操作を自動実行しません。',
  };
 }

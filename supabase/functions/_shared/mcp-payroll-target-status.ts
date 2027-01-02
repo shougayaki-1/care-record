@@ -13,6 +13,7 @@ const response=z.strictObject({
     'fixed-period','future','unsealed','attendance','rules','history','archive','frequency','recipient','leave','materials',
     'precision','premium','rate','reconcile','review','rounding','stale','unavailable']).nullable(),
   statement_id:z.guid().nullable(),csv_issued:z.boolean().nullable(),
+  can_publish:z.boolean(),has_issued_history:z.boolean(),
 });
 export async function readPayrollTargetStatus(input:Input,read:(args:{p_org:string;p_staff:string;p_contract:string;p_start:string;p_end:string})=>PromiseLike<{data:unknown;error:unknown}>,appOrigin?:string) {
   let consent_url:string|null=null;
@@ -36,6 +37,7 @@ export async function readPayrollTargetStatus(input:Input,read:(args:{p_org:stri
     if(r.staff_id.toLowerCase()!==args.staff_id.toLowerCase()||r.contract_id.toLowerCase()!==args.contract_id.toLowerCase()||
       r.period_start!==args.period_start||r.period_end!==args.period_end||
       final!==(r.statement_id!==null)||final!==(r.csv_issued!==null)||
+      (r.can_publish&&r.state!=='finalized')||(r.csv_issued===true&&!r.has_issued_history)||
       (r.state==='held')!==(r.reason!==null))return unavailable();
     // The RPC has verified membership and exact purpose/target/period. Reuse
     // the Web link builder for this verified context, without making another

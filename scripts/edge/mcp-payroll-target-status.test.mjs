@@ -9,21 +9,21 @@ const {readPayrollTargetStatus,payrollTargetStatusSelector}=await import('../../
 hook.deregister();
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const args={organization_id:id(1),staff_id:id(2),contract_id:id(3),period_start:'2027-01-01',period_end:'2027-02-01'};
-const row={...args,state:'finalized',reason:null,statement_id:id(4),csv_issued:false};
+const row={...args,state:'finalized',reason:null,statement_id:id(4),csv_issued:false,can_publish:true,has_issued_history:false};
 delete row.organization_id;
 test('status receipt: exact target, no amount, separate publication and CSV',async()=>{
  const calls=[];const read=async p=>{calls.push(p);return {data:row,error:null}};
  const out=await readPayrollTargetStatus(args,read,'https://fixture.invalid');
  assert.deepEqual(calls,[{p_org:id(1),p_staff:id(2),p_contract:id(3),p_start:'2027-01-01',p_end:'2027-02-01'}]);
- assert.equal(out.state,'finalized');assert.equal(out.csv_issued,false);assert.equal(out.formal_write_supported,false);
+ assert.equal(out.state,'finalized');assert.equal(out.csv_issued,false);assert.equal(out.can_publish,true);assert.equal(out.has_issued_history,false);assert.equal(out.formal_write_supported,false);
  assert.ok(!Object.hasOwn(out,'grossYen'));assert.match(out.message,/給与金額・内訳・支給状況は取得していません/);
  assert.equal(new URL(out.web_url).searchParams.get('payrollStatement'),id(4));
  assert.equal(new URL(out.consent_url).searchParams.get('payrollContract'),id(3));
- const held=await readPayrollTargetStatus(args,async()=>({data:{...row,state:'held',reason:'unsealed',statement_id:null,csv_issued:null},error:null}));
- assert.equal(held.state,'held');assert.equal(held.reason,'unsealed');
+ const held=await readPayrollTargetStatus(args,async()=>({data:{...row,state:'held',reason:'unsealed',statement_id:null,csv_issued:null,can_publish:false,has_issued_history:true},error:null}));
+ assert.equal(held.state,'held');assert.equal(held.reason,'unsealed');assert.equal(held.has_issued_history,true);
 });
 test('denied, wrong scope/period/receipt, unexpected data, invalid origin',async()=>{
- for(const data of [null,{...row,staff_id:id(6)},{...row,period_end:'2027-01-02'},{...row,state:'reviewed'},{...row,grossYen:100},{...row,statement_id:null}]){
+ for(const data of [null,{...row,staff_id:id(6)},{...row,period_end:'2027-01-02'},{...row,state:'reviewed'},{...row,grossYen:100},{...row,recipient_id:id(7)},{...row,statement_id:null},{...row,state:'published'},{...row,csv_issued:true}]){
   const out=await readPayrollTargetStatus(args,async()=>({data,error:null}),'https://fixture.invalid');
   assert.equal(out.state,'unavailable');assert.equal(out.web_url,null);assert.match(out.message,/断定できません/);
  }

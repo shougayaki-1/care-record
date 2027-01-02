@@ -622,7 +622,9 @@ select ok(not has_function_privilege('authenticated','public.read_mcp_payroll_ta
 select ok(not has_function_privilege('mcp_import','public.mcp_admin_payroll_status_choice(uuid,uuid,uuid,uuid,date,date,text)','execute'),'MCP cannot grant itself target status');
 set local role authenticated;
 select pg_temp.actor(1);
-select public.read_payroll_target(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'state' as status_web \gset
+select public.read_payroll_target(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16') as status_web_doc \gset
+select :'status_web_doc'::jsonb->>'state' as status_web, :'status_web_doc'::jsonb->>'canPublish' as status_web_can_publish,
+ exists(select from jsonb_array_elements(:'status_web_doc'::jsonb->'history') h where h->>'issueId' is not null) as status_web_has_issued_history \gset
 reset role;
 set local role mcp_import;
 select set_config('request.jwt.claims',:'status_context',true);
@@ -651,7 +653,15 @@ set local role mcp_import;
 select set_config('request.jwt.claims',:'status_context',true);
 select is(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'state',
  :'status_web','MCP status equals actual Web state');
-select is((select count(*)::int from jsonb_object_keys(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'))),8,'status only projection excludes amounts and detail');
+select is((select count(*)::int from jsonb_object_keys(public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16'))),10,'status only projection excludes amounts and detail');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'can_publish')::boolean,
+ :'status_web_can_publish'::boolean,'canonical publication eligibility equals Web, no recipient data');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'has_issued_history')::boolean,
+ :'status_web_has_issued_history'::boolean,'historical issued availability equals Web');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'csv_issued')::boolean,
+ false,'current released revision is not issued');
+select is((public.read_mcp_payroll_target_status(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16')->>'has_issued_history')::boolean,
+ true,'earlier issued revision remains retrievable');
 select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','review',:'receipt_review')->>'operation','review','recorded review receipt');
 select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','finalize',:'receipt_finalize')->>'statement_id',:'receipt_statement','recorded finalize exact statement');
 select is(public.get_mcp_payroll_operation_receipt(:'status_org',:'status_staff',:'status_contract','2026-11-16','2026-12-16','release',:'receipt_release')->>'statement_id',:'receipt_statement','recorded release exact statement');
