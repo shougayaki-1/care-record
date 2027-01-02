@@ -19,14 +19,8 @@ const filterKey = (f: ReportListFilters, currentMonth: boolean, exportView: bool
   f.organizationId, f.filterClientId, f.filterStatus, f.startDate, f.endDate, f.onlyPending, f.filterShiftId, f.order, f.orderBy, currentMonth, exportView,
 ]);
 
-/** Same-document, one-shot list context. Never accept a return URL from the
- * record query, and do not persist selected rows or results. */
-export function rememberReportListReturn(scope: Scope, filters: ReportListFilters, currentMonth: boolean, exportView: boolean, position?: { page: number; index: number }) {
-  generation++;
-  active = undefined;
-  pending = undefined;
-  if (!scope.userId || scope.organizationId !== filters.organizationId || !uuid.test(scope.clientId) ||
-      !uuid.test(scope.reportId) || !uuid.test(scope.draftKey)) return;
+/** Serialize only known list display coordinates to the fixed reports route. */
+export function reportListHref(filters: ReportListFilters, currentMonth: boolean, exportView: boolean): string {
   const params = new URLSearchParams({
     clientId: filters.filterClientId, recordStatus: filters.filterStatus,
     from: filters.startDate, to: filters.endDate, status: filters.onlyPending ? 'unapproved' : 'all',
@@ -35,10 +29,21 @@ export function rememberReportListReturn(scope: Scope, filters: ReportListFilter
   if (filters.filterShiftId) params.set('shiftId', filters.filterShiftId);
   if (currentMonth) params.set('period', 'current_month');
   if (exportView) params.set('view', 'export');
+  return '/app/reports?' + params;
+}
+
+/** Same-document, one-shot list context. Never accept a return URL from the
+ * record query, and do not persist selected rows or results. */
+export function rememberReportListReturn(scope: Scope, filters: ReportListFilters, currentMonth: boolean, exportView: boolean, position?: { page: number; index: number }) {
+  generation++;
+  active = undefined;
+  pending = undefined;
+  if (!scope.userId || scope.organizationId !== filters.organizationId || !uuid.test(scope.clientId) ||
+      !uuid.test(scope.reportId) || !uuid.test(scope.draftKey)) return;
   // The fixed 50-row list contract bounds the local hint; arbitrary URL offsets are never accepted.
   const validPosition = position && Number.isSafeInteger(position.page) && position.page >= 0 && position.page <= Math.floor(Number.MAX_SAFE_INTEGER / 50)
     && Number.isSafeInteger(position.index) && position.index >= 0 && position.index < 50;
-  active = { ...scope, href: '/app/reports?' + params, expires: Date.now() + 30 * 60 * 1000,
+  active = { ...scope, href: reportListHref(filters, currentMonth, exportView), expires: Date.now() + 30 * 60 * 1000,
     filterKey: filterKey(filters, currentMonth, exportView), position: validPosition ? { ...position, reportId: scope.reportId } : undefined };
 }
 

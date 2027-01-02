@@ -9,6 +9,8 @@ import DownloadIcon from '@mui/icons-material/Download';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { monthRange } from '@/features/attendance/work/format';
+import { useAttendanceMenu } from '@/features/attendance/AttendanceNavigation';
+import { destinations, listLocation } from '@/features/attendance/navigation';
 import { useRouter } from 'next/navigation';
 
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -22,6 +24,7 @@ import {
     getJstMonthBounds,
     getStatisticsRowKey,
     summarizeStatisticsRows,
+    type AggregatedRow,
     type PremiumComparison,
     type StaffDetailItem,
     type ShiftVarianceRow,
@@ -47,6 +50,7 @@ export default function StatisticsPage() {
     const router = useRouter();
     const { currentOrg, loading: wsLoading, userId, workspaceSelectionPending } = useWorkspace();
     const { showToast } = useToast();
+    const attendanceMenu = useAttendanceMenu();
 
     const [targetMonth, setTargetMonth] = useState<string>(() => {
         const parts = new Intl.DateTimeFormat('en-US', {
@@ -61,6 +65,7 @@ export default function StatisticsPage() {
 
     const [staffIdentityPreview, setStaffIdentityPreview] = useState(false);
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+    const [showSummaryDetails, setShowSummaryDetails] = useState(false);
 
     const organizationId = workspaceSelectionPending ? undefined : currentOrg?.id;
     useEffect(() => {
@@ -84,6 +89,7 @@ export default function StatisticsPage() {
     if (displayScope !== scope) {
         setDisplayScope(scope);
         setExpandedRows({});
+        setShowSummaryDetails(false);
         setStaffIdentityPreview(false);
     }
     const fetchStatisticsData = useCallback(async (): Promise<StatisticsSnapshot | null> => {
@@ -226,6 +232,7 @@ export default function StatisticsPage() {
     const handleTabChange = useCallback((_: React.SyntheticEvent, value: number) => {
         startTransition(() => {
             setExpandedRows({});
+            setShowSummaryDetails(false);
             setTabIndex(value);
         });
     }, [startTransition]);
@@ -240,6 +247,25 @@ export default function StatisticsPage() {
         const month = monthRange(selectedMonth, offset).start.slice(0, 7);
         return isSelectableStatisticsMonth(month) ? month : null;
     };
+    // These are display coordinates, never authorization or payroll results.
+    // A legacy name aggregate can contain multiple subjects; only the existing
+    // resolved identity-preview key may supply an exact employee ID.
+    const workLocation = (row?: AggregatedRow) => {
+        if (!selectedMonth || !attendanceMenu?.paths.has(destinations.work)) return null;
+        const range = monthRange(selectedMonth);
+        const params = new URLSearchParams({ ...range, workMode: 'actuals' });
+        if (row) {
+            // An any-subject grant opens the scoped monthly list, not every
+            // individual staff member visible in the separate statistics role.
+            if (!attendanceMenu.allStaffAttendance || !showStaffIdentityPreview || row.staffIdentity !== 'resolved' || !row.staffKey?.startsWith('staff:')) return null;
+            const staff = row.staffKey.slice('staff:'.length);
+            params.set('staff', staff);
+            const href = listLocation(destinations.work, params);
+            return href && new URLSearchParams(href.split('?')[1]).get('staff') === staff ? href : null;
+        }
+        return listLocation(destinations.work, params);
+    };
+    const workHref = tabIndex === 0 && !summaryLoading ? workLocation() : null;
     const previousMonth = adjacentMonth(-1);
     const nextMonth = adjacentMonth(1);
     const handleExportCSV = () => {
@@ -339,7 +365,7 @@ export default function StatisticsPage() {
                     <Box component="section" sx={{ py: 2, mb: 2, borderBlock: '1px solid', borderColor: 'divider' }}>
                         <Stack direction="row" alignItems="baseline" gap={1} flexWrap="wrap">
                             <Typography component="h2" variant="subtitle1">{tabIndex === 0 ? '全職員合計' : '全利用者合計'}</Typography>
-                            <Typography variant="body2" color="text.secondary">対象月に重なる時間の参考集計</Typography>
+                            <Typography variant="body2" color="text.secondary">対象月に重なる記録・予定の参考集計（給与・勤怠の確定値ではありません）</Typography>
                         </Stack>
                         <Stack direction="row" gap={2} useFlexGap flexWrap="wrap" alignItems="baseline" my={1}>
                             <Typography variant="h5" component="p">予定 {aggregatedTotals.plannedHours.toFixed(2)}h{heldPlannedShiftCount > 0 && '（確認済み分）'}</Typography>
@@ -347,20 +373,31 @@ export default function StatisticsPage() {
                             {heldPlannedShiftCount === 0 && <Typography variant="h5" component="p">
                                 差異 {aggregatedTotals.actualHours >= aggregatedTotals.plannedHours ? '+' : ''}{(aggregatedTotals.actualHours - aggregatedTotals.plannedHours).toFixed(2)}h
                             </Typography>}
-                            <Typography variant="body2">サービス {aggregatedTotals.serviceHours.toFixed(1)}h</Typography>
-                            <Typography variant="body2">移動 {aggregatedTotals.travelHours.toFixed(1)}h</Typography>
-                            {tabIndex === 0 && aggregatedTotals.internalHours > 0 && <Typography variant="body2">内勤 {aggregatedTotals.internalHours.toFixed(1)}h</Typography>}
                         </Stack>
-                        {tabIndex === 0 && heldPlannedShiftCount === 0 && premiumTypes.length > 0 && (
-                            <Stack direction="row" gap={2} flexWrap="wrap">
-                                {premiumTypes.map(type => <PremiumHoursSummary key={type.id} name={type.name}
-                                    premium={premiumTotals[type.id] ?? { planned: 0, actual: 0, diff: 0 }}
-                                    reference={overtimeReference?.totals.has(type.id) ?? false} />)}
+                        <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+                            <AppButton variant="text" aria-expanded={showSummaryDetails} aria-controls="statistics-summary-details"
+                                onClick={() => setShowSummaryDetails(value => !value)}>
+                                {showSummaryDetails ? '合計の内訳を閉じる' : '合計の内訳を確認'}
+                            </AppButton>
+                            {workHref && <AppButton variant="text" href={workHref}>対象月の正式な勤務実績を確認</AppButton>}
+                        </Stack>
+                        {showSummaryDetails && <Stack id="statistics-summary-details" spacing={1.5} sx={{ pt: 1 }}>
+                            <Stack direction="row" gap={2} useFlexGap flexWrap="wrap">
+                                <Typography variant="body2">サービス {aggregatedTotals.serviceHours.toFixed(1)}h</Typography>
+                                <Typography variant="body2">移動 {aggregatedTotals.travelHours.toFixed(1)}h</Typography>
+                                {tabIndex === 0 && aggregatedTotals.internalHours > 0 && <Typography variant="body2">内勤 {aggregatedTotals.internalHours.toFixed(1)}h</Typography>}
                             </Stack>
-                        )}
-                        {overtimeReference && heldPlannedShiftCount === 0 && visibleAggregatedData.rows.length > 0 && (
-                            <OvertimeReferenceSummary premiumTypes={premiumTypes} totals={overtimeReference.totals} />
-                        )}
+                            {tabIndex === 0 && heldPlannedShiftCount === 0 && premiumTypes.length > 0 && (
+                                <Stack direction="row" gap={2} flexWrap="wrap">
+                                    {premiumTypes.map(type => <PremiumHoursSummary key={type.id} name={type.name}
+                                        premium={premiumTotals[type.id] ?? { planned: 0, actual: 0, diff: 0 }}
+                                        reference={overtimeReference?.totals.has(type.id) ?? false} />)}
+                                </Stack>
+                            )}
+                            {overtimeReference && heldPlannedShiftCount === 0 && visibleAggregatedData.rows.length > 0 && (
+                                <OvertimeReferenceSummary premiumTypes={premiumTypes} totals={overtimeReference.totals} />
+                            )}
+                        </Stack>}
                     </Box>
                 )}
 
@@ -392,6 +429,7 @@ export default function StatisticsPage() {
                             getDetailRecordHref={getDetailRecordHref}
                             getDetailShiftHref={getDetailShiftHref}
                             onNavigateRecord={navigateStatisticsRecord}
+                            getStaffWorkHref={workLocation}
                         />
                         ) : (
                         <ShiftVarianceView

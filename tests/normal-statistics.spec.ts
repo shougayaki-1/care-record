@@ -32,10 +32,17 @@ async function openStatistics(admin: Page) {
   await admin.getByLabel('対象月', { exact: true }).fill(month);
   await expect(admin.getByText('全職員合計', { exact: true })).toBeVisible();
   await expect(admin.getByText('実績 2.00h', { exact: true })).toBeVisible();
-  // Both the summary and the responsive staff row show the breakdown.
+  // The initial comparison is compact; the same totals and row breakdown
+  // remain available through their explicit disclosures.
+  await expect(admin.getByRole('region', { name: /^予実の内訳：/ })).toHaveCount(0);
+  await admin.getByRole('button', { name: '合計の内訳を確認' }).click();
+  const detail = admin.getByRole('button', { name: /^予実詳細を開く：/ });
+  await detail.click();
   for (const label of ['サービス 1.0h', '内勤 1.0h']) {
     await expect(admin.getByText(label, { exact: true }).filter({ visible: true })).toHaveCount(2);
   }
+  await admin.getByRole('button', { name: '合計の内訳を閉じる' }).click();
+  await admin.getByRole('button', { name: /^予実詳細を閉じる：/ }).click();
   expect(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
@@ -98,7 +105,7 @@ test('提供・内勤の承認前後に従来の統計、明細、稼働集計CS
     await test.step('承認後の統計とCSVは同じ時間を一度だけ集計し、利用者別には内勤を含めない', async () => {
       await openStatistics(admin);
       await expect(admin.getByText(/^承認待ちあり/)).toHaveCount(0);
-      await admin.getByRole('button', { name: '差異詳細を開く：' + employee.name, exact: true }).click();
+      await admin.getByRole('button', { name: '予実詳細を開く：' + employee.name, exact: true }).click();
       await expect(admin.getByText(new RegExp(internalTitle + '.*13:00.*14:00')).filter({ visible: true })).toBeVisible();
       const visit = admin.getByRole('link', { name: new RegExp('^実績確認：.*' + client + '.*10:00.*11:00') });
       await expect(visit).toHaveAttribute('href', new RegExp('reportId=' + original.report + '(?:&|$)'));

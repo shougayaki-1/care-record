@@ -49,6 +49,7 @@ export async function openMine(page: Page, name: string, day: string) {
   await chooseWorkDay(page, day);
   await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: name })).toBeVisible();
   await expect(page.getByRole('link', { name: /勤怠管理|勤怠・給与設定/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '設定', exact: true })).toHaveCount(0);
 }
 
 export async function readShift(admin: Page, day: string, end: string) {

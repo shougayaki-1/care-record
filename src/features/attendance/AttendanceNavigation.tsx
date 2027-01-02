@@ -35,9 +35,9 @@ const Menu = createContext<NavigationState | null>(null);
 
 export function useAttendanceMenu() {
   const menu = useContext(Menu);
-  if (menu?.error) return { failed: true, paths: new Set<string>(), lists: {} as Record<string, string> };
+  if (menu?.error) return { failed: true, allStaffAttendance: false, paths: new Set<string>(), lists: {} as Record<string, string> };
   return menu && !menu.loading && !menu.error && menu.data
-    ? { failed: false, ...attendanceNavigation(menu.data), lists: menu.lists } : null;
+    ? { failed: false, allStaffAttendance: menu.data.attendance === true, ...attendanceNavigation(menu.data), lists: menu.lists } : null;
 }
 
 // One existing scope check for the visible menu. Never infer personal or delegated
@@ -54,7 +54,9 @@ function WorkspaceNavigation({ organizationId, visible, children }: {
 }) {
   const path = usePathname();
   const params = useSearchParams();
-  const area = path === home || path.startsWith(home + '/') ? path : '';
+  // Statistics has a direct, permission-gated link to formal attendance.
+  // Its permission check must not depend on opening the mobile navigation.
+  const area = path === home || path.startsWith(home + '/') || path === '/app/statistics' ? path : '';
   const [seen, setSeen] = useState(visible);
   if (visible && !seen) setSeen(true);
   const enabled = Boolean(organizationId && (area || visible || seen));

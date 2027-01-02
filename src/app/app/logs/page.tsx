@@ -3,7 +3,7 @@ import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Divider, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Tabs, TextField, Typography,
+  Alert, Box, Button, Divider, MenuItem, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Tabs, TextField, Typography,
 } from '@/components/ui/mui';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import CloudQueueIcon from '@mui/icons-material/CloudQueue';
@@ -93,7 +93,7 @@ function period(from: string, to: string) {
 function WorkspaceLogs({ orgId }: { orgId: string }) {
   const [tab, setTab] = useState<'audit' | 'cloud'>('audit');
 
-  // 監査ログ(Supabase)は実質的に本日分しか残らないため、初期値は「本日」に固定。ピッカー自体は残し、必要なら過去日にも変更可能にする。
+  // 操作履歴は本日を初期値にし、必要に応じて過去の期間を選べる。閲覧範囲は既存の監査履歴に従う。
   const [auditFrom, setAuditFrom] = useState(() => todayInTokyo());
   const [auditTo, setAuditTo] = useState(() => todayInTokyo());
   // GCPログはCloud Loggingの反映遅延があるため、初期値は「昨日以前」（昨日〜7日前）にする。
@@ -224,26 +224,29 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
 
   return (
     <PageLayout>
-      <InnerPageHeader icon={<ListAltIcon />} title="操作履歴・システム稼働ログ" />
-      <PageBody>
+      <InnerPageHeader icon={<ListAltIcon />} title={tab === 'audit' ? '操作履歴' : 'システム稼働ログ'} />
+      <PageBody maxWidth={false}>
         <Stack spacing={2}>
           {message && <Alert severity="error">{message}</Alert>}
           <PageSection sx={{ py: 0 }}>
-            <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" allowScrollButtonsMobile>
-              <Tab value="audit" label="操作履歴" icon={<ListAltIcon fontSize="small" />} iconPosition="start" />
-              <Tab value="cloud" label="システム稼働ログ" icon={<CloudQueueIcon fontSize="small" />} iconPosition="start" />
+            <Tabs aria-label="ログの種類" value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" allowScrollButtonsMobile>
+              <Tab value="audit" label="操作履歴" id="audit-log-tab" aria-controls="audit-log-panel" icon={<ListAltIcon fontSize="small" />} iconPosition="start" />
+              <Tab value="cloud" label="システム稼働ログ" id="cloud-log-tab" aria-controls="cloud-log-panel" icon={<CloudQueueIcon fontSize="small" />} iconPosition="start" />
             </Tabs>
             <Divider />
+            <Box role="tabpanel" id={tab + '-log-panel'} aria-labelledby={tab + '-log-tab'} sx={{ minWidth: 0 }}>
+            {tab === 'cloud' && <Typography color="text.secondary" variant="body2" sx={{ pt: 2, px: 2 }}>
+              運用確認用です。業務上の操作履歴とは別の記録を表示します。
+            </Typography>}
             {tab === 'audit' ? (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
                 <TextField label="開始日" type="date" size="small" value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField label="終了日" type="date" size="small" value={auditTo} onChange={(e) => setAuditTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <Button variant="outlined" disabled={reversed} onClick={fetchAudit}>絞り込み</Button>
-                <Box sx={{ flexGrow: 1 }} />
                 <Button variant="contained" disabled={Boolean(blocked)} onClick={handleExport}>CSVエクスポート</Button>
               </Stack>
             ) : (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap flexWrap="wrap" alignItems={{ sm: 'center' }} sx={{ p: 2 }}>
                 <TextField label="開始日" type="date" size="small" value={cloudFrom} onChange={(e) => setCloudFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField label="終了日" type="date" size="small" value={cloudTo} onChange={(e) => setCloudTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
                 <TextField select label="重大度（以上）" size="small" value={cloudSeverity ?? ''}
@@ -261,12 +264,14 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
             {tab === 'audit' && (
               <Box role="status" sx={{ px: 2, pb: 1 }}>
                 {applied && <div>適用済み期間：{applied.from || '指定なし'} 〜 {applied.to || '指定なし'}</div>}
+                {applied && blocked && <div>一覧は前回取得した期間の結果です。</div>}
                 {blocked && <div>CSV出力不可：{blocked}</div>}
               </Box>
             )}
             <Divider />
             {tab === 'audit' ? (
-              <Table>
+              <TableContainer tabIndex={0} aria-label="操作履歴一覧">
+              <Table aria-label="操作履歴一覧" sx={{ minWidth: '40rem' }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sortDirection={auditOrderBy === 'created_at' ? auditOrder : false}>
@@ -288,7 +293,8 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
                 </TableHead>
                 <TableBody>
                   {sortedAuditLogs.length === 0 ? (
-                    <TableRow><TableCell colSpan={5} align="center">{applied ? 'ログはありません' : '未取得'}</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={5} align="center">{applied ? 'ログはありません'
+                      : status === 'pending' ? '操作履歴を取得中です' : status === 'failed' ? '取得できませんでした' : '未取得'}</TableCell></TableRow>
                   ) : sortedAuditLogs.map((log) => (
                     <TableRow key={log.id}>
                       <TableCell>{new Date(log.created_at).toLocaleString()}</TableCell>
@@ -309,8 +315,10 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
                   ))}
                 </TableBody>
               </Table>
+              </TableContainer>
             ) : (
-              <Table>
+              <TableContainer tabIndex={0} aria-label="システム稼働ログ一覧" sx={{ maxWidth: '44rem' }}>
+              <Table aria-label="システム稼働ログ一覧">
                 <caption>この事業所の日時と重大度のみ、最大100件を表示します。</caption>
                 <TableHead>
                   <TableRow>
@@ -331,7 +339,14 @@ function WorkspaceLogs({ orgId }: { orgId: string }) {
                   ))}
                 </TableBody>
               </Table>
+              </TableContainer>
             )}
+            {tab === 'cloud' && cloudStatus === 'failed' && <Typography variant="body2" color="text.secondary" sx={{ py: 1.5, px: 2 }}>
+              もう一度絞り込んでください。操作履歴の取得状況とは別です。
+            </Typography>}
+            </Box>
+            <Box role="tabpanel" hidden id={tab === 'audit' ? 'cloud-log-panel' : 'audit-log-panel'}
+              aria-labelledby={tab === 'audit' ? 'cloud-log-tab' : 'audit-log-tab'} />
           </PageSection>
         </Stack>
       </PageBody>

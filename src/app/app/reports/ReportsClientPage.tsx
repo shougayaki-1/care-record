@@ -34,6 +34,7 @@ import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { AppButton, DateTimeField, InnerPageHeader, PageBody, PageLayout, SelectField, TablePageSkeleton } from '@/components/ui';
 import { checkManagementPermission, checkRecordPermission } from '@/utils/permissions';
 import { rememberReportListReturn, takeReportListReturnPosition } from '@/utils/reportListRecordReturn';
+import { rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
 import { buildRecordPath } from '@/utils/recordNavigation';
 import { getReportStatusChipColor, getReportStatusLabel } from '@/utils/reportStatus';
 import { designTokens } from '@/theme';
@@ -206,7 +207,24 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
   const reviewBusyRef = useRef(false);
   const reviewTransition = useRef<TransitionRecovery | null>(null);
   const [completedReview, setCompletedReview] = useState<{ reportId: string; action: 'approve' | 'remand'; index: number } | null>(null);
-  const wide = useMediaQuery('(min-width: 88rem)');
+  // This page shares the viewport with the application navigation. Use the
+  // available work area, not the device's viewport, to open a second pane.
+  const viewportWide = useMediaQuery('(min-width: 88rem)');
+  const [workArea,setWorkArea] = useState<HTMLDivElement | null>(null);
+  const [workAreaWide,setWorkAreaWide] = useState<boolean | null>(null);
+  const wide = workAreaWide ?? viewportWide;
+  useLayoutEffect(() => {
+    if (!workArea || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(entries => {
+      const width = entries[0]?.contentRect.width;
+      if (!width) return;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      // 20rem compact list + approximately 41rem original and gap.
+      setWorkAreaWide(width >= 62 * rem);
+    });
+    observer.observe(workArea);
+    return () => observer.disconnect();
+  }, [workArea]);
   const body = useRef<HTMLDivElement>(null);
   const previewPanel = useRef<HTMLDivElement>(null);
   const returnPosition = useRef<{ id: string; top: number } | null>(null);
@@ -481,6 +499,9 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
     verifySelectedReports: verifySelected, getOperationSignal,
   });
   const controlsDisabled = reviewBusy || loading || loadError != null || invalidPage || selectingAll || processing || exporting || transitionRecovery != null;
+  const unavailableExportClient = (isExportView || filters.protectedExportScope) && filterClientId !== 'all' && Boolean(clients && !clients.some(client => client.id === filterClientId));
+  const exportDisabled = controlsDisabled || total === 0 || unavailableExportClient;
+  const filtered = filterClientId !== 'all' || filterStatus !== 'all' || onlyPending || Boolean(startDate || endDate || filterShiftId);
 
   const handleSelectAllClick = async (checked: boolean) => {
     if (controlsDisabled || reviewBusyRef.current || operationOwner.current !== null) return;
@@ -684,8 +705,15 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
 
   return (
     <PageLayout>
-        <InnerPageHeader titleComponent="h1" title={headerTitle} actions={
-          !isExportView ? <>
+        <InnerPageHeader titleComponent="h1" title={headerTitle} actions={<>
+          <AppButton variant="outlined" intent="secondary" size="small"
+            startIcon={!isExportView ? <DownloadIcon /> : undefined}
+            disabled={reviewBusy || transitionRecovery != null || processing || selectingAll || exporting}
+            onClick={() => {
+              if (reviewBusyRef.current || operationOwner.current !== null || transitionRecovery || processing || selectingAll || exporting) return;
+              filters.switchMode(!isExportView);
+            }}>{isExportView ? '記録一覧へ戻る' : '帳票・出力'}</AppButton>
+          {!isExportView ? <>
             <Tooltip title="その他の記録操作">
               <IconButton aria-label="その他の記録操作" aria-haspopup="menu" aria-expanded={Boolean(moreAnchor)}
                 disabled={controlsDisabled} onClick={event => setMoreAnchor(event.currentTarget)}><MoreVertIcon /></IconButton>
@@ -698,13 +726,19 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
           isExportView && checkManagementPermission(currentOrg.effectivePermissions, 'reports')
             && checkManagementPermission(currentOrg.effectivePermissions, 'integrations')
             ? <AppButton size="small" variant="text" intent="secondary" startIcon={<SettingsIcon />}
-                disabled={exporting || selectingAll || processing}
-                onClick={() => router.push('/app/settings?tab=google&from=report-export')}>出力先の設定</AppButton>
-            : undefined
-        } />
+                disabled={exporting || selectingAll || processing || transitionRecovery != null || reviewBusy || unavailableExportClient}
+                onClick={() => {
+                  if (sessionLifetime.current.aborted || operationOwner.current !== null || transitionRecovery || exporting || selectingAll || processing || reviewBusyRef.current) return;
+                  const token = rememberReportExportSettingsReturn({userId, organizationId}, requestFilters, isCurrentMonth);
+                  if (!token) { showToast('検索条件を復元できません。記録一覧から選び直してください。', 'warning'); return; }
+                  filters.cancelCanonicalReplace();
+                  router.push('/app/settings?tab=google&from=report-export&exportReturn=' + token);
+                }}>出力先の設定</AppButton>
+            : undefined}
+        </>} />
 
        <PageBody maxWidth={false} ref={body}>
-         <Box sx={{ display: 'grid', alignItems: 'start', gap: 2,
+         <Box ref={setWorkArea} data-report-work-area sx={{ display: 'grid', alignItems: 'start', gap: 2,
            gridTemplateColumns: reviewVisible && wide ? 'minmax(20rem, 35%) minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
          <Box sx={{ minWidth: 0, display: reviewVisible && !wide ? 'none' : 'block' }}>
            {!isExportView && aiSentCount > 0 && <Alert severity="warning" sx={{ mb: 2 }} action={
@@ -730,12 +764,13 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
            {transitionReadback && !listAccessError && <Alert ref={readbackAlert} tabIndex={-1} severity={transitionRecovery ? "warning" : "info"} sx={{ mb: 2 }}>{transitionReadback}</Alert>}
            <RecordListFilterBar source="reports" canViewReports disabled={reviewBusy || transitionRecovery != null}>
              <SelectField label="利用者" value={filterClientId} disabled={!clients || reviewBusy || transitionRecovery != null}
-               helperText={!clients && clientsError == null ? '利用者一覧を読み込み中' : undefined}
+               helperText={unavailableExportClient ? '指定の利用者を確認できません。出力対象を選び直してください。' : !clients && clientsError == null ? '利用者一覧を読み込み中' : undefined}
                onChange={setFilterClientId} options={[{ value: 'all', label: '全員' },
+                 ...(unavailableExportClient ? [{value: filterClientId, label: '指定の利用者（確認できません）'}] : []),
                  ...(clients ?? []).map(c => ({ value: c.id, label: c.name }))]} />
              <SelectField label="状態" value={onlyPending && filterStatus === 'all' ? 'unapproved' : filterStatus} onChange={setReviewStatus}
                disabled={reviewBusy || transitionRecovery != null}
-               options={[{ value: 'all', label: '全て' }, ...(!isExportView ? [{ value: 'unapproved', label: '未承認・差戻し' }] : []),
+               options={[{ value: 'all', label: '全て' }, { value: 'unapproved', label: '未承認・差戻し' },
                  ...['pending', 'approved', 'remanded'].map(value => ({ value, label: getReportStatusLabel(value) }))]} />
              <DateTimeField kind="date" label="開始日" disabled={reviewBusy || transitionRecovery != null} value={startDate} onChange={event => setStartDate(event.target.value)} />
              <DateTimeField kind="date" label="終了日" disabled={reviewBusy || transitionRecovery != null} value={endDate} onChange={event => setEndDate(event.target.value)} />
@@ -748,14 +783,16 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
                    <Typography ref={resultCount} tabIndex={-1} variant="body2" color="text.secondary">
                        {transitionRecovery ? '操作結果の確認待ち' : loadError != null ? '検索結果を表示できません' : selected.length > 0 ? `${selected.length} 件選択中` : `検索結果: ${total} 件`}
                    </Typography>
+                   {isExportView && !loading && loadError == null && !transitionRecovery && !invalidPage && total > 0 &&
+                     <Typography variant="body2">{selected.length ? '出力対象：選択した記録' : '出力対象：検索結果のすべての記録'}</Typography>}
                </Box>
                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent={{ xs: 'flex-start', sm: 'flex-end' }}>
-                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={controlsDisabled}>CSV</AppButton>}
-                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportTravelCosts} disabled={controlsDisabled}>交通費精算CSV</AppButton>}
-                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<PictureAsPdfIcon />} onClick={handleBulkDownloadPDF} disabled={controlsDisabled}>PDF</AppButton>}
+                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportCSV} disabled={exportDisabled}>CSV</AppButton>}
+                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<DownloadIcon />} onClick={handleExportTravelCosts} disabled={exportDisabled}>交通費精算CSV</AppButton>}
+                 {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<PictureAsPdfIcon />} onClick={handleBulkDownloadPDF} disabled={exportDisabled}>PDF</AppButton>}
                  {selected.length > 0 ? (
                     <>
-                        {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={controlsDisabled}>
+                        {isExportView && <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={exportDisabled}>
                             {gasProgress ? '作成中...' : '選択した帳票を作成（Google Drive）'}
                         </AppButton>}
                         {!isExportView && canApproveRecords && <AppButton variant="contained" size="small" startIcon={<CheckCircleIcon />} onClick={() => void handleBulk('approve')} disabled={controlsDisabled} sx={{ boxShadow: 'none' }}>一括承認</AppButton>}
@@ -763,7 +800,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
                         {!isExportView && canDeleteRecords && <AppButton variant="outlined" size="small" intent="danger" startIcon={<DeleteIcon />} onClick={() => void handleBulk('delete')} disabled={controlsDisabled}>削除</AppButton>}
                     </>
                  ) : isExportView ? (
-                     <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={controlsDisabled}>
+                     <AppButton variant="outlined" intent="secondary" size="small" startIcon={<ArticleIcon />} onClick={handleCreateGasPdf} disabled={exportDisabled}>
                         {gasProgress ? '作成中...' : '検索結果の帳票を作成（Google Drive）'}
                      </AppButton>
                  ) : null}
@@ -806,6 +843,7 @@ function ScopedReports({ userId, currentOrg, clients, clientsError, retryClients
              <>
              <Box ref={resultList}>
                <RecordListTable
+                 emptyMessage={isExportView ? (filtered ? 'この検索条件に該当する記録がありません。絞り込み条件を確認してください。' : '出力する記録がありません。') : undefined}
                  rows={listRows.map((row, index) => ({
                    ...row, actions: row.actions ? <span data-review-index={index}>{row.actions}</span> : undefined,
                  }))}

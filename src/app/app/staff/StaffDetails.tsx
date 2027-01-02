@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AppButton, MonthField, SectionCard } from '@/components/ui';
 import { Box, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from '@/components/ui/mui';
@@ -11,6 +11,7 @@ import type { AttendanceAccess } from '@/features/attendance/settings';
 import { currentMonth, validMonth } from '@/features/attendance/payroll/presentation';
 import { monthRange } from '@/features/attendance/work/format';
 import { checkManagementPermission } from '@/utils/permissions';
+import { staffRelatedQuery } from '@/features/people/staffLocation';
 import { WorkSettingsEditor } from '../attendance-v2/settings/work/WorkSettingsEditor';
 import { PayrollSettingsPage } from '../attendance-v2/settings/payroll/PayrollSettingsPage';
 
@@ -35,9 +36,10 @@ type Props = {
   onEdit: (section?: 'account') => void;
   onArchive: () => void;
   onDelete: () => void;
+  onOpenRelated: (href: string, kind: string, month: string, event: MouseEvent<HTMLElement>) => void;
 };
 
-export function StaffDetails({ org, staff, membershipId, access, newlyRegistered, onEdit, onArchive, onDelete }: Props) {
+export function StaffDetails({ org, staff, membershipId, access, newlyRegistered, onEdit, onArchive, onDelete, onOpenRelated }: Props) {
   const params = useSearchParams();
   const linked = Boolean(staff.user_id);
   const accountName = Array.isArray(staff.profiles) ? staff.profiles[0]?.name : staff.profiles?.name;
@@ -69,9 +71,13 @@ export function StaffDetails({ org, staff, membershipId, access, newlyRegistered
     const initial = params?.get('month') ?? undefined;
     return initial && validMonth(initial) ? initial : currentMonth();
   });
-  const workQuery = new URLSearchParams({ staff: staff.id, ...monthRange(month) });
-  const payrollQuery = new URLSearchParams({ staff: staff.id, month });
-  const shiftQuery = new URLSearchParams({ shiftTab: 'byStaff', calendarMonth: month, staff: staff.id, from: 'staff' });
+  const origin = Object.fromEntries(staffRelatedQuery(staff.id, month));
+  const workQuery = new URLSearchParams({ staff: staff.id, ...monthRange(month), ...origin });
+  const payrollQuery = new URLSearchParams({ staff: staff.id, month, ...origin });
+  const shiftQuery = new URLSearchParams({ shiftTab: 'byStaff', calendarMonth: month, staff: staff.id, ...origin });
+  const workHref = '/app/attendance-v2/work?' + workQuery;
+  const shiftHref = '/app/shifts/manage?' + shiftQuery;
+  const payrollHref = '/app/attendance-v2/payroll?' + payrollQuery;
   function syncLocation(id: string, selectedMonth: string) {
     if (window.location.pathname !== '/app/staff') return;
     const query = new URLSearchParams({ staff: staff.id, pane: id, month: selectedMonth });
@@ -83,9 +89,15 @@ export function StaffDetails({ org, staff, membershipId, access, newlyRegistered
     if (!visited.includes(id)) setVisited([...visited, id]);
     syncLocation(id, month);
   }
-  const links = <Stack component="section" spacing={1.5} sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
-      <Typography component="h3" variant="subtitle1">関連業務</Typography>
-      <Box sx={{ width: 'min(100%, 15rem)' }}>
+  function openRelated(event: MouseEvent<HTMLElement>, href: string, kind: string) {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    syncLocation(active, month);
+    onOpenRelated(href, kind, month, event);
+  }
+  const links = <Stack component="section" aria-label="関連業務" spacing={1.5} sx={{ pt: 2, borderTop: 1, borderColor: 'divider' }}>
+    <Typography component="h3" variant="subtitle1">関連業務</Typography>
+    <Stack direction="row" useFlexGap flexWrap="wrap" gap={1.5} alignItems="center">
+      <Box sx={{ width: 'min(100%, 13rem)' }}>
         <MonthField label="対象月" value={month} onChange={e => {
           if (validMonth(e.target.value)) {
             setMonth(e.target.value);
@@ -93,11 +105,15 @@ export function StaffDetails({ org, staff, membershipId, access, newlyRegistered
           }
         }} />
       </Box>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))', gap: 1 }}>
-        {work && <AppButton href={'/app/attendance-v2/work?' + workQuery} variant="text" intent="secondary">勤務実績を確認</AppButton>}
-        {shifts && <AppButton href={'/app/shifts/manage?' + shiftQuery} variant="text" intent="secondary">シフトを確認</AppButton>}
-        {register && <AppButton href={'/app/attendance-v2/payroll?' + payrollQuery} variant="text" intent="secondary">給与管理で確認</AppButton>}
-      </Box>
+      <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.5}>
+        {work && <AppButton href={workHref} data-staff-related="work" onClick={event => openRelated(event,workHref,'work')}
+          variant="text" intent="secondary">勤務実績を確認</AppButton>}
+        {shifts && <AppButton href={shiftHref} data-staff-related="shifts" onClick={event => openRelated(event,shiftHref,'shifts')}
+          variant="text" intent="secondary">シフトを確認</AppButton>}
+        {register && <AppButton href={payrollHref} data-staff-related="payroll" onClick={event => openRelated(event,payrollHref,'payroll')}
+          variant="text" intent="secondary">給与管理で確認</AppButton>}
+      </Stack>
+    </Stack>
   </Stack>;
 
   // The roster is the only source we have before opening a settings editor.
@@ -110,7 +126,7 @@ export function StaffDetails({ org, staff, membershipId, access, newlyRegistered
     : rules ? { text: '勤務条件・休暇を確認', tab: 'work' }
       : !linked && available ? { text: 'アカウントとの連携を確認', tab: 'account' } : undefined;
 
-  return <Stack spacing={2} sx={{ minWidth: 0, maxWidth: '58rem' }}>
+  return <Stack spacing={2} sx={{ minWidth: 0 }}>
     <Typography variant="body2" color="text.secondary">{rosterStatus}</Typography>
     {active === 'basic' && !staff.archived_at && (action || newlyRegistered) && <Stack component="section" spacing={1}
       sx={{ pb: 2, borderBottom: 1, borderColor: 'divider' }} aria-label={newlyRegistered ? '登録後の設定' : '次の操作'}>
@@ -132,7 +148,7 @@ export function StaffDetails({ org, staff, membershipId, access, newlyRegistered
     {tabs.map(tab => <Box key={tab.id} hidden={active !== tab.id} role="tabpanel" id={prefix + 'panel-' + tab.id}
       aria-labelledby={prefix + tab.id} sx={{ minWidth: 0 }}>
       {(active === tab.id || visited.includes(tab.id)) && <>
-        {tab.id === 'basic' && <Stack spacing={2.5}>
+        {tab.id === 'basic' && <Stack spacing={2.5} sx={{ maxWidth: '58rem' }}>
           <Box component="section">
             <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" gap={1}>
               <Typography component="h3" variant="subtitle1">基本情報</Typography>
@@ -172,14 +188,14 @@ export function StaffDetails({ org, staff, membershipId, access, newlyRegistered
             </Stack>
           </Box>
         </Stack>}
-        {tab.id === 'employment' && owner && <Stack spacing={2}>
+        {tab.id === 'employment' && owner && <Stack spacing={2} sx={{ maxWidth: '58rem' }}>
           <AttendanceSettingsPanel organizationId={org.id} section="staff" initialStaff={staff.id} embedded />
           <Typography component="h3" variant="subtitle1">休職・退職時の確認</Typography>
           <Typography variant="body2">最終在籍日を登録した後も、シフトや勤務実績、給与明細は基本情報の関連業務から確認できます。ログインの利用状態はアカウント・権限で別に確認してください。</Typography>
         </Stack>}
         {tab.id === 'work' && rules && <WorkSettingsEditor org={org.id} staffId={staff.id} />}
         {tab.id === 'payroll' && pay && <PayrollSettingsPage embedded staff={staff.id} month={month} />}
-        {tab.id === 'account' && <SectionCard><Stack spacing={2} alignItems="flex-start">
+        {tab.id === 'account' && <SectionCard sx={{ maxWidth: '48rem' }}><Stack spacing={2} alignItems="flex-start">
           <Typography component="h3" variant="subtitle1">ログインアカウント</Typography>
           <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 1, m: 0, width: '100%' }}>
             <Typography component="dt" variant="body2" color="text.secondary">連携先</Typography>

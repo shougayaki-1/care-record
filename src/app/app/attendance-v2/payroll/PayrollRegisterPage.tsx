@@ -5,7 +5,11 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { monthOf, monthRange } from '@/features/attendance/work/format';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useWorkspace } from '@/context/WorkspaceContext';
+import { checkManagementPermission } from '@/utils/permissions';
+import { staffRelatedQuery, staffReturnHref } from '@/features/people/staffLocation';
 import {
   AppButton, AppTextField, CheckboxGroupField, DataTable, MonthField, PageBody, PageHeader, PageLayout, SelectField,
 } from '@/components/ui';
@@ -65,7 +69,9 @@ export function PayrollRegisterPage() {
 }
 
 function Register({ org }: { org: string }) {
-  const scope = payrollLocation(useSearchParams());
+  const params = useSearchParams();
+  const scope = payrollLocation(params);
+  const { currentOrg } = useWorkspace();
   const { month, staff, filter } = scope;
   const statusFilter = scope.status;
   const [finalized, setFinalized] = useState<{ row: string; previous?: string; receipt: string }>();
@@ -150,12 +156,24 @@ function Register({ org }: { org: string }) {
   }, [query.data, query.loading, selected]);
   const canEdit = rows.some(row => row.canManage);
   const locked = busy || query.loading;
+  // The origin is just navigation metadata. Require the normal roster
+  // permission AND the currently authorized register's exact employee.
+  const originStaff = !query.loading && !query.error && currentOrg?.effectivePermissions
+    && checkManagementPermission(currentOrg.effectivePermissions, 'staffs')
+    ? rows.find(row => row.staffId === params.get('originStaff'))?.staffId : undefined;
+  const returnToStaff = staffReturnHref(params, originStaff);
+
+  function registerHref(location: PayrollLocation) {
+    const href = payrollHref(location);
+    const month = params.get('originMonth');
+    return returnToStaff && originStaff && month ? href + '&' + staffRelatedQuery(originStaff, month) : href;
+  }
 
   function changeScope(changes: Partial<PayrollLocation>) {
     // Legacy staff/period/page links open a list without an explicit status.
     // Once in that list, removing its last filter must not return to overview.
     // Only an explicit status change (e.g. 給与管理へ戻る) changes that view.
-    window.history.replaceState(null, '', payrollHref({
+    window.history.replaceState(null, '', registerHref({
       ...scope, status: showList ? statusFilter ?? 'all' : undefined,
       page: 0, row: undefined, statement: undefined, day: undefined, ...changes,
     }));
@@ -168,14 +186,14 @@ function Register({ org }: { org: string }) {
   function open(row: Row) {
     if (!active) listPosition.current = body.current?.scrollTop ?? 0;
     setFinalized(undefined);
-    window.history.replaceState(null, '', payrollHref(rowLocation({ ...scope, page }, row)));
+    window.history.replaceState(null, '', registerHref(rowLocation({ ...scope, page }, row)));
   }
 
   function close() {
     const key = current ? scope.row : undefined;
     const origin = document.activeElement;
     setFinalized(undefined);
-    window.history.replaceState(null, '', payrollHref({ ...scope, page, status: statusFilter ?? 'all', row: undefined, statement: undefined, day: undefined }));
+    window.history.replaceState(null, '', registerHref({ ...scope, page, status: statusFilter ?? 'all', row: undefined, statement: undefined, day: undefined }));
     requestAnimationFrame(() => {
       if (!body.current || (document.activeElement !== document.body && document.activeElement !== origin)) return;
       body.current.scrollTop = listPosition.current;
@@ -423,6 +441,8 @@ function Register({ org }: { org: string }) {
         void query.refresh();
       }}><RefreshIcon /></IconButton></span></Tooltip>
     </Stack>} />
+    {returnToStaff && <Box sx={{ mb: 1 }}><AppButton variant="text" disabled={busy} LinkComponent={Link} href={returnToStaff}
+      startIcon={<ChevronLeftIcon />}>職員情報に戻る</AppButton></Box>}
     <Box sx={{ display: 'grid', minWidth: 0, gap: 2, gridTemplateColumns: 'minmax(0,1fr)',
       ...(active && { [parallel]: { gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' } }) }}>
       <Stack spacing={2} sx={{ minWidth: 0, ...(active && { display: 'none', [parallel]: { display: 'flex' } }) }}>

@@ -4,9 +4,9 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useReportFilters } from './useReportFilters';
 
-const navigation = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
+const navigation = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn(), push: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: navigation.replace }),
+  useRouter: () => ({ replace: navigation.replace, push: navigation.push }),
   useSearchParams: () => navigation.params,
 }));
 
@@ -192,6 +192,26 @@ describe('saved report filters', () => {
     expect(restored.result.current.isCurrentMonth).toBe(false);
   });
 
+  it('keeps the exact explicitly transferred search in both modes, including unapproved and shift context', () => {
+    navigation.params = new URLSearchParams('clientId=client-a&status=unapproved&from=&to=2026-10-20&order=asc&orderBy=client_name&shiftId=shift-a');
+    const hook=renderHook(() => useReportFilters(options));
+    const expected={filterClientId:'client-a',filterStatus:'all',onlyPending:true,startDate:'',endDate:'2026-10-20',order:'asc',orderBy:'client_name',filterShiftId:'shift-a'};
+    expect(hook.result.current).toMatchObject(expected);
+    navigation.push.mockClear();
+    const priorReplaces=navigation.replace.mock.calls.length;
+    act(() => hook.result.current.switchMode(true));
+    // The outstanding canonical replace must not race this explicit push.
+    act(() => vi.runOnlyPendingTimers());
+    expect(navigation.replace.mock.calls.length).toBe(priorReplaces);
+    navigation.params=new URL(navigation.push.mock.lastCall![0],'https://example.test').searchParams;
+    hook.rerender();
+    expect(hook.result.current).toMatchObject({...expected,isExportView:true,ready:true});
+    act(() => hook.result.current.switchMode(false));
+    navigation.params=new URL(navigation.push.mock.lastCall![0],'https://example.test').searchParams;
+    hook.rerender();
+    expect(hook.result.current).toMatchObject({...expected,isExportView:false,ready:true});
+  });
+
   it('keeps export preferences independent and never inherits the pending switch', () => {
     saveFilters();
     navigation.params = new URLSearchParams('view=export');
@@ -258,6 +278,25 @@ describe('saved report filters', () => {
     localStorage.setItem(key, saved);
     const { result } = renderHook(() => useReportFilters(options));
     expect(result.current).toMatchObject({ ready: true, filterClientId: 'all', filterStatus: 'all', order: 'desc' });
+  });
+
+  it('never broadens a restored export when its previous client is missing, but lets the user choose a new target',()=>{
+    navigation.params=new URLSearchParams('view=export&exportScope=restored&shiftId=shift-a&clientId=deleted-client&from=&to=2026-12-20');
+    const hook=renderHook(()=>useReportFilters(options));
+    expect(hook.result.current).toMatchObject({ready:true,filterClientId:'deleted-client',filterShiftId:'shift-a',protectedExportScope:true});
+    act(()=>vi.runOnlyPendingTimers());
+    const restoredQuery=new URL(navigation.replace.mock.lastCall![0],'https://example.test').searchParams;
+    expect(restoredQuery.get('exportScope')).toBe('restored');
+    expect(localStorage.getItem('care-record-report-filters:v1:user-a:org-a:export')).not.toContain('protectedExportScope');
+    for (const exportView of [false,true]) {
+      act(()=>hook.result.current.switchMode(exportView));
+      navigation.params=new URL(navigation.push.mock.lastCall![0],'https://example.test').searchParams;
+      expect(navigation.params.get('exportScope')).toBe('restored');
+      hook.rerender();
+      expect(hook.result.current).toMatchObject({ready:true,isExportView:exportView,filterClientId:'deleted-client',filterShiftId:'shift-a',protectedExportScope:true});
+    }
+    act(()=>hook.result.current.setFilterClientId('all'));
+    expect(hook.result.current).toMatchObject({filterClientId:'all',filterShiftId:'shift-a',protectedExportScope:false});
   });
 
   it('drops a missing client and never persists a temporary shift filter', () => {

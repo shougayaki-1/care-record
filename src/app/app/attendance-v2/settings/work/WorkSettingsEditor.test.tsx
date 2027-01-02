@@ -5,12 +5,12 @@ import { ThemeProvider } from '@/components/ui/mui';
 import theme from '@/theme';
 import { AttendanceSettingsWorkspace } from '../AttendanceSettingsWorkspace';
 
-const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),find:vi.fn(),params:new URLSearchParams()}));
+const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),find:vi.fn(),params:new URLSearchParams(),router:{push:vi.fn(),replace:vi.fn()}}));
 vi.mock('@/app/actions/normalPayroll',()=>({getPayrollSettingsBlockers:vi.fn()}));
 vi.mock('@/app/actions/attendanceWork',()=>({
   readWorkSettings:mocks.read,saveWork:mocks.save,findWorkReceipts:mocks.find,
 }));
-vi.mock('next/navigation',()=>({useSearchParams:()=>mocks.params}));
+vi.mock('next/navigation',()=>({useSearchParams:()=>mocks.params,useRouter:()=>mocks.router}));
 vi.mock('@/context/WorkspaceContext',()=>({useWorkspace:()=>({currentOrg:{id:'office',name:'合成事業所'}})}));
 vi.mock('@/features/attendance/AttendanceNavigation',async()=>{
   const {createContext}=await import('react');

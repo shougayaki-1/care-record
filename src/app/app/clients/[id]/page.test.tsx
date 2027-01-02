@@ -71,6 +71,7 @@ vi.mock('@/lib/supabase', () => {
 
 import { saveClientAssignments, saveClientForm, updateClientGoogleLink } from '@/app/actions/clients';
 import ClientSettingsPage from './page';
+import { createRecordMenuGuard, RecordMenuGuardContext } from '@/context/RecordMenuGuard';
 
 const saveButton = () => screen.getByRole('button', { name: '設定を保存' }) as HTMLButtonElement;
 beforeEach(() => {
@@ -239,5 +240,35 @@ describe('ClientSettingsPage', () => {
     fireEvent.click(screen.getByText('担当追加'));
     expect(saveButton().disabled).toBe(true);
     expect(saveClientAssignments).not.toHaveBeenCalled();
+  });
+  it('does not ask for discard if a new default form has merely been viewed', async () => {
+    const guard = createRecordMenuGuard();
+    render(<RecordMenuGuardContext.Provider value={guard}><ClientSettingsPage /></RecordMenuGuardContext.Provider>);
+    await screen.findByRole('link',{name:'利用者一覧に戻る'});
+    expect(guard.hasPendingRecord()).toBe(false);
+    expect(guard.shouldBlock('/app/staff')).toBe(false);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it('protects edits in another tab when leaving through the list or existing shell guard', async () => {
+    const guard = createRecordMenuGuard();
+    render(<RecordMenuGuardContext.Provider value={guard}><ClientSettingsPage /></RecordMenuGuardContext.Provider>);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByText('追加'));
+    fireEvent.click(screen.getByText('帳票・連携'));
+    fireEvent.change(screen.getByLabelText('連携ID'), {target:{value:'edited'}});
+    fireEvent.click(screen.getByText('担当スタッフ'));
+    expect(saveButton().disabled).toBe(true);
+    expect(guard.hasPendingRecord()).toBe(true);
+    mocks.confirm.mockResolvedValueOnce(false);
+    await act(async () => fireEvent.click(screen.getByRole('link', {name:'利用者一覧に戻る'})));
+    expect(mocks.router.push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('帳票・連携'));
+    expect((screen.getByLabelText('連携ID') as HTMLInputElement).value).toBe('edited');
+    mocks.confirm.mockResolvedValueOnce(true);
+    await act(async () => { expect(guard.shouldBlock('/app/staff')).toBe(true); });
+    expect(mocks.router.push).toHaveBeenCalledExactlyOnceWith('/app/staff');
+    expect(saveClientForm).not.toHaveBeenCalled();
+    expect(updateClientGoogleLink).not.toHaveBeenCalled();
   });
 });

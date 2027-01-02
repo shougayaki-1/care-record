@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import SettingsPage from './page';
+import { completeReportExportSettingsReturn, rememberReportExportSettingsReturn } from '@/utils/reportExportSettingsReturn';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
+import { invalidateWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 const state = vi.hoisted(() => ({
-    params: new URLSearchParams(),
+    params: new URLSearchParams(), userId: 'synthetic-user',
     updateFolder: vi.fn(), sections: vi.fn(), toast: vi.fn(), access: vi.fn(), office: vi.fn(),
     work: vi.fn(), mcp: vi.fn(), details: vi.fn(), grant: vi.fn(), disconnect: vi.fn(),
     router: { replace: vi.fn(), push: vi.fn() },
@@ -15,7 +18,7 @@ const state = vi.hoisted(() => ({
     },
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => state.router, useSearchParams: () => state.params }));
-vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.currentOrg, loading: false }) }));
+vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: state.currentOrg, userId: state.userId, loading: false }) }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast: state.toast }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('@/hooks/useReauth', () => ({ useReauth: () => ({}) }));
@@ -29,17 +32,7 @@ vi.mock('@/components/settings/McpImportSettings', () => ({ McpImportSettings: (
 } }));
 vi.mock('@/app/actions/normalPayroll', () => ({ getPayrollSettingsBlockers: vi.fn() }));
 vi.mock('@/app/actions/attendanceSettings', () => ({ getAttendanceAccess: state.access, getAttendanceSettings: state.office }));
-vi.mock('@/features/attendance/AttendanceNavigation', () => ({ OfficeChanged: React.createContext(null), useAttendancePermission: () => ({}) }));
-vi.mock('../attendance-v2/settings/payroll/PayrollSettingsPage', () => ({ PayrollSettingsPage: () => null }));
-vi.mock('../attendance-v2/settings/work/WorkSettingsEditor', () => ({
-    WorkSettingsEditor: ({ onStaffLoaded }: { onStaffLoaded?: (rows: {id: string; name: string}[]) => void }) => {
-        React.useEffect(() => {
-            state.work();
-            onStaffLoaded?.([{ id: 'staff', name: '合成職員' }]);
-        }, [onStaffLoaded]);
-        return <input aria-label="勤務規則" />;
-    },
-}));
+vi.mock('@/app/actions/attendanceWork', () => ({ readWorkSettings: state.work }));
 vi.mock('@/components/settings/McpRecordReadSettings', () => ({ McpRecordReadSettings: () => null }));
 vi.mock('@/components/settings/McpPersonSearchSettings', () => ({ McpPersonSearchSettings: () => null }));
 vi.mock('@/components/settings/McpShiftReadSettings', () => ({ McpShiftReadSettings: () => null }));
@@ -67,12 +60,16 @@ vi.mock('@/lib/supabase', () => {
 state.sections.mockResolvedValue({ ok: true, data: { staffRoles: [], serviceTypes: [], laborPremiumTypes: [] } });
 state.details.mockResolvedValue({ data: { google_folder_id: null, google_calendar_id: null } });
 state.access.mockResolvedValue({ ok: true, data: {} });
+state.work.mockResolvedValue({ ok: true, data: { staff: [{ id: 'staff', name: '合成職員' }] } });
 state.office.mockResolvedValue({ ok: true, data: { office: { version: 1, enabled: false, manualApproval: false, employerConfirmed: false }, groups: [], staff: [], members: [] } });
 afterEach(() => {
     cleanup();
     state.currentOrg.role = 'member';
+    state.userId = 'synthetic-user';
     state.currentOrg.effectivePermissions.management.staffs = false;
+    invalidateWorkspaceSession();
     vi.clearAllMocks();
+    state.access.mockResolvedValue({ ok: true, data: {} });
 });
 
 it('returns only to the fixed management route and retains safe context across settings tabs', async () => {
@@ -200,11 +197,13 @@ it('shows authorized staff results by ID without mounting a payroll editor or pl
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '時給　合成' } });
     expect(state.work).not.toHaveBeenCalled();
     expect(state.office).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '勤務規則と職員別の設定を表示' }));
+    fireEvent.click(screen.getByRole('button', { name: '職員名の候補を確認' }));
     const target = await screen.findByRole('link', { name: '合成職員の雇用契約・給与条件' });
     expect(target.getAttribute('href')).toBe('/app/staff?staff=staff&pane=payroll');
     expect(JSON.stringify(state.router.replace.mock.calls)).not.toContain('合成');
     expect(state.sections).not.toHaveBeenCalled();
+    expect(state.work).toHaveBeenCalledExactlyOnceWith('test-org');
+    expect(state.router.replace).not.toHaveBeenCalled();
 });
 
 it('hides revoked sections and their search results before attempting any reads', async () => {
@@ -251,12 +250,140 @@ it('uses AI and Google tabs separately, retaining the selected AI editor and its
     const draft = screen.getByRole<HTMLInputElement>('textbox', { name: 'AI提供先' });
     fireEvent.change(draft, { target: { value: '合成入力' } });
     expect(state.details).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '設定する機能を変更' }));
     fireEvent.click(screen.getByRole('button', { name: 'シフト参照' }));
     expect(state.router.replace).toHaveBeenLastCalledWith('/app/settings?tab=ai&feature=shift-read', { scroll: false });
     fireEvent.click(screen.getByRole('tab', { name: 'Google連携' }));
     await waitFor(() => expect(state.details).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('tab', { name: 'AI連携' }));
     expect(state.router.replace).toHaveBeenLastCalledWith('/app/settings?tab=ai&feature=shift-read', { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: '設定する機能を変更' }));
     fireEvent.click(screen.getByRole('button', { name: '記録送信' }));
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'AI提供先' }).value).toBe('合成入力');
+});
+
+it('links to specialist settings without mounting a duplicate editor and preserves a valid origin', async () => {
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=rules&shiftTab=patterns&month=2027-02&returnTo=https://example.test');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.queryByRole('tab', { name: '勤怠・給与規則' })).toBeNull();
+    expect(screen.getByRole('link', { name: '勤怠・給与設定' }).getAttribute('href'))
+        .toBe('/app/attendance-v2/settings?shiftTab=patterns&month=2027-02');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '法定休日' } });
+    expect(screen.getByRole('link', { name: '正式な勤務規則' }).getAttribute('href'))
+        .toBe('/app/attendance-v2/settings/work?shiftTab=patterns&month=2027-02');
+    expect(screen.getByRole('link', { name: '休日・休暇・上限' })).toBeTruthy();
+    expect(state.work).not.toHaveBeenCalled();
+    expect(state.office).not.toHaveBeenCalled();
+});
+
+it('opens only the existing authorized rules route from the old attendance tab', async () => {
+    state.params = new URLSearchParams('tab=attendance&returnTo=https://example.test');
+    state.access.mockResolvedValue({ ok: true, data: { work_settings: true } });
+    await act(async () => { render(<SettingsPage />); });
+    await waitFor(() => expect(state.router.replace).toHaveBeenCalledExactlyOnceWith('/app/attendance-v2/settings/work'));
+    expect(state.work).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab', { name: '勤怠・給与規則' })).toBeNull();
+});
+
+it('keeps general and limited payroll access separate instead of redirecting to inaccessible rules', async () => {
+    state.params = new URLSearchParams('tab=attendance');
+    state.access.mockResolvedValue({ ok: true, data: { any_payroll_manage: true } });
+    await act(async () => { render(<SettingsPage />); });
+    expect(await screen.findByText(/指定された勤務規則は現在の権限では編集できません/)).toBeTruthy();
+    expect(state.router.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: '勤怠・給与設定' }).getAttribute('href')).toBe('/app/attendance-v2/settings');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '給与条件' } });
+    expect(screen.getByRole('link', { name: '給与条件' }).getAttribute('href')).toBe('/app/attendance-v2/settings/payroll');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '法定休日' } });
+    expect(screen.queryByRole('link', { name: '正式な勤務規則' })).toBeNull();
+    expect(state.work).not.toHaveBeenCalled();
+});
+
+it('does not expose the specialist link or editor when no specialist permission was returned', async () => {
+    state.params = new URLSearchParams('tab=attendance');
+    await act(async () => { render(<SettingsPage />); });
+    expect(await screen.findByText(/指定された勤務規則は現在の権限では編集できません/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '勤怠・給与設定' })).toBeNull();
+    expect(state.router.replace).not.toHaveBeenCalled();
+    expect(state.work).not.toHaveBeenCalled();
+});
+
+it('does not replace the callback route with the retired attendance tab even for the owner', async () => {
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=attendance&success=calendar_connected');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.getByRole('tab', { name: 'Google連携' }).getAttribute('aria-selected')).toBe('true');
+    expect(state.router.replace).not.toHaveBeenCalled();
+});
+
+const exportShift = '60000000-0000-4000-8000-000000000001';
+function rememberExport(userId = state.userId) {
+    return rememberReportExportSettingsReturn({ userId, organizationId: 'test-org' }, {
+        organizationId: 'test-org', filterClientId: 'all', filterStatus: 'approved', startDate: '2027-01-02',
+        endDate: '2027-01-08', filterShiftId: exportShift, onlyPending: false, order: 'asc', orderBy: 'start_at',
+    }, false)!;
+}
+it('preserves only the opaque export receipt across tabs and returns to the original filtered shift once', async () => {
+    const token = rememberExport();
+    expect(token).toBeTruthy();
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=google&from=report-export&exportReturn=' + token + '&shiftId=untrusted&returnTo=https://example.invalid');
+    await act(async () => { render(<SettingsPage />); });
+    expect(screen.getByRole('link', { name: '勤怠・給与設定' }).getAttribute('href')).toBe('/app/attendance-v2/settings?from=report-export&exportReturn=' + token);
+    fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
+    expect(state.router.replace).toHaveBeenCalledWith('/app/settings?tab=rules&from=report-export&exportReturn=' + token, { scroll: false });
+    fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+    const returned = new URL(state.router.replace.mock.calls.at(-1)![0], 'https://example.invalid');
+    expect(returned.pathname).toBe('/app/reports');
+    expect(Object.fromEntries(returned.searchParams)).toMatchObject({
+        view: 'export', shiftId: exportShift, clientId: 'all', recordStatus: 'approved',
+        from:'2027-01-02', to:'2027-01-08', order:'asc', orderBy:'start_at', status:'all',
+    });
+    expect(returned.searchParams.has('exportReturn')).toBe(false);
+    expect(returned.searchParams.has('returnTo')).toBe(false);
+    state.router.replace.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+    expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
+    expect(state.router.replace).not.toHaveBeenCalled();
+});
+
+it.each(['malformed', 'duplicate', 'different-actor', 'aborted'] as const)('never falls back to broad export when a supplied receipt cannot be restored (%s)', async kind => {
+    const token = rememberExport(kind === 'different-actor' ? 'other-user' : state.userId);
+    const suffix = kind === 'malformed' ? 'https%3A%2F%2Fexample.invalid'
+        : kind === 'duplicate' ? token + '&exportReturn=' + token : token;
+    if (kind === 'aborted') invalidateWorkspaceSession();
+    state.params = new URLSearchParams('tab=google&from=report-export&exportReturn=' + suffix);
+    await act(async () => { render(<SettingsPage />); });
+    fireEvent.click(screen.getByRole('tab', { name: '記録・統計' }));
+    expect(state.router.replace).toHaveBeenCalledExactlyOnceWith('/app/settings?tab=rules&from=report-export&exportReturn=' +
+        (kind === 'malformed' || kind === 'duplicate' ? 'invalid' : token), { scroll: false });
+    state.router.replace.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '帳票・出力に戻る' }));
+    expect(state.router.replace).not.toHaveBeenCalled();
+    expect(screen.getByText(/元の帳票の検索条件を復元できません/)).toBeTruthy();
+});
+
+it.each([
+    ['勤怠・給与設定', '/app/attendance-v2/settings'],
+    ['正式な勤務規則', '/app/attendance-v2/settings/work'],
+] as const)('uses the actual Next Link client transition to %s and keeps the document-local receipt', async (label, path) => {
+    const token = rememberExport();
+    state.currentOrg.role = 'owner';
+    state.params = new URLSearchParams('tab=google&from=report-export&exportReturn=' + token);
+    // The actual, unmocked next/link consumes Next's Pages router context
+    // in this DOM runner; the App Router build uses its client Link alias.
+    const push = vi.fn().mockResolvedValue(true);
+    const router = { push, prefetch: vi.fn().mockResolvedValue(undefined),
+        pathname: '/app/settings', asPath: '/app/settings?' + state.params,
+        route: '/app/settings', query: {}, isReady: true } as unknown as NextRouter;
+    await act(async () => { render(<RouterContext.Provider value={router}><SettingsPage /></RouterContext.Provider>); });
+    if (label === '正式な勤務規則') fireEvent.change(screen.getByRole('searchbox'), { target: { value: '法定休日' } });
+    const link = screen.getByRole('link', { name: label });
+    const href = path + '?from=report-export&exportReturn=' + token;
+    expect(link.getAttribute('href')).toBe(href);
+    expect(fireEvent.click(link)).toBe(false); // Native document navigation is prevented.
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(push.mock.calls[0][0]).toBe(href);
+    expect(completeReportExportSettingsReturn({ userId: state.userId, organizationId: 'test-org' }, token)).toContain('shiftId=' + exportShift);
 });

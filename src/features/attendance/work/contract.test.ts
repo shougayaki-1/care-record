@@ -1,7 +1,8 @@
 import { describe,expect,it } from 'vitest';
 import { workMutation,workQuery } from './contract';
 import { clock,clockSeconds,dateShift,duration,jstInput,monthRange } from './format';
-import { destinations } from '../navigation';
+import { destinations, listLocation } from '../navigation';
+import { staffRelatedQuery, staffReturnHref } from '@/features/people/staffLocation';
 import { payrollHref, payrollLocation, payrollReturnQuery } from '../payroll/location';
 import { sourceReturnHref, staffAttendanceHref, workRecalculationHref, workSourceHref } from './sourceLocation';
 
@@ -97,6 +98,51 @@ describe('authorized work sources and their return coordinates', () => {
       expect(sanitized.searchParams.has('closeStart')).toBe(false);
       expect(sanitized.searchParams.has('closeEnd')).toBe(false);
     }
+  });
+
+
+  it('returns from work originals or recalculation to the same validated staff origin without arbitrary URLs', () => {
+    const params = new URLSearchParams(range);
+    params.set('staff', staff);
+    params.set('day', day);
+    for (const [key, value] of staffRelatedQuery(staff, '2027-01')) params.set(key, value);
+    params.set('returnTo', 'https://example.invalid');
+    const href = destinations.work + '?' + params;
+    for (const route of [workSourceHref(visit, day, href), workSourceHref(internal, day, href),
+      workRecalculationHref(day, href), staffAttendanceHref(day, href)]) {
+      const source = url(route);
+      expect(source.searchParams.get('originStaff')).toBe(staff);
+      const back = url(sourceReturnHref(source.searchParams));
+      expect(back.pathname).toBe(destinations.work);
+      expect(back.searchParams.get('from')).toBe('staff');
+      expect(back.searchParams.get('originMonth')).toBe('2027-01');
+      expect(back.searchParams.has('returnTo')).toBe(false);
+      expect(staffReturnHref(back.searchParams, staff)).toBe('/app/staff?staff=' + staff + '&pane=basic&month=2027-01');
+      expect(staffReturnHref(back.searchParams, undefined)).toBeNull();
+    }
+  });
+
+  it.each([
+    ['&originStaff=' + staff, null], ['&originMonth=2027-12', null],
+    ['&from=staff', null], ['&staff=' + staff, null],
+    ['', 'different'], ['', 'bad-month'], ['', 'other-from'],
+  ])('drops ambiguous or incompatible staff origin coordinates (%s / %s)', (suffix, change) => {
+    const params = new URLSearchParams(range);
+    params.set('staff', staff);
+    params.set('day', day);
+    for (const [key, value] of staffRelatedQuery(staff, '2027-01')) params.set(key, value);
+    if (change === 'different') params.set('originStaff', '28800000-0000-4000-8000-000000000022');
+    if (change === 'bad-month') params.set('originMonth', '2027-13');
+    if (change === 'other-from') params.set('from', 'unknown');
+    const search = new URLSearchParams(params + suffix);
+    const safe = url(listLocation(destinations.work, search));
+    for (const key of ['from','originStaff','originMonth']) expect(safe.searchParams.has(key)).toBe(false);
+    // The selected work route's existing list coordinates are retained. Other
+    // personal/salary routes never use a management staff-origin transport.
+    expect(safe.searchParams.get('day')).toBe(day);
+    expect(url(listLocation(destinations.self, params)).searchParams.has('originStaff')).toBe(false);
+    const source = url(workSourceHref(internal, day, destinations.work + '?' + search));
+    expect(source.searchParams.has('originStaff')).toBe(false);
   });
 
   it('never substitutes an internal record for a visit, or a guessed route for an absent ID', () => {

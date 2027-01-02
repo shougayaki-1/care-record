@@ -1,7 +1,7 @@
 'use client';
 import { getActionErrorMessage, readActionResult } from '@/utils/actionResult';
 
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
     Box, Typography, Stack,
     IconButton, Tooltip, Alert, CircularProgress, Divider,
@@ -36,6 +36,8 @@ import { IntegrationsTab } from '@/components/clients/IntegrationsTab';
 import { StaffAssignmentTab } from '@/components/clients/StaffAssignmentTab';
 
 import { assignmentKey, isFormSchema, loadSettings } from './clientSettings';
+import { RecordMenuGuardContext, type RecordMenuTarget } from '@/context/RecordMenuGuard';
+import { captureWorkspaceSession } from '@/utils/workspaceSessionBoundary';
 
 export default function ClientSettingsPage() {
     const { id: clientId } = useParams<{ id: string }>();
@@ -75,8 +77,13 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
     const [savedForm, setSavedForm] = useState(initial.newForm ? null : JSON.stringify(initial.schema));
     const [savedAssignments, setSavedAssignments] = useState(assignmentKey(initial.ids, initial.costs));
     const [savedTemplate, setSavedTemplate] = useState(initial.templateId.trim());
-    const changed = [savedForm !== JSON.stringify(formItems),
-        savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()][tabIndex];
+    const changedTabs = [savedForm !== JSON.stringify(formItems),
+        savedAssignments !== assignmentKey(assignedStaffIds, defaultTravelCosts), savedTemplate !== templateId.trim()];
+    const changed = changedTabs[tabIndex];
+    // A displayed but unregistered default schema can be saved. It is not an
+    // actual edit until changed, so simply viewing a new client does not warn.
+    const unsaved = (savedForm ?? JSON.stringify(initial.schema)) !== JSON.stringify(formItems)
+        || changedTabs[1] || changedTabs[2];
     const [message, setMessage] = useState<{ type: 'success' | 'error', text: string, preview?: boolean } | null>(null);
     useEffect(() => {
         if (message?.type !== 'success') return;
@@ -92,6 +99,32 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
         active.current = true;
         return () => { active.current = false; };
     }, []);
+
+    const menuGuard = useContext(RecordMenuGuardContext);
+    const leaving = useRef(false);
+    const blockLeave = useCallback((target: RecordMenuTarget) => {
+        if (locked.current || leaving.current) return true;
+        if (!unsaved) return false;
+        leaving.current = true;
+        const session = captureWorkspaceSession();
+        void (async () => {
+            try {
+                const discard = await confirm({ title: '保存されていない設定があります',
+                    message: '変更した設定を保存せずに移動しますか？', confirmText: '保存せず移動する', confirmColor: 'warning' });
+                if (!discard || !active.current || session.aborted) return;
+                if (typeof target === 'function') target();
+                else router.push(target);
+            } finally { leaving.current = false; }
+        })();
+        return true;
+    }, [confirm, router, unsaved]);
+    useLayoutEffect(() => menuGuard?.register(blockLeave, () => locked.current || leaving.current || unsaved), [menuGuard, blockLeave, unsaved]);
+    useEffect(() => {
+        if (!unsaved && !busy) return;
+        const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', beforeUnload);
+        return () => window.removeEventListener('beforeunload', beforeUnload);
+    }, [unsaved, busy]);
 
     const run = async (kind: NonNullable<typeof busy>, operation: () => Promise<void>) => {
         if (!active.current || locked.current) return;
@@ -331,9 +364,12 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
 
     return (
         <PageLayout>
-            <PageBody maxWidth="md">
+            <PageBody maxWidth={false}>
                 <Stack direction="row" alignItems="center" spacing={1} mb={1}>
-                    <Tooltip title="利用者一覧に戻る"><span><IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る" disabled={!!busy}>
+                    <Tooltip title="利用者一覧に戻る"><span><IconButton component={Link} href="/app/clients" prefetch={false} aria-label="利用者一覧に戻る" disabled={!!busy}
+                        onClick={event => {
+                            if (event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && blockLeave('/app/clients')) event.preventDefault();
+                        }}>
                         <ArrowBackIcon />
                     </IconButton></span></Tooltip>
                     <Box sx={{ minWidth: 0 }}>
@@ -347,7 +383,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                     <Tab label="担当スタッフ" id="client-settings-tab-1" aria-controls="client-settings-panel-1" />
                     <Tab label="帳票・連携" id="client-settings-tab-2" aria-controls="client-settings-panel-2" />
                 </Tabs>
-                <Box inert={!!busy} sx={{ minWidth: 0 }}>
+                <Box inert={!!busy} sx={{ minWidth: 0, maxWidth: tabIndex === 0 ? '72rem' : '58rem' }}>
                 {message && (message.type === 'error' || !changed || message.preview) && <Alert severity={message.type} sx={{ mb: 3 }}>{message.text}</Alert>}
                 {showSetupWizard && (
                     <Alert
@@ -355,7 +391,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
                         sx={{ mb: 3 }}
                         action={<AppButton variant="text" size="small" onClick={() => router.replace(`/app/clients/${clientId}`)}>完了</AppButton>}
                     >
-                        利用者を追加しました。記録フォーム、担当スタッフ、帳票・連携の順に設定してください。
+                        利用者を追加しました。利用する機能に合わせて必要な設定を行ってください。
                     </Alert>
                 )}
 
@@ -408,7 +444,7 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
             </Box>
 
             </PageBody>
-            <Box sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider', display: 'flex', justifyContent: 'center',
+            <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, py: 1.5, borderTop: 1, borderColor: 'divider', display: 'flex', justifyContent: 'flex-start',
                 bgcolor: 'background.paper', flexShrink: 0 }}>
                 <AppButton onClick={save} loading={busy === 'save'} disabled={!!busy || !changed || (tabIndex === 1 && assignmentsBlocked)}
                     sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: '12rem' } }}>
