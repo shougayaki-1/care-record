@@ -32,15 +32,16 @@ function dayHere(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'
 function readControl(selection){
  const group=el('section');group.append(el('h2','業務を確認'));
  if(!serverTools){group.append(el('p','会話で確認したい種類と期間を指定してください。'));return group}
- const form=el('form',undefined,'controls');const section=el('select');section.setAttribute('aria-label','確認する情報');
+ // Sandboxed MCP frames permit scripts, not native form submission.
+ const form=el('div',undefined,'controls');const section=el('select');section.setAttribute('aria-label','確認する情報');
  for(const k of sections){const op=el('option',labels[k]);op.value=k;section.append(op)}section.value=selection.section??'attendance';
  const start=el('input'),last=el('input');start.type=last.type='date';start.value=selection.start??selection.day??dayHere();last.value=selection.end?shiftDay(selection.end,-1):start.value;
  for(const [label,field] of [['確認する情報',section],['開始日',start],['終了日（当日を含む）',last]]){const l=el('label',label);l.append(field);form.append(l)}
  const today=el('button','当日');today.type='button';today.onclick=()=>{start.value=last.value=dayHere()};form.append(today);
  const month=el('button','開始日の月全体');month.type='button';month.onclick=()=>{if(isDate(start.value)){const d=new Date(start.value.slice(0,7)+'-01T00:00:00Z');start.value=d.toISOString().slice(0,10);d.setUTCMonth(d.getUTCMonth()+1);d.setUTCDate(0);last.value=d.toISOString().slice(0,10)}};form.append(month);
- const run=el('button','選択期間を確認','primary');run.type='submit';form.append(run);group.append(form);
+ const run=el('button','選択期間を確認','primary');run.type='button';form.append(run);group.append(form);
  const message=el('small','情報は操作したときだけ取得します。最大31日間。');group.append(message);
- form.onsubmit=async ev=>{ev.preventDefault();const end=shiftDay(last.value,1);const n=(Date.parse(end)-Date.parse(start.value))/86400000;
+ run.onclick=async()=>{const end=shiftDay(last.value,1);const n=(Date.parse(end)-Date.parse(start.value))/86400000;
   if(!isDate(start.value)||!isDate(last.value)||!isDate(end)||!sections.includes(section.value)||!Number.isInteger(n)||n<1||n>31){message.textContent='1〜31日の期間を指定してください。';return}
   const args={organization_id:selection.organization_id,start:start.value,end,section:section.value};const g=++generation;run.disabled=true;notice.textContent='確認中…';
   const previous=view.querySelector('[data-read-result]');if(previous)previous.remove();
