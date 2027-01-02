@@ -61,6 +61,15 @@ begin
     end if;
   end if;
 
+  -- Like other sensitive MCP read operations, record the permitted detailed
+  -- disclosure in the existing append-only audit. No filename, extracted
+  -- content, raw arguments or response are copied. A later denial rolls this
+  -- event back with the request; lists and unavailable IDs disclose no body.
+  if v_result->>'status' = 'pending_review' then
+    insert into public.audit_events(organization_id,actor_id,session_id,action_type,resource_type,resource_id,outcome)
+      values(p_organization_id,v_actor,auth.jwt()->>'session_id','mcp.import_candidate.detail.read','ai_import_candidate',p_candidate_id::text,'success');
+  end if;
+
   -- A wait while reading candidates/provenance may outlast the OAuth session
   -- or an applicable permission. Reject every result before it can be sent if
   -- the existing authorization no longer holds; never reinterpret a partial
