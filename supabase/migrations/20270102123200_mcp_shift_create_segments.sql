@@ -39,7 +39,7 @@ begin
     end;
     if v_start is null or v_end is null or v_start<p_start or v_end>p_end or v_end<=v_start
       or jsonb_array_length(v_segment->'staffs') not between 1 and 20
-      or (v_service_id is not null and not exists(select 1 from public.service_types where id=v_service_id and organization_id=p_organization_id and deleted_at is null)) then
+      or (v_service_id is not null and not exists(select 1 from public.service_types where id=v_service_id and organization_id=p_organization_id and deleted_at is null and is_active is true)) then
       raise exception 'invalid_shift_proposal' using errcode='22023';
     end if;
     v_seen := array[]::uuid[];
@@ -58,7 +58,7 @@ begin
       end;
       if v_staff_id is null or v_staff_id=any(v_seen)
         or not exists(select 1 from public.staffs where id=v_staff_id and organization_id=p_organization_id and deleted_at is null and archived_at is null)
-        or (v_role_id is not null and not exists(select 1 from public.staff_roles where id=v_role_id and organization_id=p_organization_id and deleted_at is null)) then
+        or (v_role_id is not null and not exists(select 1 from public.staff_roles where id=v_role_id and organization_id=p_organization_id and deleted_at is null and is_active is true)) then
         raise exception 'invalid_shift_proposal' using errcode='22023';
       end if;
       v_seen := array_append(v_seen,v_staff_id);

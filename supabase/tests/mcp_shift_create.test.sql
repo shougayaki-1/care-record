@@ -107,6 +107,20 @@ select is((select count(*)::int from public.shift_segments s join public.shift_s
 set local role mcp_import;
 select set_config('request.jwt.claims','{"sub":"17900000-0000-0000-0000-000000000001","role":"mcp_import","exp":4102444800,"client_id":"17900000-0000-0000-0000-000000000003","session_id":"17900000-0000-0000-0000-000000000005"}',true);
 select is(public.get_mcp_shift_create_result('17900000-0000-0000-0000-000000000002',current_setting('test.multi')::uuid)->>'shift_id',current_setting('test.multi_shift'),'MCP result identifies exact created shift');
+select set_config('test.multi_stale',public.propose_mcp_shift_create_segments('17900000-0000-0000-0000-000000000002','17900000-0000-0000-0000-000000000006','2026-12-04 00:00+00','2026-12-04 02:00+00',
+ '[{"start_at":"2026-12-04T00:00:00Z","end_at":"2026-12-04T01:00:00Z","staffs":[{"staff_id":"17900000-0000-0000-0000-000000000007"}]},{"start_at":"2026-12-04T01:00:00Z","end_at":"2026-12-04T02:00:00Z","staffs":[{"staff_id":"17900000-0000-0000-0000-000000000018"}]}]'::jsonb)->>'proposal_id',true);
 reset role;
+update public.staffs set name='Changed secondary staff' where id='17900000-0000-0000-0000-000000000018';
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"17900000-0000-0000-0000-000000000001","role":"authenticated","session_id":"mcp179-browser"}',true);
+select throws_ok($$select public.confirm_mcp_shift_create(current_setting('test.multi_stale')::uuid)$$,'22023','proposal_changed','changed secondary identity rejects multi-segment confirmation');
+reset role;
+update public.staffs set name='Second synthetic staff' where id='17900000-0000-0000-0000-000000000018';
+insert into public.shifts(id,organization_id,client_id,start_at,end_at,status) values('17900000-0000-0000-0000-000000000019','17900000-0000-0000-0000-000000000002','17900000-0000-0000-0000-000000000006','2026-12-04 00:30+00','2026-12-04 00:45+00','published');
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"17900000-0000-0000-0000-000000000001","role":"authenticated","session_id":"mcp179-browser"}',true);
+select throws_ok($$select public.confirm_mcp_shift_create(current_setting('test.multi_stale')::uuid)$$,'23505','shift_conflict','multi-segment client conflict rejects confirmation');
+reset role;
+select is((select shift_id from private.mcp_shift_create_proposals where id=current_setting('test.multi_stale')::uuid),null::uuid,'failed multi-segment confirmation did not consume proposal');
 select * from finish();
 rollback;
