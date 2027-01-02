@@ -3421,12 +3421,12 @@ export type Database = {
         Args: { p_organization_id: string }
         Returns: Json
       }
-      get_mcp_shift_update_proposal: {
-        Args: { p_proposal_id: string }
-        Returns: Json
-      }
       get_mcp_shift_update_batch_result: {
         Args: { p_batch_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      get_mcp_shift_update_proposal: {
+        Args: { p_proposal_id: string }
         Returns: Json
       }
       get_mcp_shift_update_result: {
@@ -3731,10 +3731,6 @@ export type Database = {
         Args: { p_items: Json; p_organization_id: string }
         Returns: Json
       }
-      probe_attendance_v2_statement: {
-        Args: { p_case: string; p_org: string }
-        Returns: boolean
-      }
       preview_payroll_hourly_rate: {
         Args: {
           p_candidate_rate: string
@@ -3746,6 +3742,10 @@ export type Database = {
           p_start: string
         }
         Returns: Json
+      }
+      probe_attendance_v2_statement: {
+        Args: { p_case: string; p_org: string }
+        Returns: boolean
       }
       propose_mcp_shift_change: {
         Args: {
