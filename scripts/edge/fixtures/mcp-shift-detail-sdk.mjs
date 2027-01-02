@@ -5,6 +5,7 @@ export const replies = [];
 export const adapters = [];
 
 export class McpServer {
+  registerResource() { /* static resource not exercised in this tool-only fixture */ }
   registerTool(name, config, run) {
     if (name !== 'get_shift') return;
     assert.equal(this.detail, undefined);

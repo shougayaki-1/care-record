@@ -11,6 +11,7 @@ import { checkRecordQuality } from '../_shared/record-quality.ts';
 import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
+import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
 import { observeMcpTool } from '../_shared/mcp-observability.ts';
 import { importShiftReadGuidance, isImportShiftWindow, japanBusinessDate, matchImportShifts,
   parseImportShiftInstant } from '../_shared/match-import-shifts.ts';
@@ -136,6 +137,17 @@ async function readShiftToolResult<S extends z.ZodType>(
 // PostgreSQL emits canonical UUIDs without constraining their version/variant.
 const formWorkspaces = z.array(z.object({ id: z.guid(), name: z.string() }));
 const formStaffNames = z.array(z.string());
+const capabilityPurpose = z.enum(['workspace', 'record_import', 'record_review', 'shifts', 'attendance', 'payroll', 'statistics', 'business_alerts']);
+const capabilityGuidance: Record<z.infer<typeof capabilityPurpose>, { tool: string; path: string }> = {
+  workspace: { tool: 'list_workspaces', path: '/app/profile' },
+  record_import: { tool: 'get_record_form', path: '/app/record' },
+  record_review: { tool: 'list_approval_queue', path: '/app/reports' },
+  shifts: { tool: 'list_shifts', path: '/app/shifts/manage' },
+  attendance: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
+  payroll: { tool: 'get_attendance_review', path: '/app/attendance-v2/me/connector' },
+  statistics: { tool: 'get_monthly_statistics', path: '/app/statistics' },
+  business_alerts: { tool: 'get_business_alert_status', path: '/app/profile' },
+};
 
 async function readFormDependency<T>(
   schema: z.ZodType<T>,
@@ -167,7 +179,7 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     const server = new McpServer(
       { name: 'care-record-import', version: '0.1.0' },
       {
-        instructions: '添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
+        instructions: '事業所は list_workspaces で本人に所属するものから選び、必要に応じて get_workspace_capabilities で確認済み範囲と正規案内を確認してください。機能の利用可否や外部AI提供条件を推測しないでください。Web案内ではMCPで選択した事業所へ切り替えてから確認してください。候補・変更案と正式処理は別です。確認URLが返された場合はCareRecordで本人が確認し、結果照会で完了を確認してください。勤怠の許可済み資料は get_attendance_review の指定用途・資料のみ確認できます。添付PDFはAIクライアント側で読み取ってください。このサーバーはOCRを実行しません。事業所とフォームを取得し、フォームの項目名・選択肢を先に確認してください。不明な値を推測せず、submit_record_candidate が返す質問を利用者に選択肢と自由記入で尋ねてから再送信してください。利用者が「このまま送信」を選んだ場合は send_anyway=true で送信できます。送信後は管理者が原本と照合します。',
       },
     );
 
@@ -182,8 +194,8 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
     }));
 
     server.registerTool('list_workspaces', {
-      title: '取込先の事業所を確認',
-      description: 'サインイン中の利用者が所属する事業所を一覧し、AI読み取り候補の取込先を選びます。',
+      title: '所属する事業所を確認',
+      description: 'サインイン中の利用者が所属する事業所を一覧し、業務の対象を選びます。所属は個別機能の利用許可・外部AI提供条件の成立を意味しません。',
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async () => observeMcpTool('list_workspaces', async () => {
@@ -218,9 +230,69 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       pending_reports: z.boolean(),
       unassigned_shifts: z.boolean(),
     });
+    // No control RPCs are granted to the MCP OAuth role. A membership read
+    // establishes only selection eligibility; never infer a feature's permission
+    // or processing conditions from it. The one supported feature check is the
+    // existing own-alert-preference RPC, which exposes no other user's state.
+    server.registerTool('get_workspace_capabilities', {
+      title: '事業所と機能の確認状況',
+      description: '指定事業所における目的別の確認状況を案内します。所属や読取の成功は個別機能の正式操作権限・外部AI提供条件を保証しません。確認できない状態を利用可と推測しません。',
+      inputSchema: z.strictObject({ organization_id: uuid, purpose: capabilityPurpose }),
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async ({ organization_id, purpose }) => observeMcpTool('get_workspace_capabilities', async () => {
+      const reply = (
+        status: 'available' | 'unavailable' | 'unverified',
+        message: string,
+        guidance: { tool: string; path: string },
+        failedRead = false,
+      ) => {
+        const output = {
+          purpose, status, message, suggested_tool: guidance.tool,
+          web_url: appOrigin ? `${appOrigin}${guidance.path}` : null,
+        };
+        return {
+          structuredContent: output, content: [{ type: 'text' as const, text: JSON.stringify(output) }],
+          ...(failedRead ? { isError: true } : {}),
+        };
+      };
+      let member: boolean;
+      try {
+        const { data, error } = await supabase.rpc('list_mcp_workspaces');
+        if (error) throw new Error(connectionError);
+        // Missing or malformed results must not masquerade as a denied workspace.
+        const workspaces = formWorkspaces.parse(data);
+        const ids = new Set(workspaces.map(item => item.id.toLowerCase()));
+        if (ids.size !== workspaces.length) throw new Error(connectionError);
+        member = ids.has(organization_id.toLowerCase());
+      } catch {
+        return reply('unverified', '事業所の確認ができませんでした。接続状態を確認し、必要なら再接続してください。', capabilityGuidance.workspace, true);
+      }
+      if (!member) {
+        // Same answer for an unknown and a non-member organization.
+        return reply('unavailable', '選択できる事業所に含まれていません。所属事業所を選び直してください。', capabilityGuidance.workspace);
+      }
+      const workspaceNote = 'Webでは選択した事業所に切り替えてから確認してください。';
+      if (purpose === 'workspace') {
+        return reply('available', '所属事業所として選択できます。個別機能の利用条件は別途確認が必要です。' + workspaceNote, capabilityGuidance.workspace);
+      }
+      if (purpose === 'business_alerts') {
+        try {
+          const { data, error } = await supabase.rpc('get_mcp_business_alert_status', { p_organization_id: organization_id });
+          if (error || !ownAlertPreference.safeParse(data).success) throw new Error(connectionError);
+        } catch {
+          return reply('unverified', '本人の業務通知設定を確認できませんでした。' + workspaceNote, capabilityGuidance.business_alerts, true);
+        }
+        return reply('available', '本人の業務通知設定を読み取れます。通知の有効状態・配信成功や設定変更権限は保証しません。' + workspaceNote, capabilityGuidance.business_alerts);
+      }
+      if (purpose === 'attendance' || purpose === 'payroll') {
+        return reply('unverified', '所属は確認済みですが、指定用途・資料の照会許可と外部AI提供条件は未確認です。本人の「勤怠・給与データの照会許可」で接続先・資料・許可の期限を確認してください。一般の勤怠・給与管理権限や全明細の参照を許可するものではありません。' + workspaceNote, capabilityGuidance[purpose]);
+      }
+      return reply('unverified', '所属は確認済みですが、個別機能の設定・権限・外部AI提供条件は確認できません。案内先は権限に応じた既存画面です。必要な対象と用途を確認してください。' + workspaceNote, capabilityGuidance[purpose]);
+    }));
+
     server.registerTool('get_business_alert_status', {
       title: '自分の業務通知設定を確認',
-      description: '指定事業所における自分自身のアプリ内業務通知の設定を確認します。変更や停止は CareRecord のプロフィール画面で本人が行います。',
+      description: '指定事業所における自分自身のアプリ内業務通知の設定を確認します。変更や停止は CareRecord で対象事業所に切り替えた後、プロフィール画面で本人が行います。',
       inputSchema: z.object({ organization_id: uuid }),
       annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
     }, async (args) => observeMcpTool('get_business_alert_status', async () => {
@@ -290,7 +362,19 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
     }));
 
+    // Static view only. Its business data/actions still use the existing
+    // OAuth-scoped tools; hosts without Apps keep the same tool result.
+    const approvalQueueMime = 'text/html;profile=mcp-app';
+    const approvalQueueMeta = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
+    server.registerResource('approval-queue-v1', approvalQueueResourceUri, {
+      title: '提供記録の承認待ち',
+      mimeType: approvalQueueMime,
+      _meta: approvalQueueMeta,
+    }, () => ({
+      contents: [{ uri: approvalQueueResourceUri, mimeType: approvalQueueMime, text: approvalQueueHtml(appOrigin), _meta: approvalQueueMeta }],
+    }));
     server.registerTool('list_approval_queue', {
+      _meta: { ui: { resourceUri: approvalQueueResourceUri }, 'ui/resourceUri': approvalQueueResourceUri },
       title: '未承認・差戻しの記録を確認',
       description: 'JSTのサービス日で未承認・差戻しの件数と権限内の記録を参照します。状態別件数は状態フィルタにかかわらず期間全体の件数です。承認や差戻しは実行しません。',
       inputSchema: z.object({ organization_id: uuid, start_date: z.iso.date(), end_date: z.iso.date(), status: z.enum(['pending', 'remanded']).optional(), limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(10000).default(0) }),

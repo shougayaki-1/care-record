@@ -50,4 +50,24 @@ test('Edge entry registers the existing MCP tool contract (synthetic SDK)', asyn
   const { tools } = await response.json();
   validateToolContract(tools);
   assert.deepEqual(invocations, [['supabase', 'user'], ['oauth'], ['server', 'care-record-import']]);
+  const resourceUri = 'ui://carerecord/approval-queue-v1.html';
+  const queue = tools.find(tool => tool.name === 'list_approval_queue');
+  assert.equal(queue._meta.ui.resourceUri, resourceUri);
+  assert.equal(queue._meta['ui/resourceUri'], resourceUri);
+  const discover = (method, params) => handler(new Request('https://edge-contract.invalid/mcp', {
+    method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }),
+  }));
+  const { resources } = await (await discover('resources/list')).json();
+  assert.equal(resources.length, 1);
+  assert.equal(resources[0].uri, resourceUri);
+  assert.equal(resources[0].mimeType, 'text/html;profile=mcp-app');
+  assert.deepEqual(resources[0]._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
+  const { contents } = await (await discover('resources/read', { uri: resourceUri })).json();
+  assert.equal(contents.length, 1);
+  assert.equal(contents[0].uri, resourceUri);
+  assert.equal(contents[0].mimeType, 'text/html;profile=mcp-app');
+  assert.deepEqual(contents[0]._meta, resources[0]._meta);
+  assert.match(contents[0].text, /提供記録の承認待ち/);
+  assert.doesNotMatch(contents[0].text, /<script[^>]*src=|https:\/\/edge-contract.invalid/);
+
 });

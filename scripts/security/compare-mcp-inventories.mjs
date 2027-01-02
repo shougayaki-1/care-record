@@ -48,10 +48,14 @@ export function compareMcpInventories(input) {
       continue;
     }
     const fields = ['inputSchema', 'annotations'];
-    if (fields.some(field => isObject(actual[field]) && !isDeepStrictEqual(tool[field], actual[field]))) {
+    const expectedResource = tool._meta?.ui?.resourceUri;
+    const actualResource = actual._meta?.ui?.resourceUri ?? actual._meta?.['ui/resourceUri'];
+    const resourceDiffers = expectedResource !== undefined && actualResource !== undefined && actualResource !== expectedResource;
+    const resourceUnavailable = expectedResource !== undefined && actualResource === undefined;
+    if (resourceDiffers || fields.some(field => isObject(actual[field]) && !isDeepStrictEqual(tool[field], actual[field]))) {
       differentMetadata.push(name);
     }
-    if (fields.some(field => !isObject(actual[field]))) unavailableMetadata.push(name);
+    if (resourceUnavailable || fields.some(field => !isObject(actual[field]))) unavailableMetadata.push(name);
   }
   const extraCount = [...seen.keys()].filter(name => !expected.has(name)).length;
   const status = missing.length || differentMetadata.length || extraCount ? 'different'

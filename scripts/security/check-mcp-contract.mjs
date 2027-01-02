@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 const stagingEndpoint = 'https://xhvvfovvlqzlkirpjocv.supabase.co/functions/v1/care-record-mcp';
 const maximumResponseBytes = 1_000_000;
-const toolNames = ['check_record_quality', 'find_import_shift_candidates', 'get_attendance_review', 'get_business_alert_status', 'get_master_edit_result', 'get_monthly_statistics', 'get_record', 'get_record_edit_result', 'get_record_edit_template', 'get_record_form', 'get_record_transition_batch_result', 'get_record_transition_result', 'get_shift', 'get_shift_cancel_result', 'get_shift_create_result', 'get_shift_update_result', 'get_shift_update_template', 'list_approval_queue', 'list_billing_unrecorded_shifts', 'list_records', 'list_shifts', 'list_staff_availability', 'list_workspaces', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_change', 'propose_shift_create', 'review_billing_records', 'search_people', 'submit_record_candidate', 'submit_record_candidates_batch'];
+const toolNames = ['check_record_quality', 'find_import_shift_candidates', 'get_attendance_review', 'get_business_alert_status', 'get_master_edit_result', 'get_monthly_statistics', 'get_record', 'get_record_edit_result', 'get_record_edit_template', 'get_record_form', 'get_record_transition_batch_result', 'get_record_transition_result', 'get_shift', 'get_shift_cancel_result', 'get_shift_create_result', 'get_shift_update_result', 'get_shift_update_template', 'get_workspace_capabilities', 'list_approval_queue', 'list_billing_unrecorded_shifts', 'list_records', 'list_shifts', 'list_staff_availability', 'list_workspaces', 'prepare_master_edit', 'prepare_record_edit', 'prepare_record_transition', 'prepare_record_transition_batch', 'prepare_shift_cancel', 'prepare_shift_update', 'prepare_shift_updates_batch', 'propose_shift_change', 'propose_shift_create', 'review_billing_records', 'search_people', 'submit_record_candidate', 'submit_record_candidates_batch'];
 
 export class McpContractError extends Error {
   constructor(code) { super(code); this.name = 'McpContractError'; }
@@ -111,13 +111,21 @@ export function validateToolContract(tools) {
     || !importBatch.properties.items.items?.required?.includes('request_id')) fail('import_batch_input_changed');
   if (importShifts.properties?.client_id?.format !== 'uuid' || !importShifts.required?.includes('client_id')
     || ['start_at', 'end_at'].some(key => importShifts.properties?.[key]?.format !== 'date-time' || !importShifts.required?.includes(key))) fail('import_shift_input_changed');
+  const capabilities = tools.find(tool => tool.name === 'get_workspace_capabilities').inputSchema;
+  if (Object.keys(capabilities.properties ?? {}).sort().join(',') !== 'organization_id,purpose'
+    || [...(capabilities.required ?? [])].sort().join(',') !== 'organization_id,purpose'
+    || capabilities.additionalProperties !== false
+    || capabilities.properties.organization_id?.format !== 'uuid'
+    || capabilities.properties.purpose?.enum?.join(',') !== 'workspace,record_import,record_review,shifts,attendance,payroll,statistics,business_alerts') fail('capabilities_input_changed');
   const workspace = tools.find(tool => tool.name === 'list_workspaces').inputSchema;
   if (Object.keys(workspace.properties ?? {}).length) fail('workspace_inputs_changed');
   const form = tools.find(tool => tool.name === 'get_record_form').inputSchema;
   const submit = tools.find(tool => tool.name === 'submit_record_candidate').inputSchema;
   const list = tools.find(tool => tool.name === 'list_shifts').inputSchema;
   const detail = tools.find(tool => tool.name === 'get_shift').inputSchema;
-  const queue = tools.find(tool => tool.name === 'list_approval_queue').inputSchema;
+  const queueTool = tools.find(tool => tool.name === 'list_approval_queue');
+  if (queueTool._meta?.ui?.resourceUri !== 'ui://carerecord/approval-queue-v1.html') fail('queue_resource_changed');
+  const queue = queueTool.inputSchema;
   const records = tools.find(tool => tool.name === 'list_records').inputSchema;
   const record = tools.find(tool => tool.name === 'get_record').inputSchema;
   const people = tools.find(tool => tool.name === 'search_people').inputSchema;

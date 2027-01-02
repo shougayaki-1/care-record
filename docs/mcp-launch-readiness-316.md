@@ -53,3 +53,22 @@
 | 外部AI | 事業所別の選定方針のみ確認 | 契約外の保存・二次利用のおそれ。契約先の該当プランの規約・管理設定を確認し、不明点は法務等へ照会 | 事業所の連携管理者・初回有効化前と条件変更の適用前 |
 
 契約先への確認日と専門家の回答日は未記録。上の日付は文書照合日。契約変更時は前節の通知に加え、対象プラン、確認先、確認日、未決事項と再判定結果を非公開記録に残す。プラットフォームの提供可否はCare Record提供責任者、外部AIの採用可否は各事業所の決裁者が判断する。いずれも今回の照合で承認済みとは扱わない。
+
+## MCP統合刷新 M0/M1（2027-01-02、候補ソース）
+
+既存36ツールを維持し、`get_workspace_capabilities` 1件を追加した候補契約は37ツール。旧接続済みクライアントの宣言35件（`get_attendance_review` が未掲出）は履歴であり、現在の配備・接続の一致を確認したものではない。旧ツールの名前、入力、業務結果と既存RPCは維持する。合成 `tools/list` 照合は37件を検証し、Apps関連メタデータを取得できないクライアントを一致扱いにしない。承認済み対象環境で配備版・実接続を照合するまでは新規提供保留。
+
+`get_workspace_capabilities` は事業所IDと固定の目的（workspace / record_import / record_review / shifts / attendance / payroll / statistics / business_alerts）を受ける。値は `available`（その目的について確認できた限定の読取）、`unavailable`（本人の選択できる所属事業所に含まれない）、`unverified`（確認不能・未確認）と案内先。所属確認は既存OAuth済み `list_mcp_workspaces`、本人通知設定の読取可否は既存 `get_mcp_business_alert_status` の結果で確認する。設定がOFFでも通知設定自体の読取は可であり、通知配信・設定変更・他人の設定を保証しない。その他の業務は所属を確認しても権限・外部提供条件を推定せず `unverified`。Web管理者専用の制御RPCはMCPに付与せず、契約条件・内部状態・他事業所の存在は返さない。エラー／不正な応答は生の詳細を開示せず、利用不可と混同しない。再接続は既存OAuth経路を使用し、新認証・権限追加・DB変更はない。
+
+M1の代表Appsは `list_approval_queue` に固定UIリソースのメタデータを追加するだけ。本文・対象権限・版の取得や候補作成・正式結果は既存ツール、本人による正式処理は既存正規Webで行う。対応しないホストでも既存構造化結果とWeb経路を利用する。UIクリック自体は正式承認の証跡ではない。
+
+確認した公式仕様：
+- [MCP TypeScript SDK v2：ツール登録](https://ts.sdk.modelcontextprotocol.io/v2/servers/tools.html)、[固定リソース登録](https://ts.sdk.modelcontextprotocol.io/v2/servers/resources)
+- [MCP Apps：標準UIメタデータ](https://apps.extensions.modelcontextprotocol.io/api/documents/overview.html)
+- [Supabase：既存のOAuth保護と利用者スコープのmiddleware](https://supabase.com/docs/guides/ai-tools/byo-mcp)
+
+既存SDK代替の合成入口で登録・リソース読み出し、選択可能事業所の境界、権限不明・読取不成立、旧契約結果を検証した。既存のDB認可・失効・停止試験の契約は変更していないため、同一のSQL試験を無目的に再実行しない。Deno実SDK・対象環境のOAuth/失効、実ホストのApps表示・本人意思確認、外部AI条件・通知配信・本番稼働は未確認。公開契約の合成確認と実ホスト／提供可否を区別する。
+
+候補の追加検証：公式 Deno 2.9.10 を一時環境に取得し、既存の実SDK依存を解決した `deno check --no-lock --node-modules-dir=none supabase/functions/care-record-mcp/index.ts` が成功（型検査のみ、実ランタイムの接続・OAuth・業務処理は未実行）。合成 Edge / MCP 契約試験106/106、静的UI resourceのChromium 1280/390px合成ホスト試験10/10（読み取り、選択、版再確認、既存確認案、正規Webリンク、結果照会、状態変更/不明/ホスト拒否を含む）、変更ファイルLint成功。ブラウザ試験は `node --test scripts/testing/mcp-approval-queue-app.test.mjs` によるローカル候補検証であり、現行Edge CIのオフラインfixtureとは別。実ChatGPTホストの提供/本人確認/実行結果を証明していないため、新規公開判断は保留する。
+
+追加の操作検証：本人の勤怠・給与資料は既存の資料別照会許可画面へ案内し、Webで対応する事業所に切り替える旨を明示した（変更箇所の合成試験16/16）。MCP Appsは標準ホスト色と既存CareRecordライトトークンを使用し、ホストによるリンク開放が未対応・拒否の場合は正規URLの選択と本人による手動開放を案内する。ポップアップ権限を追加せず、合成sandboxでURL全選択と結果照会が継続できることを確認した。実ホストの表示・実機クリップボードと正式処理は未確認。
