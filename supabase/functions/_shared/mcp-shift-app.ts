@@ -45,8 +45,9 @@ function link(url,label){const wrap=el('div',undefined,'group');if(!url){wrap.ap
 const staffValid=s=>s&&uuid(s.id)&&typeof s.name==='string';
 const rowValid=r=>r&&uuid(r.id)&&same(r.organization_id,input.organization_id)&&uuid(r.client_id)&&date(r.business_date)&&interval(r.start_at,r.end_at)&&array(r.staffs)&&r.staffs.every(staffValid)&&array(r.segments)&&r.segments.every(s=>uuid(s.id)&&interval(s.start_at,s.end_at)&&array(s.staffs)&&s.staffs.every(staffValid));
 function validPage(p,args){return p&&array(p.shifts)&&p.shifts.length<=100&&typeof p.has_more==='boolean'&&num(p.limit)&&p.limit===(args.limit??50)&&num(p.offset)&&p.offset===(args.offset??0)&&p.shifts.length<=p.limit&&(!p.has_more||p.shifts.length===p.limit)&&new Set(p.shifts.map(r=>r.id?.toLowerCase())).size===p.shifts.length&&p.shifts.every(r=>rowValid(r)&&(!args.client_id||same(r.client_id,args.client_id)))}
-const modes={create:{path:'/app/mcp-shift-confirmation',tool:'get_shift_create_result',done:'created',label:'作成'},update:{path:'/app/mcp-shift-update',tool:'get_shift_update_result',done:'updated',label:'変更'},cancel:{path:'/app/mcp-shift-cancel',tool:'get_shift_cancel_result',done:'updated',label:'取消・論理削除'},batch:{path:'/app/mcp-shift-update-batch',label:'一括変更'}};
-function getMode(a){if(!a||!uuid(a.organization_id))return null;if(date(a.start_date)&&date(a.end_date)&&a.start_date<=a.end_date)return 'list';if(array(a.items)&&a.items.length>0&&a.items.length<=10&&a.items.every(x=>uuid(x.shift_id)))return 'batch';if(uuid(a.shift_id)&&['cancel','soft_delete'].includes(a.operation))return 'cancel';if(uuid(a.shift_id)&&array(a.segments)&&interval(a.start_at,a.end_at))return 'update';if(uuid(a.staff_id)&&uuid(a.client_id)&&interval(a.start_at,a.end_at))return 'create';return null}
+const modes={create:{path:'/app/mcp-shift-confirmation',tool:'get_shift_create_result',done:'created',label:'作成'},update:{path:'/app/mcp-shift-update',tool:'get_shift_update_result',done:'updated',label:'変更'},cancel:{path:'/app/mcp-shift-cancel',tool:'get_shift_cancel_result',done:'updated',label:'取消・復元・論理削除'},batch:{path:'/app/mcp-shift-update-batch',tool:'get_shift_update_batch_result',label:'一括変更'}};
+function operationLabel(){return mode==='cancel'?(input.operation==='cancel'?'取消':input.operation==='restore'?'復元':'論理削除'):modes[mode].label}
+function getMode(a){if(!a||!uuid(a.organization_id))return null;if(date(a.start_date)&&date(a.end_date)&&a.start_date<=a.end_date)return 'list';if(array(a.items)&&a.items.length>0&&a.items.length<=10&&a.items.every(x=>uuid(x.shift_id)))return 'batch';if(uuid(a.shift_id)&&['cancel','soft_delete','restore'].includes(a.operation))return 'cancel';if(uuid(a.shift_id)&&array(a.segments)&&interval(a.start_at,a.end_at))return 'update';if((uuid(a.staff_id)||array(a.segments)&&a.segments.length>0)&&uuid(a.client_id)&&interval(a.start_at,a.end_at))return 'create';return null}
 function renderList(){
  content.append(el('p',input.start_date+' 〜 '+input.end_date+'（JST）','muted'));
  content.append(el('p',page.shifts.length+'件表示中'+(query.unassigned?'（未割当検索）':'')+(page.has_more?'（続きあり）':'')+'。総件数は未取得。'));
@@ -87,12 +88,15 @@ function renderDetail(){
  if(comparison){content.append(el('h2','候補の比較'),el('p',comparison.name+'　'+(comparison.value.overlap?'重複あり':'重複は検出されず（確定不可）')),el('p','現在：'+format(comparison.value.before.start_at)+' 〜 '+format(comparison.value.before.end_at)),el('p','候補：'+format(comparison.value.proposal.start_at)+' 〜 '+format(comparison.value.proposal.end_at)),el('p','要確認：'+comparison.value.unverified.join('、'),'muted'),el('p','これは候補です。担当者・区間を変更していません。正式な操作は既存のCareRecord本人確認へ進んでください。'))}
 }
 function renderProposal(){
- const m=modes[mode];content.append(el('h2',proposalResult?.status===m.done?m.label+'済み':proposalResult?.status==='expired'?'案の期限切れ':proposalResult?.status==='changed'?'対象変更':m.label+'の本人確認待ち'));
- if(mode==='create'||mode==='update')content.append(el('p',format(input.start_at)+' 〜 '+format(input.end_at)),el('p',mode==='create'?'利用者 '+input.client_id+'／担当 '+input.staff_id:'対象 '+input.shift_id+'／全区間 '+input.segments.length+'件','muted'));
- if(mode==='cancel')content.append(el('p',(input.operation==='cancel'?'取消':'論理削除')+'　対象 '+input.shift_id));
- if(mode==='batch')content.append(el('p',input.items.length+'件の案。選択ごとの処理結果は正式Web画面で確認してください。'));
- if(!proposalResult||proposalResult.status==='confirmation_required')content.append(el('p','案の作成だけでは変更されません。本人が対象と内容を正規Web画面で確認してください。'),link(proposal.url,'CareRecordで本人確認'));
- if(proposalResult?.status===m.done)content.append(el('p','対象 '+proposalResult.shift_id+'／Google：'+sync(proposalResult.google_sync_status)));
+ const m=modes[mode];content.append(el('h2',mode==='batch'&&proposalResult?'一括変更の結果':proposalResult?.status===m.done?operationLabel()+'済み':proposalResult?.status==='expired'?'案の期限切れ':proposalResult?.status==='changed'?'対象変更':operationLabel()+'の本人確認待ち'));
+ if(mode==='create'||mode==='update')content.append(el('p',format(input.start_at)+' 〜 '+format(input.end_at)),el('p',mode==='create'?'利用者 '+input.client_id+(array(input.segments)?'／全区間 '+input.segments.length+'件':'／担当 '+input.staff_id):'対象 '+input.shift_id+'／全区間 '+input.segments.length+'件','muted'));
+ if(mode==='cancel')content.append(el('p',(input.operation==='cancel'?'取消':input.operation==='restore'?'復元':'論理削除')+'　対象 '+input.shift_id));
+ if(mode==='batch'){
+  content.append(el('p',input.items.length+'件の案。選択された対象だけが正式処理されます。'));
+  if(proposalResult?.items)for(const r of proposalResult.items){const row=el('div',undefined,'row'),attempt=({not_attempted:'一括未選択・未試行',updated:'更新成功',shift_conflict:'重複により更新不可',proposal_changed:'対象変更により更新不可',proposal_expired:'期限切れにより更新不可'})[r.last_attempt_status]??'過去の実行結果未取得';const current=({updated:'更新済み',confirmation_required:'本人確認待ち',expired:'期限切れ',changed:'対象変更'})[r.state];row.append(el('p','対象 '+r.shift_id),el('p','直近結果：'+attempt),el('p','現在：'+current+(r.state==='updated'?'／Google：'+sync(r.google_sync_status):''),'muted'));content.append(row)}
+ }
+ if(mode==='batch'||!proposalResult||proposalResult.status==='confirmation_required')content.append(el('p','案の作成だけでは変更されません。本人が対象と内容を正規Web画面で確認してください。'),link(proposal.url,'CareRecordで本人確認'));
+ if(mode!=='batch'&&proposalResult?.status===m.done)content.append(el('p','対象 '+proposalResult.shift_id+'／Google：'+sync(proposalResult.google_sync_status)));
  if(m.tool){const b=btn('処理結果を確認',readResult);b.disabled=busy||!cap.serverTools;content.append(b)}
 }
 function render(){if(disposed)return;content.replaceChildren();if(mode==='list'&&page){selected?renderDetail():renderList()}else if(proposal)renderProposal()}
@@ -106,11 +110,17 @@ function readAvailability(){return perform(async()=>{candidates=null;comparison=
  if(!array(got.candidates)||got.candidates.length>50||got.limit!==50||got.offset!==0||typeof got.has_more!=='boolean'||!array(got.unverified)||!got.unverified.every(x=>typeof x==='string')||!got.candidates.every(s=>uuid(s.staff_id)&&typeof s.name==='string'&&typeof s.overlap==='boolean'&&typeof s.assigned_to_client==='boolean'&&s.status===(s.overlap?'overlap':'needs_confirmation')))throw 0;candidates=got;say('権限内の候補を取得しました。')})}
 function readComparison(s){return perform(async()=>{comparison=null;const start=windowStart+':00+09:00',end=windowEnd+':00+09:00';const got=await tool('propose_shift_change',{organization_id:input.organization_id,shift_id:selected.id,staff_id:s.staff_id,start_at:start,end_at:end}),p=got.proposal;
  if(!p||!same(p.shift_id,selected.id)||!same(p.before?.id,selected.id)||!same(p.before?.organization_id,input.organization_id)||Date.parse(p.before.start_at)!==Date.parse(selected.start_at)||Date.parse(p.before.end_at)!==Date.parse(selected.end_at)||!same(p.proposal?.staff_id,s.staff_id)||Date.parse(p.proposal.start_at)!==Date.parse(start)||Date.parse(p.proposal.end_at)!==Date.parse(end)||typeof p.overlap!=='boolean'||p.status!==(p.overlap?'overlap':'needs_confirmation')||!array(p.unverified)||!p.unverified.every(x=>typeof x==='string'))throw 0;comparison={name:s.name,value:p};say('変更候補を比較しました。確定はまだ行っていません。')})}
-function readResult(){return perform(async()=>{const m=modes[mode],got=await tool(m.tool,{organization_id:input.organization_id,proposal_id:proposal.id}),r=got.result;
+function readResult(){return perform(async()=>{const m=modes[mode];
+ if(mode==='batch'){
+  const got=await tool(m.tool,{organization_id:input.organization_id,batch_id:proposal.id}),r=got.result;
+  if(!r||!same(r.batch_id,proposal.id)||r.count!==input.items.length||!array(r.items)||r.items.length!==input.items.length||new Set(r.items.map(x=>x.proposal_id?.toLowerCase())).size!==r.items.length||!r.items.every((x,i)=>x.position===i+1&&same(x.shift_id,input.items[i].shift_id)&&uuid(x.proposal_id)&&['updated','confirmation_required','expired','changed'].includes(x.state)&&[null,'not_attempted','updated','shift_conflict','proposal_changed','proposal_expired'].includes(x.last_attempt_status)))throw 0;
+  proposalResult=r;say('選択ごとの処理結果を取得しました。');return
+ }
+ const got=await tool(m.tool,{organization_id:input.organization_id,proposal_id:proposal.id}),r=got.result;
  if(r?.status==='confirmation_required'){proposalResult=r;say('本人確認待ちです。まだ反映されていません。');return}
  if(r?.status==='expired'||r?.status==='changed'){proposalResult=r;say(r.status==='expired'?'案の期限が切れました。':'対象が変更されました。案はそのまま再送しないでください。',true);return}
  if(r?.status!==m.done||!uuid(r.shift_id)||(mode!=='create'&&!same(r.shift_id,input.shift_id))||(mode==='cancel'&&r.operation!==input.operation))throw 0;
- proposalResult=r;say('正式処理の結果：'+m.label+'済み。Google：'+sync(r.google_sync_status));})}
+ proposalResult=r;say('正式処理の結果：'+operationLabel()+'済み。Google：'+sync(r.google_sync_status));})}
 window.addEventListener('message',e=>{
  if(disposed||e.source!==window.parent||e.data?.jsonrpc!=='2.0'||(host!==null&&host!==e.origin))return;const m=e.data;
  if(m.id!==undefined&&!m.method&&outstanding.has(m.id)){const p=outstanding.get(m.id);outstanding.delete(m.id);clearTimeout(p.timer);if(!ready)host=e.origin;m.error?p.reject():p.resolve(m.result);return}
@@ -118,7 +128,7 @@ window.addEventListener('message',e=>{
  if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;outstanding.forEach(p=>{clearTimeout(p.timer);p.reject()});outstanding.clear();input=null;query=null;page=null;selected=null;template=null;candidates=null;comparison=null;proposal=null;proposalResult=null;content.replaceChildren();say('表示を終了しました。');return}
  if(m.method==='ping'&&m.id!==undefined){send({id:m.id,result:{}});return}
  if(m.method==='ui/notifications/tool-input'&&!input){const a=m.params?.arguments;const k=getMode(a);if(k){input=a;mode=k}else say('操作条件を確認できません。',true);return}
- if(m.method==='ui/notifications/tool-result'&&!page&&!proposal){const q=m.params?.structuredContent;if(!input||!q||m.params?.isError){say('取得できません。',true);return}if(mode==='list'){if(!validPage(q,input)){say('取得できません。正常な0件とは異なります。',true);return}page=q;query=input;say('シフトを選択してください。')}else{const m=modes[mode],id=mode==='batch'?q.batch_id:q.proposal_id;if(q.status!=='confirmation_required'||!uuid(id)||(mode==='batch'&&q.count!==input.items.length)){say('案を確認できません。自動で再送しません。',true);return}proposal={id,url:exactReview(q.review_url,m.path,id)};say('本人確認前の案です。')}render()}
+ if(m.method==='ui/notifications/tool-result'&&!page&&!proposal){const q=m.params?.structuredContent;if(!input||!q||m.params?.isError){say('取得できません。',true);return}if(mode==='list'){if(!validPage(q,input)){say('取得できません。正常な0件とは異なります。',true);return}page=q;query=input;say('シフトを選択してください。')}else{const m=modes[mode],id=mode==='batch'?q.batch_id:q.proposal_id;if(q.status!=='confirmation_required'||!uuid(id)||(mode==='batch'&&q.count!==input.items.length)||(mode==='create'&&array(input.segments)&&q.segment_count!==input.segments.length)){say('案を確認できません。自動で再送しません。',true);return}proposal={id,url:exactReview(q.review_url,m.path,id)};say('本人確認前の案です。')}render()}
 });
 (async()=>{if(window.parent===window){say('会話内でご利用ください。',true);return}try{const r=await request('ui/initialize',{appInfo:{name:'CareRecord shift work',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'});if(r?.protocolVersion!=='2026-01-26')throw 0;cap=r.hostCapabilities??{};ready=true;send({method:'ui/notifications/initialized',params:{}});if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:Math.ceil(document.body.scrollHeight)}})).observe(document.body)}catch{say('このホストでは操作できません。会話とCareRecordをご利用ください。',true)}})();
 </script></html>`;

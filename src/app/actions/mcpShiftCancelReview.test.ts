@@ -11,10 +11,10 @@ it('requires an authenticated user and a valid proposal identifier', async () =>
   expect((await getMcpShiftCancelReview('invalid')).ok).toBe(false);
   expect(mocks.rpc).not.toHaveBeenCalled();
 });
-it.each([['cancel', 'sync'], ['soft_delete', 'delete']] as const)('syncs a newly committed %s operation', async (operation, action) => {
+it.each([['cancel', 'sync'], ['restore','sync'], ['soft_delete', 'delete']] as const)('syncs a newly committed %s operation', async (operation, action) => {
   mocks.rpc.mockResolvedValueOnce({ data: { status: 'updated', operation, shift_id: id, organization_id: id, newly_updated: true }, error: null })
     .mockResolvedValueOnce({ data: { status: 'updated', operation, shift_id: id, google_sync_status: 'failed' }, error: null });
-  expect(await confirmMcpShiftCancel(id)).toEqual({ ok: true, data: { operation, googleSyncStatus: 'failed' } });
+  expect(await confirmMcpShiftCancel(id)).toEqual({ ok: true, data: { operation, shiftId: id, googleSyncStatus: 'failed' } });
   expect(mocks.sync).toHaveBeenCalledWith(id, id, action);
 });
 it('does not repeat sync after an idempotent confirmation', async () => {
