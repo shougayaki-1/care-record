@@ -148,7 +148,7 @@ revoke all on function private.mcp_admin_attendance_reason(text) from public,ano
 
 create function public.read_mcp_admin_attendance(p_org uuid,p_staff uuid,p_start date,p_end date,p_section text)
 returns jsonb language plpgsql volatile security definer set search_path='' set timezone='UTC' as $$
-declare result jsonb:='[]'; fact jsonb; d date;
+declare result jsonb:='[]'::jsonb; fact jsonb; d date;
 begin
  if p_staff is null or p_section is null or p_section not in ('actuals','closing','recalculation')
     or not coalesce(isfinite(p_start) and isfinite(p_end) and p_start>='1001-01-01' and p_end<='9999-01-01'
