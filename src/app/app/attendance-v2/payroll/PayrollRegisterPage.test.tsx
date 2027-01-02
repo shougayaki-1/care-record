@@ -454,6 +454,65 @@ describe('給与台帳と勤務原本', () => {
     expect(screen.queryByLabelText('照会用ID')).toBeNull();
   });
 
+  it('retains an unknown individual request through close, another contract and filter return', async () => {
+    go(payrollHref(locationForRow));
+    mock.target.mockImplementation(async (_organization, selection) => ok(selection.contractId===other.contractId
+      ? {...target,state:'reviewed',canPublish:false,history:[]} : target));
+    mock.apply.mockRejectedValue(new Error('connection interrupted'));
+    const view=render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('button',{name:'本人に公開'}));
+    await screen.findByRole('button',{name:'結果を確認したので続ける'});
+    const request=mock.apply.mock.calls[0][1].request;
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    expect(screen.getByRole('button',{name:'本人に公開'})).toHaveProperty('disabled',true);
+    fireEvent.click(screen.getByRole('button',{name:'一覧へ戻る'}));
+    view.rerender(<PayrollRegisterPage />);
+    expect((await screen.findByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    // Open the other contract using its existing exact navigation coordinate.
+    go(payrollHref({...scope,row:rowKey(other),filter:periodKey(other),statement:undefined}));
+    view.rerender(<PayrollRegisterPage />);
+    expect(await screen.findByRole('button',{name:'給与を確定'})).toBeTruthy();
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    // Filtering to another staff hides the coordinate, returning restores it.
+    go(payrollHref({...scope,staff:missing.staffId}));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.queryByLabelText('照会用ID')).toBeNull();
+    go(payrollHref(locationForRow));
+    view.rerender(<PayrollRegisterPage />);
+    await screen.findByRole('button',{name:'本人に公開'});
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    expect(screen.getByRole('button',{name:'本人に公開'})).toHaveProperty('disabled',true);
+    expect(mock.apply).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button',{name:'結果を確認したので続ける'}));
+    expect(screen.getByRole('button',{name:'本人に公開'})).toHaveProperty('disabled',false);
+    expect(mock.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the unknown batch request and prevents a fresh selection until explicit resolution', async () => {
+    go(payrollHref({...scope,status:'finalized'}));
+    mock.register.mockResolvedValue(ok({enabled:true,rows:[row]}));
+    mock.apply.mockRejectedValue(new Error('connection interrupted'));
+    const view=render(<PayrollRegisterPage />);
+    fireEvent.click(await screen.findByRole('checkbox',{name:'一括公開に選択'}));
+    fireEvent.click(await screen.findByRole('button',{name:'選択した1件を公開'}));
+    const field=await screen.findByLabelText('照会用ID');
+    const request=mock.apply.mock.calls[0][1].request;
+    expect((field as HTMLInputElement).value).toBe(request);
+    expect(screen.queryByRole('checkbox',{name:'一括公開に選択'})).toBeNull();
+    fireEvent.click(await screen.findByTestId('payroll-open-detail'));
+    view.rerender(<PayrollRegisterPage />);
+    await screen.findByRole('button',{name:'本人に公開'});
+    expect(screen.getByRole('button',{name:'本人に公開'})).toHaveProperty('disabled',true);
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    fireEvent.click(screen.getByRole('button',{name:'一覧へ戻る'}));
+    view.rerender(<PayrollRegisterPage />);
+    expect(screen.queryByRole('checkbox',{name:'一括公開に選択'})).toBeNull();
+    expect((screen.getByLabelText('照会用ID') as HTMLInputElement).value).toBe(request);
+    fireEvent.click(screen.getByRole('button',{name:'結果を確認したので続ける'}));
+    expect(await screen.findByRole('checkbox',{name:'一括公開に選択'})).toBeTruthy();
+    expect(mock.apply).toHaveBeenCalledTimes(1);
+  });
+
   it('reports the batch result when releasing a statement removes it from the status filter', async () => {
     go(payrollHref({ ...scope, status: 'finalized' }));
     mock.register.mockResolvedValueOnce(ok({ enabled: true, rows: [row] }))
