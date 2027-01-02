@@ -1,0 +1,645 @@
+{
+  "total": 128,
+  "checks": [
+    {
+      "engine": "chromium",
+      "check": "approval ineligible fixed",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "quality detail",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "approval select eligible only",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "fixed selected approval proposal",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "remand only approved records",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "required shared remand reason",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "fixed selected remand proposal",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "Web fallback",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "cancel does not execute",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "Web mock result",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "stale confirm denied",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "revoked confirm denied",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "unknown no resubmit",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "lookup returns outcome",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "edit shift candidate",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "candidate snapshot",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "individual shift outcomes",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "closing blocker",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "closing source reason",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "closing distinct ready fixture",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "closing conditional Apps mock",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "payroll missing contract no fabricated number",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "payroll result not finalized",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "own calendar detail",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "retain selected day across view",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "own month empty",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "own text same empty month",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "own link context mock",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "known aggregate excludes missing",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "period filter",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "metric filter",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "report marked analytical",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "non-ui fallback",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "planned text same metric and period",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "actual text same missing values",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 1280 approval (1280)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 1280 own (1280)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 1280 closing (1280)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 1280 payroll (1280)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 1280 shift (1280)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 1280 stats (1280)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 820 approval (820)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 820 own (820)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 820 closing (820)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 820 payroll (820)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 820 shift (820)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 820 stats (820)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 390 approval (390)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 390 own (390)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 390 closing (390)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 390 payroll (390)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 390 shift (390)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 390 stats (390)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 320 approval (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 320 own (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 320 closing (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 320 payroll (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 320 shift (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no overflow 320 stats (320)",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings sample generates",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings rejected input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings blank input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "settings changed input cannot preview old candidate",
+      "ok": true
+    },
+    {
+      "engine": "chromium",
+      "check": "no page errors",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "approval ineligible fixed",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "quality detail",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "approval select eligible only",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "fixed selected approval proposal",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "remand only approved records",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "required shared remand reason",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "fixed selected remand proposal",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "Web fallback",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "cancel does not execute",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "Web mock result",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "stale confirm denied",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "revoked confirm denied",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "unknown no resubmit",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "lookup returns outcome",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "edit shift candidate",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "candidate snapshot",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "individual shift outcomes",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "closing blocker",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "closing source reason",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "closing distinct ready fixture",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "closing conditional Apps mock",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "payroll missing contract no fabricated number",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "payroll result not finalized",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "own calendar detail",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "retain selected day across view",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "own month empty",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "own text same empty month",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "own link context mock",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "known aggregate excludes missing",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "period filter",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "metric filter",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "report marked analytical",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "non-ui fallback",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "planned text same metric and period",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "actual text same missing values",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 1280 approval (1280)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 1280 own (1280)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 1280 closing (1280)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 1280 payroll (1280)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 1280 shift (1280)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 1280 stats (1280)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 820 approval (820)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 820 own (820)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 820 closing (820)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 820 payroll (820)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 820 shift (820)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 820 stats (820)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 390 approval (390)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 390 own (390)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 390 closing (390)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 390 payroll (390)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 390 shift (390)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 390 stats (390)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 320 approval (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 320 own (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 320 closing (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 320 payroll (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 320 shift (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no overflow 320 stats (320)",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings sample generates",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings rejected input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings blank input invalidates previous candidate",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "settings changed input cannot preview old candidate",
+      "ok": true
+    },
+    {
+      "engine": "webkit",
+      "check": "no page errors",
+      "ok": true
+    }
+  ]
+}
