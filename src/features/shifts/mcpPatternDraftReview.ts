@@ -1,7 +1,7 @@
 import { rrulestr } from 'rrule';
 import { buildFloatingDate } from '@/utils/googleSync';
 import { buildPatternRuleString, computeOccurrenceDateTimes, jstDateStrFromOccurrence } from '@/utils/shiftRecurrence';
-import { parseShiftPatternDraft, type ShiftPatternDraft } from '../../../supabase/functions/_shared/mcp-shift-pattern-candidates';
+import { parseShiftPatternDraft, patternDraftRule, type ShiftPatternDraft } from '../../../supabase/functions/_shared/mcp-shift-pattern-candidates';
 
 type Master = { id: string };
 type Catalog = { organizationId: string; clients: Master[]; staffs: Master[]; serviceTypes: Master[]; staffRoles: Master[] };
@@ -30,7 +30,7 @@ export function previewPatternDraft(draft: ShiftPatternDraft, month: string) {
     if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('対象月を確認してください。');
     const [year,m] = month.split('-').map(Number);
     const days = new Date(Date.UTC(year,m,0)).getUTCDate();
-    const rule = rrulestr(buildPatternRuleString(year,m,draft.start_time,`FREQ=WEEKLY;INTERVAL=1;BYDAY=${draft.weekdays.join(',')}`));
+    const rule = rrulestr(buildPatternRuleString(year,m,draft.start_time,patternDraftRule(draft)));
     return rule.between(buildFloatingDate(year,m,1,0,0),buildFloatingDate(year,m,days,23,59),true).map(date => ({
         day:jstDateStrFromOccurrence(date),...computeOccurrenceDateTimes(date.getUTCFullYear(),date.getUTCMonth()+1,date.getUTCDate(),draft.start_time,draft.end_time)
     }));

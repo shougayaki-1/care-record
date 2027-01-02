@@ -13,6 +13,14 @@ export const shiftPatternDraftInput = z.strictObject({
     line:z.number().int().min(1).max(10000),date:z.iso.date(),
     schedule:z.strictObject({client_id:guid,start_time:time,end_time:time,segments:z.array(segment).min(1).max(32)}).nullable(),
   })).min(1).max(100),
+  explicit_patterns:z.array(z.strictObject({
+    baseline_line:z.number().int().min(1).max(10000),member_lines:z.array(z.number().int().min(1).max(10000)).min(1).max(100),
+    weekdays:z.array(z.enum(['SU','MO','TU','WE','TH','FR','SA'])).min(1).max(7),
+    recurrence:z.discriminatedUnion('frequency',[
+      z.strictObject({frequency:z.literal('WEEKLY'),interval:z.union([z.literal(1),z.literal(2),z.literal(3),z.literal(4)]),anchor:z.literal('month_start')}),
+      z.strictObject({frequency:z.literal('MONTHLY'),weeks:z.array(z.number().int().min(1).max(5)).min(1).max(5)}),
+    ]),
+  })).max(20).optional(),
 });
 export function planShiftPatternDrafts(args: z.infer<typeof shiftPatternDraftInput>, appOrigin?:string) {
   const output=draftShiftPatterns(args);

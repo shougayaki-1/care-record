@@ -301,6 +301,12 @@ function ShiftWorkspace({ workspace }: { workspace: ReturnType<typeof useWorkspa
                 {canUseOrgWideTabs && (['fullCalendar', 'byStaff', 'byClient', 'patterns'] as const)
                     .filter(tab => tab !== activeTab).map(tab => <Box key={tab} role="tabpanel" id={'shift-panel-' + tab} aria-labelledby={'shift-tab-' + tab} hidden />)}
                 <Box sx={{ minWidth: 0 }} {...(canUseOrgWideTabs ? { role: 'tabpanel', id: 'shift-panel-' + activeTab, 'aria-labelledby': 'shift-tab-' + activeTab } : {})}>
+                {canUseOrgWideTabs && canCreateShift && month.generationReceipt && <Alert
+                    severity={month.generationReceipt.failed||month.generationReceipt.sync==='unconfirmed'?'warning':'info'}
+                    onClose={month.dismissGenerationReceipt}>
+                    {month.generationReceipt.month} の展開結果：新規 {month.generationReceipt.count}件／更新 {month.generationReceipt.updated}件／手編集保持 {month.generationReceipt.skipped}件／失敗 {month.generationReceipt.failed}件。
+                    Google同期：{month.generationReceipt.sync==='pending'?'処理中':month.generationReceipt.sync==='completed'?'事業所の同期処理完了（個別状態はシフトを確認）':'未確認・保留（連携状況を確認してください）'}。
+                </Alert>}
                 {canUseOrgWideTabs && canCreateShift && month.generationFailures && (
                     <Alert severity="warning" sx={{ mb: 2 }} closeText="閉じる" onClose={month.dismissGenerationFailures}>
                         <Typography variant="subtitle2">

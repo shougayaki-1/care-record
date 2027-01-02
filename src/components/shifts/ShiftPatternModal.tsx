@@ -187,10 +187,10 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
         setClientId(candidate.client_id);
         setStartTime(candidate.start_time);
         setEndTime(candidate.end_time);
-        setFreq('WEEKLY');
-        setIntervalCount(1);
+        setFreq(candidate.recurrence?.frequency??'WEEKLY');
+        setIntervalCount(candidate.recurrence?.frequency==='WEEKLY'?candidate.recurrence.interval:1);
         setSelectedDays(candidate.weekdays);
-        setSelectedWeeks([]);
+        setSelectedWeeks(candidate.recurrence?.frequency==='MONTHLY'?candidate.recurrence.weeks.map(String):[]);
         setAutoAssign(false);
         setSegments(candidate.segments.map(s=>({
             service_type_id:s.service_type_id??'',start_time:s.start_time,end_time:s.end_time,
@@ -315,7 +315,7 @@ export const ShiftPatternModal = ({ open, onClose, onSave, clients, staffs, orga
                             {candidateError&&<Alert severity="warning">{candidateError}</Alert>}
                             {candidate&&<>
                                 <Typography variant="subtitle2">現在の設定 → 候補</Typography>
-                                <Typography variant="body2">{initialData?initialData.start_time.slice(0,5)+'〜'+initialData.end_time.slice(0,5)+' ／ '+initialData.rrule:'新規'} → {candidate.start_time}〜{candidate.end_time}／毎週 {candidate.weekdays.map(d=>DAYS_OF_WEEK.find(w=>w.value===d)?.label??d).join('・')}</Typography>
+                                <Typography variant="body2">{initialData?initialData.start_time.slice(0,5)+'〜'+initialData.end_time.slice(0,5)+' ／ '+initialData.rrule:'新規'} → {candidate.start_time}〜{candidate.end_time}／{candidate.recurrence?.frequency==='MONTHLY'?'毎月 第'+candidate.recurrence.weeks.join('・')+'週':(candidate.recurrence?.interval??1)===1?'毎週':candidate.recurrence?.interval+'週間に1回（各月初起点）'} {candidate.weekdays.map(d=>DAYS_OF_WEEK.find(w=>w.value===d)?.label??d).join('・')}</Typography>
                                 {initialData?.shift_pattern_segments?.map((seg,i)=><Typography key={seg.id} variant="body2" color="text.secondary">現在の区間 {i+1}：{seg.start_time.slice(0,5)}〜{seg.end_time.slice(0,5)}／{seg.shift_pattern_segment_staffs.map(st=>(staffs.find(s=>s.id===st.staff_id)?.name??st.staff_id)+(st.staff_role_id?'（'+(staffRoles.find(r=>r.id===st.staff_role_id)?.name??'役割名未取得')+'）':'')).join('、')}</Typography>)}
                                 {candidate.segments.map((seg,i)=><Typography key={i} variant="body2">候補の区間 {i+1}：{seg.start_time}〜{seg.end_time}／{seg.service_type_id?(serviceTypes.find(t=>t.id===seg.service_type_id)?.name??'サービス名未取得')+'／':''}{seg.staffs.map(st=>(staffs.find(s=>s.id===st.staff_id)?.name??st.staff_id)+(st.staff_role_id?'（'+(staffRoles.find(r=>r.id===st.staff_role_id)?.name??'役割名未取得')+'）':'')).join('、')}</Typography>)}
                                 {targetMonth&&<Typography variant="body2">{targetMonth} の暦日出現：{candidatePreview.length}件（{candidatePreview.map(x=>x.day.slice(8)).join('、')}日）。新規登録件数ではありません。</Typography>}

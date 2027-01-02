@@ -36,3 +36,17 @@ describe('MCP shift pattern candidates',()=>{
   expect(()=>importPatternDraft(JSON.stringify(draft),{...catalog,organizationId:staff})).toThrow();
  });
 });
+
+it('accepts explicit month-start biweekly and nth-weekday rules only with supplied evidence and matches the canonical preview',()=>{
+ for(const [recurrence,expected] of [
+   [{frequency:'WEEKLY',interval:2,anchor:'month_start'},['2027-01-03','2027-01-17','2027-01-31']],
+   [{frequency:'MONTHLY',weeks:[1,3]},['2027-01-03','2027-01-17']],
+ ] as const){
+  const got=draftShiftPatterns({organization_id:org,month,rows:[row(1,'2027-01-03'),row(2,'2027-01-17'),row(3,'2027-01-10')],
+    explicit_patterns:[{baseline_line:1,member_lines:[1,2,3],weekdays:['SU'],recurrence:recurrence.frequency==='MONTHLY'?{...recurrence,weeks:[...recurrence.weeks]}:{...recurrence}}]});
+  const candidate=got.candidates[0];
+  expect(candidate.occurrence_days).toEqual(expected);
+  expect(candidate.exceptions[0]).toMatchObject({line:3,changed_fields:['recurrence']});
+  expect(previewPatternDraft(importPatternDraft(JSON.stringify(candidate.draft),catalog),month).map(x=>x.day)).toEqual(expected);
+ }
+});
