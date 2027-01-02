@@ -11,7 +11,7 @@ export function importReceiptHtml(appOrigin: string | undefined): string {
 <title>AI取込の受付結果</title>
 <style>
 :root{color-scheme:light;font:14px/1.55 system-ui,sans-serif;color:var(--color-text-primary,#202124);background:var(--color-background-primary,#fff)}
-*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:19px;font-weight:600;margin:0 0 8px}h2{font-size:15px;margin:0}p{margin:8px 0}.row{padding:12px 0;border-top:1px solid var(--color-border-secondary,#dadce0);overflow-wrap:anywhere}small,.muted{color:var(--color-text-secondary,#5f6368)}button{font:inherit;min-height:44px;border:1px solid var(--color-border-primary,#80868b);border-radius:999px;padding:8px 16px;color:inherit;background:transparent;cursor:pointer}button.primary{color:var(--color-text-inverse,#fff);background:var(--color-background-inverse,#2255cc);border-color:transparent}button:focus-visible,textarea:focus-visible{outline:3px solid var(--color-ring-info,#2255cc);outline-offset:3px}textarea{display:block;width:100%;font:inherit;color:inherit;background:transparent;min-height:44px;border-radius:12px;padding:8px;border:1px solid var(--color-border-primary,#80868b);resize:vertical}ul{padding-inline-start:24px}button:disabled{opacity:.5;cursor:default}
+*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:19px;font-weight:600;margin:0 0 8px}h2{font-size:15px;margin:0 0 8px}h3{font-size:14px;font-weight:600;margin:0}p{margin:8px 0}.row{padding:12px 0;border-top:1px solid var(--color-border-secondary,#dadce0);overflow-wrap:anywhere}small,.muted{color:var(--color-text-secondary,var(--color-text-primary,#5f6368))}button{font:inherit;min-height:44px;border:1px solid var(--color-border-primary,#80868b);border-radius:999px;padding:8px 16px;color:inherit;background:transparent;cursor:pointer}button.primary{color:var(--color-text-inverse,#fff);background:var(--color-background-inverse,#2255cc);border-color:transparent}button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--color-ring-info,#2255cc);outline-offset:3px}textarea{display:block;width:100%;font:inherit;color:inherit;background:transparent;min-height:44px;border-radius:12px;padding:8px;border:1px solid var(--color-border-primary,#80868b);resize:vertical}ul{padding-inline-start:24px;margin:8px 0}li+li{margin-top:8px}button:disabled{opacity:.5;cursor:default}.overview{display:flex;gap:12px 24px;flex-wrap:wrap;padding:8px 0}.metric{min-width:80px}.metric strong{font-size:24px;font-weight:600;display:block;line-height:1.2}.metric small{display:block;margin-top:4px}.next{padding:6px 0 12px}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.group{margin-top:16px}.group h2{margin:0}.row h3{overflow-wrap:anywhere}.row:last-child{border-bottom:1px solid var(--color-border-secondary,#dadce0)}summary{min-height:44px;display:flex;align-items:center;gap:6px;font:inherit;cursor:pointer;overflow-wrap:anywhere;color:var(--color-text-secondary,var(--color-text-primary,#5f6368));list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:"▸";flex-shrink:0}details[open]>summary::before{content:"▾"}.copy{width:100%}.copy p{margin:0 0 6px}.question{font-weight:500}.row p{overflow-wrap:anywhere}.status-note{margin-top:0}.warning{font-weight:500}@media(max-width:420px){body{padding:12px}.actions button{flex:1 1 auto}.overview{gap:8px 16px}.metric strong{font-size:22px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style><main><h1>AI取込の受付結果</h1><p id="notice" role="status" aria-live="polite">結果を確認しています…</p><section id="view"></section></main>
 <script>
 'use strict';
@@ -25,31 +25,75 @@ function safeLink(raw){try{const u=new URL(raw);return origin&&u.origin===origin
 let hostOrigin=null,ready=false,disposed=false,finished=false,capabilities={},pending=new Map(),seq=0,inputIds=null;
 function send(p){if(!disposed)window.parent.postMessage({jsonrpc:'2.0',...p},hostOrigin&&hostOrigin!=='null'?hostOrigin:'*')}
 function request(method,params){return new Promise((resolve,reject)=>{const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(new Error('timeout'))},15000);pending.set(id,{resolve,reject,timer});send({id,method,params})})}
-function context(c){const vars=c?.styles?.variables;if(!vars||typeof vars!=='object')return;const keys=['--color-background-primary','--color-text-primary','--color-text-secondary','--color-background-inverse','--color-text-inverse','--color-border-primary','--color-border-secondary','--color-ring-info'];const ok=k=>typeof vars[k]==='string'&&CSS.supports('color',vars[k]);const base=ok(keys[0])&&ok(keys[1]);document.documentElement.style.colorScheme=base&&c.theme==='dark'?'dark':'light';for(const k of keys){document.documentElement.style.removeProperty(k);if(base&&ok(k)&&(!k.endsWith('-inverse')||ok(keys[3])&&ok(keys[4])))document.documentElement.style.setProperty(k,vars[k])}}
+const hostColorKeys=['--color-background-primary','--color-text-primary','--color-text-secondary','--color-background-inverse','--color-text-inverse','--color-border-primary','--color-border-secondary','--color-ring-info'];
+let hostTheme='light',hostColors={};
+function context(c){
+ if(c?.theme==='dark'||c?.theme==='light')hostTheme=c.theme;
+ if(c?.styles?.variables&&typeof c.styles.variables==='object')hostColors=c.styles.variables;
+ const ok=k=>typeof hostColors[k]==='string'&&CSS.supports('color',hostColors[k]),base=ok(hostColorKeys[0])&&ok(hostColorKeys[1]),inverse=ok(hostColorKeys[3])&&ok(hostColorKeys[4]);
+ const style=document.documentElement.style;style.colorScheme=base?hostTheme:'light';
+ for(const k of hostColorKeys){style.removeProperty(k);if(base&&ok(k)&&(!k.endsWith('-inverse')||inverse))style.setProperty(k,hostColors[k])}
+}
 function unknown(){finished=true;view.replaceChildren();notice.textContent='受付結果を確認できません。正式記録の有無は不明です。自動で再送せず、CareRecordで確認してください。'}
 function render(result){
  const rows=Array.isArray(result?.items)?result.items:result?[result]:[];
  if(!rows.length||rows.length>10||!rows.every(valid)||(Array.isArray(result.items)&&(!rows.every(r=>uuid(r.request_id)&&(!['submitted','already_processed'].includes(r.status)||typeof r.replayed==='boolean'&&(r.status!=='already_processed'||r.replayed)))||new Set(rows.map(r=>r.request_id.toLowerCase())).size!==rows.length||(inputIds!==null&&(inputIds.length!==rows.length||rows.some((r,i)=>r.request_id.toLowerCase()!==inputIds[i])))))){unknown();return}
  finished=true;
- const n=rows.filter(x=>x.status==='submitted'&&x.replayed!==true).length;
- const replayed=rows.filter(x=>x.status==='submitted'&&x.replayed===true).length;
+ const indexed=rows.map((r,i)=>({r,i}));
+ const accepted=indexed.filter(({r})=>r.status==='submitted');
+ const unsent=indexed.filter(({r})=>!['submitted','already_processed'].includes(r.status));
+ const processed=indexed.filter(({r})=>r.status==='already_processed');
+ const n=accepted.filter(({r})=>r.replayed!==true).length, replayed=accepted.length-n, toReview=unsent.length+processed.length;
  notice.textContent=n+'件の候補受付を確認しました。'+(replayed?'以前の受付を'+replayed+'件再確認しました。':'')+'正式記録の作成・承認はこの画面では行いません。';
- for(const [i,r] of rows.entries()){
-  const row=el('article',undefined,'row');row.append(el('h2',(i+1)+'件目　'+(r.status==='submitted'&&r.replayed===true?'以前の候補受付を再確認':statuses[r.status])));
-  if(r.candidate_id&&uuid(r.candidate_id))row.append(el('p','候補ID：'+r.candidate_id,'muted'));
-  if(r.request_id&&uuid(r.request_id))row.append(el('small','再試行ID：'+r.request_id));
-  if(r.status==='needs_clarification'){const list=el('ul');for(const q of r.questions){const li=el('li',q.question);li.append(el('p',q.options.join('／')+'／自由記入','muted'));list.append(li)}row.append(list,el('p','原本を確認し、会話で回答してください。「このまま送信」は候補受付のみです。'))}
+ const overview=el('div',undefined,'overview');
+ for(const [value,label] of [[toReview,'要対応'],[accepted.length,'受付確認済み'],[rows.length,'対象件数']]){
+  const metric=el('div',undefined,'metric');metric.append(el('strong',value+'件'),el('small',label));overview.append(metric);
+ }
+ view.append(overview);
+ const next=el('section',undefined,'next');
+ if(toReview){next.append(el('h2','次にすること'));if(unsent.length)next.append(el('p','未送信 '+unsent.length+'件：追加の質問に会話で回答し、重複の可能性は原本で確認してください。'));if(processed.length)next.append(el('p','以前の処理 '+processed.length+'件：正式記録の結果は未確認です。確認せず再送しないでください。'))}
+ const link=safeLink(result.review_url),canReview=link&&(accepted.length||processed.length);
+ if(canReview){
+  if(!toReview)next.append(el('h2','次にすること'));
+  const act=el('div',undefined,'actions');
+  const copy=el('details',undefined,'copy');copy.open=!capabilities.openLinks;
+  copy.append(el('summary','正規URLを表示・コピー'));
+  const field=el('textarea');field.readOnly=true;field.rows=2;field.value=link;field.setAttribute('aria-label','原本確認の正規URL');copy.append(field);
+  if(capabilities.openLinks){
+   const b=el('button','CareRecordで原本と照合','primary');b.type='button';
+   b.onclick=async()=>{b.disabled=true;try{const r=await request('ui/open-link',{url:link});if(r?.isError)throw new Error('rejected')}catch{if(!disposed){notice.textContent='リンクを開けません。下のURLをコピーして開いてください。';copy.open=true;if(document.activeElement===b||document.activeElement===document.body){field.focus();field.select()}}}finally{b.disabled=false}};
+   act.append(b);
+  }
+  next.append(act,copy,el('p','管理者はMCPで選択した事業所に切り替え、確認した候補だけを承認してください。','muted'));
+ }else if(accepted.length||processed.length){if(!toReview)next.append(el('h2','次にすること'));next.append(el('p','CareRecordで事業所と原本を確認してください。正規リンクを取得できません。'))}
+ if(next.childNodes.length)view.append(next);
+ function receiptRow(r,i){
+  const row=el('article',undefined,'row');
+  row.append(el('h3',(i+1)+'件目　'+(r.status==='submitted'&&r.replayed===true?'以前の候補受付を再確認':statuses[r.status])));
+  if(r.status==='needs_clarification'){
+   const list=el('ul');for(const q of r.questions){const li=el('li');li.append(el('span',q.question,'question'));if(q.options.length)li.append(el('p',q.options.join('／')+'／自由記入','muted'));else li.append(el('p','自由記入','muted'));list.append(li)}
+   row.append(list,el('p','原本を確認し、会話で回答してください。「このまま送信」は候補受付のみです。'));
+  }
   if(r.status==='possible_duplicate')row.append(el('p','原本を照合し、重複ではないと本人が確認するまで送信しないでください。'));
   if(r.status==='already_processed')row.append(el('p','候補の処理歴です。正式作成済みとは限りません。管理者がCareRecordで確認してください。'));
-  view.append(row);
+  if(['request_conflict','invalid_input','limit_reached'].includes(r.status))row.append(el('p','内容と再試行IDを会話で確認してください。結果不明のまま再送しないでください。'));
+  if((r.candidate_id&&uuid(r.candidate_id))||(r.request_id&&uuid(r.request_id))){
+   const ids=el('details'),idSummary=el('summary','照会用ID');idSummary.setAttribute('aria-label',(i+1)+'件目の照会用ID');ids.append(idSummary);
+   if(r.candidate_id&&uuid(r.candidate_id))ids.append(el('p','候補ID：'+r.candidate_id,'muted'));
+   if(r.request_id&&uuid(r.request_id))ids.append(el('p','再試行ID：'+r.request_id,'muted'));
+   row.append(ids);
+  }
+  return row;
  }
- view.append(el('p',Array.isArray(result.items)?'送信済みの再確認は同じ再試行IDと内容で行います。結果不明のまま別のIDで再送しないでください。':'結果が不明な場合は「自分の履歴」で確認し、確認せずに再送しないでください。','muted'));
- const link=safeLink(result.review_url);
- if(link&&(n||replayed||rows.some(r=>r.status==='already_processed'))){
-  view.append(el('p','管理者はMCPで選択した事業所に切り替え、原本と照合し、確認した候補だけを承認してください。'));
-  if(capabilities.openLinks){const b=el('button','CareRecordで原本と照合','primary');b.type='button';b.onclick=async()=>{b.disabled=true;try{const r=await request('ui/open-link',{url:link});if(r?.isError)throw new Error('rejected')}catch{notice.textContent='リンクを開けません。下のURLをコピーして開いてください。'}finally{b.disabled=false}};view.append(b)}
-  const field=el('textarea');field.readOnly=true;field.rows=2;field.value=link;field.setAttribute('aria-label','原本確認の正規URL');view.append(el('p','ブラウザで開く場合の正規URL','muted'),field);
+ const groups=[['未送信・確認が必要',unsent],['以前の処理・結果未確認',processed],['受付確認済み',accepted]];
+ for(const [label,entries] of groups){
+  if(!entries.length)continue;
+  const group=el('section',undefined,'group');group.append(el('h2',label+' '+entries.length+'件'));
+  for(const {r,i} of entries)group.append(receiptRow(r,i));
+  view.append(group);
  }
+ const noticeBlock=el('details');noticeBlock.append(el('summary','再確認・再送時の注意'),el('p',Array.isArray(result.items)?'送信済みの再確認は同じ再試行IDと内容で行います。結果不明のまま別のIDで再送しないでください。':'結果が不明な場合は「自分の履歴」で確認し、確認せずに再送しないでください。','muted'));
+ view.append(el('p','結果が不明なまま新しいIDで再送しないでください。','warning'),noticeBlock);
 }
 window.addEventListener('message',e=>{
  if(disposed||e.source!==window.parent||(hostOrigin!==null&&e.origin!==hostOrigin)||e.data?.jsonrpc!=='2.0')return;

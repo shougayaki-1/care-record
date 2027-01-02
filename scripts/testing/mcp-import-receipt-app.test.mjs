@@ -13,7 +13,7 @@ const result = { items:[
 test('receipt through synthetic sandbox host: partial batch, uncertain outcome, and origin-bound handoff',async t=>{
   const browser=await chromium.launch({headless:true});
   t.after(()=>browser.close());
-  for(const mode of ['normal','noopen','foreign','error','invalid','single','replay','correlation']) await t.test(mode,async()=>{
+  for(const mode of ['normal','mobile','dark','linkdenied','noopen','foreign','error','invalid','single','replay','correlation']) await t.test(mode,async()=>{
     const page=await browser.newPage({viewport:{width:mode==='normal'?1280:390,height:900}});
     try{
       await page.route('**/*',r=>r.abort());
@@ -25,13 +25,13 @@ test('receipt through synthetic sandbox host: partial batch, uncertain outcome, 
         window.addEventListener('message',e=>{
           if(e.source!==f.contentWindow)return;
           const m=e.data;
-          if(m.method==='ui/initialize')send({id:m.id,result:{protocolVersion:'2026-01-26',hostCapabilities:mode==='noopen'?{}:{openLinks:{}},hostContext:{}}});
+          if(m.method==='ui/initialize')send({id:m.id,result:{protocolVersion:'2026-01-26',hostCapabilities:mode==='noopen'?{}:{openLinks:{}},hostContext:mode==='dark'?{theme:'dark',styles:{variables:{'--color-background-primary':'#252525','--color-text-primary':'#fafafa','--color-text-secondary':'#bdbdbd','--color-background-inverse':'#d5d5d5','--color-text-inverse':'#202020'}}}:{}}});
           if(m.method==='ui/notifications/initialized'){
             const value=mode==='foreign'?{...result,review_url:'https://foreign.invalid/app/ai-candidates'}:mode==='invalid'?{...result,items:[{status:'approved'}]}:mode==='replay'?{...result,items:result.items.map((r,i)=>i===0?{...r,replayed:true}:r)}:mode==='correlation'?{...result,items:result.items.slice(0,-1)}:mode==='single'?{status:'submitted',candidate_id:result.items[0].candidate_id,review_url:url}:result;
             if(mode!=='single')send({method:'ui/notifications/tool-input',params:{arguments:{items:result.items.map(r=>({request_id:r.request_id}))}}});
             send({method:'ui/notifications/tool-result',params:mode==='error'?{isError:true}:{structuredContent:value}});
           }
-          if(m.method==='ui/open-link'){window.calls.push(m);send({id:m.id,result:{}})}
+          if(m.method==='ui/open-link'){window.calls.push(m);send({id:m.id,result:mode==='linkdenied'?{isError:true}:{}})}
           if(m.method==='tools/call')window.calls.push(m);
         });
         f.srcdoc=html;
@@ -49,11 +49,34 @@ test('receipt through synthetic sandbox host: partial batch, uncertain outcome, 
           await frame.getByText('以前の候補は処理済み（結果未確認）').waitFor();
           await frame.getByText('重複の可能性・未送信').waitFor();
         }
-        if(mode==='normal'||mode==='single'||mode==='replay'){
-          assert.equal(await frame.getByRole('textbox').inputValue(),url);
+        if(['normal','mobile','dark','linkdenied','single','replay'].includes(mode)){
+          const linkDetails=frame.locator('details.copy');
+          assert.equal(await linkDetails.evaluate(e=>e.open),false);
+          if(mode==='dark')assert.equal(await frame.locator('html').evaluate(e=>getComputedStyle(e).colorScheme),'dark');
+          if(mode==='normal'||mode==='mobile'){
+            const names=await frame.getByRole('heading',{level:3}).allTextContents();
+            assert.deepEqual(names.map(x=>x.slice(0,3)),['2件目','4件目','3件目','1件目']);
+            assert.deepEqual(await frame.locator('.metric strong').allTextContents(),['3件','1件','4件']);
+            assert.equal(await frame.locator('button.primary').evaluate(e=>e.getBoundingClientRect().bottom<700),true);
+            assert.equal(await frame.getByText('再試行ID：'+id(1),{exact:true}).isVisible(),false);
+            const summary=frame.locator('details:not(.copy)>summary').first();
+            await summary.focus();await page.keyboard.press('Enter');
+            assert.equal(await summary.evaluate(e=>e.parentNode.open),true);
+            await summary.press('Enter');
+            assert.equal(await summary.evaluate(e=>e.parentNode.open),false);
+          }
+          assert.equal(await linkDetails.locator('textarea').inputValue(),url);
           await frame.getByRole('button',{name:'CareRecordで原本と照合'}).click();
           await page.waitForFunction(()=>window.calls.length===1);
           assert.equal((await page.evaluate(()=>window.calls))[0].params.url,url);
+          if(mode==='linkdenied'){
+            await frame.getByText(/リンクを開けません/).waitFor();
+            assert.equal(await linkDetails.evaluate(e=>e.open),true);
+            assert.equal(await frame.getByRole('textbox').inputValue(),url);
+          }else{
+            await linkDetails.locator('summary').focus();await page.keyboard.press('Enter');
+            assert.equal(await frame.getByRole('textbox').inputValue(),url);
+          }
         }else if(mode==='noopen'){assert.equal(await frame.getByRole('button').count(),0);assert.equal(await frame.getByRole('textbox').inputValue(),url)}
         else {assert.equal(await frame.getByRole('button').count(),0);assert.equal(await frame.getByRole('textbox').count(),0)}
       }
