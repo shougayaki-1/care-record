@@ -259,8 +259,8 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
       </PageBody>
       {!recordId && canCreateInternalWork &&
         <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} mcpPrefill={mcpPrefill} onSaved={receipt=>{
-          if(receipt&&receipt.organizationId===currentOrg.id)setLastReceipt({organization_id:receipt.organizationId,staff_id:receipt.staffId,
-            request_id:receipt.requestId,scope:currentOrg.role==='owner'?'admin':'own',operation:'internal_create'});
+          setLastReceipt(receipt&&receipt.organizationId===currentOrg.id?{organization_id:receipt.organizationId,staff_id:receipt.staffId,
+            request_id:receipt.requestId,scope:receipt.scope,operation:'internal_create'}:null);
         }} onClose={() => setOpenDialog(false)} />}
     </PageLayout>
   );

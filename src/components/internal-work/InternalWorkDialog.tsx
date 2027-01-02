@@ -41,7 +41,7 @@ export default function InternalWorkDialog({
   organizationId: string;
   staffOptions: InternalWorkStaffOption[];
   onClose: () => void;
-  onSaved?: (receipt?:{organizationId:string;staffId:string;requestId:string;recordId:string}) => void | Promise<void>;
+  onSaved?: (receipt?:{organizationId:string;staffId:string;requestId:string;recordId:string;scope:'own'|'admin'}) => void | Promise<void>;
   mcpPrefill?: boolean;
 }) {
   const { pending: saving, error, errorCause, run, isRunning, attemptKey, finishAttempt } = useAsyncRecordAction(organizationId);
@@ -153,7 +153,7 @@ export default function InternalWorkDialog({
       const idempotencyKey = attemptKey(`internal-work:${organizationId}`, payload);
       const saved=await commitRecordChange(organizationId, () => readActionResult(saveInternalWork({ ...payload, idempotencyKey })));
       if (isCurrent()) {
-        try { await onSaved?.(mcpPrefill&&payload.staffId?{organizationId,staffId:payload.staffId,requestId:idempotencyKey,recordId:saved.id}:undefined); } catch (error) { console.error('Saved internal work callback failed', error); }
+        try { await onSaved?.(mcpPrefill&&payload.staffId&&(saved.receiptScope==='own'||saved.receiptScope==='admin')?{organizationId,staffId:payload.staffId,requestId:idempotencyKey,recordId:saved.id,scope:saved.receiptScope}:undefined); } catch (error) { console.error('Saved internal work callback failed', error); }
       }
     }, { successMessage: '内勤実績を保存しました', errorMessage: '保存に失敗しました。入力内容は保持しています。もう一度保存してください。' });
     if (!result.ok) return;

@@ -13,12 +13,16 @@ vi.mock('@/app/actions/internalWork', () => ({ getInternalWorkPageData: load, ge
 vi.mock('@/app/actions/attendanceWork', () => ({ saveWork: vi.fn(), findWorkReceipts: vi.fn() }));
 vi.mock('@/components/ui/ToastProvider', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
-  currentOrg: { id: 'synthetic-org', effectivePermissions: { ...FULL_PERMISSIONS, internalWork: access } }, loading: false,
+  currentOrg: { id: 'synthetic-org', role: 'owner', effectivePermissions: { ...FULL_PERMISSIONS, internalWork: access } }, loading: false,
 }) }));
 vi.mock('@/utils/recordFeedUpdates', () => ({ subscribeRecordFeed: () => () => {} }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
 vi.mock('@/components/internal-work/InternalWorkDialog', () => ({
-  default: ({open,mcpPrefill}:{open:boolean;mcpPrefill?:boolean}) => open&&mcpPrefill?<div data-testid="prefill-dialog">候補入力</div>:null, internalWorkTypes: [{ value: 'meeting', label: '会議' }],
+  default: ({open,mcpPrefill,onSaved}:{open:boolean;mcpPrefill?:boolean;onSaved:(receipt?:{organizationId:string;staffId:string;requestId:string;recordId:string;scope:'own'|'admin'})=>void}) => open&&mcpPrefill?<div data-testid="prefill-dialog">候補入力
+    <button onClick={()=>onSaved({organizationId:'synthetic-org',staffId:'self-staff',requestId:'own-request',recordId:'own-record',scope:'own'})}>本人保存結果</button>
+    <button onClick={()=>onSaved({organizationId:'synthetic-org',staffId:'other-staff',requestId:'proxy-request',recordId:'proxy-record',scope:'admin'})}>代理保存結果</button>
+    <button onClick={()=>onSaved()}>照会対象外の保存結果</button>
+  </div>:null, internalWorkTypes: [{ value: 'meeting', label: '会議' }],
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
@@ -243,6 +247,20 @@ describe('MCP internal-work handoff',()=>{
       history.replaceState(null,'','/app/internal-work?month=2027-01&mcpPrefill=1');
       renderRecord();
       expect(await screen.findByTestId('prefill-dialog')).toBeTruthy();
+    }finally{history.replaceState(null,'',previous);}
+  });
+  it('displays the scope of the confirmed save instead of choosing from UI role',async()=>{
+    const previous=location.href;
+    try{
+      history.replaceState(null,'','/app/internal-work?month=2027-01&mcpPrefill=1');
+      renderRecord();
+      fireEvent.click(await screen.findByRole('button',{name:'本人保存結果'}));
+      expect(screen.getByText(/"request_id":"own-request","scope":"own"/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button',{name:'代理保存結果'}));
+      expect(screen.getByText(/"request_id":"proxy-request","scope":"admin"/)).toBeTruthy();
+      expect(screen.queryByText(/"request_id":"own-request"/)).toBeNull();
+      fireEvent.click(screen.getByRole('button',{name:'照会対象外の保存結果'}));
+      expect(screen.queryByText(/"request_id":"proxy-request"/)).toBeNull();
     }finally{history.replaceState(null,'',previous);}
   });
   it('never opens a prefill form without current create permission',async()=>{

@@ -39,15 +39,15 @@ const input: SaveInternalWorkInput = {
   endAt: '2026-10-04T11:00:00+09:00', workHours: 1, note: ' メモ ',
 };
 beforeEach(() => {
-  vi.clearAllMocks(); state.role = 'owner'; state.scope = 'assigned'; state.staffExists = true;
+  vi.clearAllMocks(); state.role = 'owner'; state.scope = 'assigned'; state.staffExists = true; state.ownStaff = 'staff-1';
   state.assertOrg.mockResolvedValue({ userId: 'actor-1' });
   state.rpc.mockResolvedValue({ data: { id: 'work-1', replayed: false }, error: null });
 });
 describe('saveInternalWork idempotent RPC boundary', () => {
   it('normalizes input, passes the caller key and returns the same ID on replay', async () => {
-    expect(await readActionResult(saveInternalWork(input))).toEqual({ success: true, id: 'work-1' });
+    expect(await readActionResult(saveInternalWork(input))).toEqual({ success: true, id: 'work-1', receiptScope: 'own' });
     state.rpc.mockResolvedValue({ data: { id: 'work-1', replayed: true }, error: null });
-    expect(await readActionResult(saveInternalWork(input))).toEqual({ success: true, id: 'work-1' });
+    expect(await readActionResult(saveInternalWork(input))).toEqual({ success: true, id: 'work-1', receiptScope: 'own' });
     expect(state.assertOrg).toHaveBeenCalledWith('org-1');
     expect(state.rpc).toHaveBeenCalledWith('save_internal_work_idempotent', {
       p_organization_id: 'org-1', p_staff_id: 'staff-1', p_idempotency_key: input.idempotencyKey,
@@ -55,10 +55,19 @@ describe('saveInternalWork idempotent RPC boundary', () => {
       p_end_at: '2026-10-04T02:00:00.000Z', p_work_hours: 1, p_note: 'メモ',
     });
   });
+  it('chooses own receipt for owner self; admin only for owner proxy and no unsupported scope otherwise', async () => {
+    expect(await readActionResult(saveInternalWork(input))).toMatchObject({receiptScope:'own'});
+    expect(await readActionResult(saveInternalWork({...input,staffId:'other-staff'}))).toMatchObject({receiptScope:'admin'});
+    state.role='member'; state.scope='all';
+    expect(await readActionResult(saveInternalWork(input))).toMatchObject({receiptScope:'own'});
+    expect(await readActionResult(saveInternalWork({...input,staffId:'other-staff'}))).toMatchObject({receiptScope:null});
+    state.role='owner'; state.ownStaff='';
+    expect(await readActionResult(saveInternalWork({...input,staffId:'other-staff'}))).toMatchObject({receiptScope:null});
+  });
   it('keeps the key after a lost RPC response for the client retry', async () => {
     state.rpc.mockRejectedValueOnce(new Error('response lost'));
     await expect(readActionResult(saveInternalWork(input))).rejects.toThrow();
-    await expect(readActionResult(saveInternalWork(input))).resolves.toEqual({ success: true, id: 'work-1' });
+    await expect(readActionResult(saveInternalWork(input))).resolves.toEqual({ success: true, id: 'work-1', receiptScope: 'own' });
     expect(state.rpc.mock.calls[1]).toEqual(state.rpc.mock.calls[0]);
   });
   it('returns a defined safe conflict without reflecting database payload details', async () => {

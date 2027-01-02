@@ -296,9 +296,9 @@ describe('internal work candidate explicit prefill',()=>{
  const organizationId='85700000-0000-4000-8000-000000000001',staffId='85700000-0000-4000-8000-000000000002';
  const candidate={kind:'care-record-internal-work-v1',organization_id:organizationId,staff_id:staffId,title:'合成研修',work_type:'training',
    start_at:'2027-01-02T09:00:00+09:00',end_at:'2027-01-02T12:00:00+09:00',work_hours:2,note:'合成備考'};
- function openCandidate(){
+ function openCandidate(onSaved=vi.fn()){
    render(<ThemeProvider theme={theme}><InternalWorkDialog open organizationId={organizationId}
-     staffOptions={[{id:staffId,name:'合成職員'}]} mcpPrefill onClose={vi.fn()}/></ThemeProvider>);
+     staffOptions={[{id:staffId,name:'合成職員'}]} mcpPrefill onClose={vi.fn()} onSaved={onSaved}/></ThemeProvider>);
    return screen.getByRole('dialog',{name:'内勤を記録'});
  }
  function paste(dialog:HTMLElement,value:unknown){
@@ -306,7 +306,9 @@ describe('internal work candidate explicit prefill',()=>{
    fireEvent.click(within(dialog).getByRole('button',{name:'候補を確認'}));
  }
  it('requires preview, apply, then genuine save using existing payload',async()=>{
-   const dialog=openCandidate();
+   const onSaved=vi.fn();
+   save.mockResolvedValue({ok:true,data:{success:true,id:'work-1',receiptScope:'own'}});
+   const dialog=openCandidate(onSaved);
    expect(within(dialog).getByRole('button',{name:'保存'})).toHaveProperty('disabled',true);paste(dialog,candidate);
    expect(within(dialog).getByRole('button',{name:'この候補を入力に反映する'})).toBeTruthy();
    expect(save).not.toHaveBeenCalled();
@@ -317,6 +319,8 @@ describe('internal work candidate explicit prefill',()=>{
    await waitFor(()=>expect(save).toHaveBeenCalledOnce());
    expect(save).toHaveBeenCalledWith(expect.objectContaining({organizationId,staffId,title:'合成研修',workType:'training',
       startAt:'2027-01-02T00:00:00.000Z',endAt:'2027-01-02T03:00:00.000Z',workHours:2,note:'合成備考'}));
+   await waitFor(()=>expect(onSaved).toHaveBeenCalledWith({organizationId,staffId,recordId:'work-1',
+     requestId:save.mock.calls[0][0].idempotencyKey,scope:'own'}));
  });
  it('rejects wrong staff and dirty input without modifying fields',()=>{
    const dialog=openCandidate();

@@ -10,7 +10,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   args: { open: true, organizationId: 'org-1', staffOptions: [{ id: 'staff-1', name: '担当スタッフ' }], onClose: fn(), onSaved: fn() },
   decorators: [(Story) => <ToastProvider><ConfirmProvider><Story /></ConfirmProvider></ToastProvider>],
-  beforeEach: () => { mocked(saveInternalWork).mockResolvedValue({ ok: true, data: { success: true, id: 'work-1' } }); },
+  beforeEach: () => { mocked(saveInternalWork).mockResolvedValue({ ok: true, data: { success: true, id: 'work-1', receiptScope: null } }); },
 } satisfies Meta<typeof InternalWorkDialog>;
 export default meta;
 type Story = StoryObj<typeof meta>;
