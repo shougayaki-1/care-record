@@ -44,3 +44,27 @@ it('previews candidates and saves only explicitly selected append fields',async(
   await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
   expect(save.mock.calls[0]).toEqual([[expect.objectContaining({label:'追加',type:'number',required:true,id:expect.any(String)})]]);
 });
+
+it('requires independent field selection for each client and holds an unconfirmed save',async()=>{
+  const source={version:1,rows:[
+    {kind:'question',evidence:'p1 row1',field:{label:'A1',type:'text',required:true}},
+    {kind:'question',evidence:'p1 row2',field:{label:'B1',type:'text',required:false}},
+  ]};
+  for(const [label,save] of [['A1',vi.fn(async()=>true)],['B1',vi.fn(async()=>false)]] as const){
+    const ui=render(<FormDocumentCandidate base={[old]} disabled={false} onSave={save}/>);
+    fireEvent.click(screen.getByRole('button',{name:'帳票から設問候補を確認'}));
+    fireEvent.change(screen.getByRole('textbox',{name:'設問候補JSON'}),{target:{value:JSON.stringify(source)}});
+    fireEvent.click(screen.getByRole('button',{name:'差分を確認'}));
+    expect((screen.getByRole('button',{name:'0件の設問を追加して保存'}) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox',{name:label}));
+    fireEvent.click(screen.getByRole('button',{name:'1件の設問を追加して保存'}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]).toEqual([[expect.objectContaining({label})]]);
+    if(label==='B1'){
+      await waitFor(()=>expect((screen.getByRole('button',{name:'1件の設問を追加して保存'}) as HTMLButtonElement).disabled).toBe(true));
+      fireEvent.click(screen.getByRole('button',{name:'1件の設問を追加して保存'}));
+      expect(save).toHaveBeenCalledTimes(1);
+    }
+    ui.unmount();
+  }
+});

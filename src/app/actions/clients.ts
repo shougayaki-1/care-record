@@ -1,4 +1,6 @@
 'use server';
+import { isDeepStrictEqual } from 'node:util';
+import { DEFAULT_TEMPLATE } from '@/constants/formTemplates';
 import type { ActionResult } from '@/types/actionResult';
 
 import { ExpectedActionError, sanitizeDbError, withActionResult } from '@/utils/errors';
@@ -142,7 +144,7 @@ export async function appendClientFormCandidate(organizationId: string, clientId
     const { userId } = await assertOrgPermission(organizationId, 'clients');
     const supabase = await createSessionClient();
     await assertClientOrg(supabase, clientId, organizationId);
-    if (!Array.isArray(additions) || additions.length < 1 || additions.length > 100 || JSON.stringify(additions).length > 1_000_000) {
+    if ((expected!==null&&(!Array.isArray(expected)||expected.length>200))||!Array.isArray(additions) || additions.length < 1 || additions.length > 100 || JSON.stringify(additions).length > 1_000_000) {
       throw new ExpectedActionError('VALIDATION_ERROR', '設問候補が不正です');
     }
     const { data, error } = await supabase.rpc('append_client_form_candidate_authorized', {
@@ -153,7 +155,15 @@ export async function appendClientFormCandidate(organizationId: string, clientId
     if (error || !Array.isArray(data)) throw sanitizeDbError(error ?? new Error('保存結果を確認できませんでした'), 'action.clients.form_candidate');
     await recordAuditEvent({ organizationId, actorId: userId, action: 'client.form_update', resourceType: 'client', resourceId: clientId,
       details: { itemCount: data.length, source: 'document_candidate' } });
-    return data;
+    // Read back the same specific client, never assume the last edited form.
+    // A later edit or lost read is not evidence that our save did not occur.
+    const { data: persisted, error: readError } = await supabase.from('form_templates').select('client_id, schema, updated_at').eq('client_id', clientId).maybeSingle();
+    const intended:unknown=JSON.parse(JSON.stringify([...(expected??DEFAULT_TEMPLATE),...additions]));
+    if(readError || persisted?.client_id!==clientId || !isDeepStrictEqual(data,intended) || !isDeepStrictEqual(persisted.schema,data)
+      || typeof persisted.updated_at!=='string' || !Number.isFinite(Date.parse(persisted.updated_at))) {
+      throw new ExpectedActionError('VERSION_CONFLICT', '保存後の状態を確認できません。再送せず、この利用者の最新フォームを確認してください。');
+    }
+    return {clientId, schema:data, addedCount:additions.length, updatedAt:persisted.updated_at};
   });
 }
 

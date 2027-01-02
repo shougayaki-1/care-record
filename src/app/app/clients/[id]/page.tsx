@@ -249,10 +249,10 @@ function SettingsEditor({ orgId, clientId, initial }: Scope & { initial: Awaited
         await run('save', async () => {
             const expected = savedForm === null ? null : JSON.parse(savedForm) as FormItem[];
             const next = await readActionResult(appendClientFormCandidate(orgId, clientId, expected, additions));
-            if (!active.current || session.aborted || !isFormSchema(next)) return;
-            setFormItems(next);
-            setSavedForm(JSON.stringify(next));
-            setMessage({ type: 'success', text: '選択した設問を追加しました' });
+            if (!active.current || session.aborted || next.clientId!==clientId || next.addedCount!==additions.length || !isFormSchema(next.schema)) return;
+            setFormItems(next.schema);
+            setSavedForm(JSON.stringify(next.schema));
+            setMessage({ type: 'success', text: `この利用者のフォームに${next.addedCount}件を追加し、保存結果を確認しました` });
             confirmed = true;
         });
         return confirmed;
