@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareRecord｜勤怠・給与 業務体験 第3版</title>
+<style>
+:root{--primary:#2255cc;--hover:#1b44a3;--selected:#e8eefc;--ink:#202124;--muted:#5f6368;--line:#dadce0;--surface:#fff;--sub:#f6f7f9;--warn:#805500;--danger:#b3261e;--rail:256px}
+*{box-sizing:border-box}html,body{margin:0;height:100%;min-width:280px}body{background:white;color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Hiragino Sans","Yu Gothic",Meiryo,sans-serif}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;color:#777;background:var(--sub)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--primary);outline-offset:2px}button{border:0;border-radius:999px;background:#fff;min-height:44px;padding:9px 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:normal;text-align:left;font-weight:500}button:hover:not(:disabled){background:var(--sub)}button.main{background:var(--primary);color:white}button.main:hover:not(:disabled){background:var(--hover)}button.main:disabled{background:var(--sub);color:#777}button.secondary{border:1px solid #80868b;color:var(--primary)}button.link{color:var(--primary);padding-inline:10px}button.plain{padding-inline:10px}button.on{background:var(--selected)!important;color:var(--primary)}button.icon{width:44px;height:44px;padding:0;border-radius:50%;font-size:23px}button.small{font-size:14px;padding:5px 13px}button svg{flex-shrink:0}.sym{width:20px;height:20px;display:inline-block;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.brandmark{color:var(--primary)}h1,h2,h3,p{margin:0}h1{font-size:18px;line-height:1.6;font-weight:500}h2{font-size:18px;font-weight:500}h3{font-size:16px;font-weight:500}.sub{color:var(--muted);font-size:14px}.warn{color:var(--warn)}.muted{color:var(--muted)}.number{font-variant-numeric:tabular-nums}.amount{font-size:26px;font-weight:500;letter-spacing:-.02em}.mono{font-variant-numeric:tabular-nums}.stack{display:flex;flex-direction:column;gap:12px}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.between{justify-content:space-between}.grow{flex:1;min-width:0}.line{border-top:1px solid var(--line)}.rule{height:1px;background:var(--line)}.section{margin-top:24px}.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}.notice{padding:12px 0;border-bottom:1px solid var(--line);color:var(--ink)}.notice strong{font-weight:500}.notice.ok{color:var(--muted)}.flat{padding:14px 0;border-bottom:1px solid var(--line)}.blank{padding:32px 0;text-align:center;color:var(--muted)}.keep{white-space:nowrap}
+.top{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;gap:14px;border-bottom:1px solid var(--line);background:white;position:sticky;top:0;z-index:15}.brand{display:flex;align-items:center;gap:9px;font-size:20px;font-weight:600;letter-spacing:-.6px}.top-left,.top-right{display:flex;align-items:center;gap:14px}.org{border:0;border-radius:999px;background:#e6edf7;min-height:40px;white-space:nowrap;padding:7px 14px}.avatar{width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line);background:var(--sub);border-radius:50%;color:var(--muted)}.demo{color:var(--muted);font-size:13px}.layout{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);min-height:calc(100vh - 64px)}.sidebar{position:sticky;top:64px;height:calc(100vh - 64px);overflow-y:auto;border-right:1px solid var(--line);padding:12px 13px;background:white;z-index:10}.nav-group{margin:15px 10px 7px;font-size:13px;color:var(--muted)}.nav{display:flex;align-items:center;justify-content:flex-start;width:100%;min-height:48px;font-size:16px;font-weight:400;gap:10px;padding:8px 11px;border-radius:28px}.nav.on{font-weight:500}.nav .sym{color:var(--muted)}.nav.on .sym{color:var(--primary)}.nav-foot{margin:30px 10px;color:var(--muted);font-size:13px}.menu{display:none}.scrim{display:none}.maincontent{padding:22px 28px 54px;min-width:0;max-width:none}.pagehead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.month-control{display:flex;align-items:center;gap:4px}.month-input{font-weight:500;min-width:178px;text-align:center}.breadcrumb{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:14px;margin-bottom:8px}.periodbar{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}.periodbar h2{font-size:19px}.periodbar .sub{margin-top:3px}.statsline{display:flex;gap:20px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--muted)}.statsline b{font-size:17px;font-weight:500;color:var(--ink)}.tabs{display:flex;max-width:100%;min-width:0;gap:0;overflow-x:auto;align-items:stretch;border-bottom:1px solid var(--line);scrollbar-width:thin}.tabs button{flex:none;min-height:48px;border-radius:0;padding:11px 17px;white-space:nowrap;border-bottom:3px solid transparent;font-weight:400}.tabs button.on{background:white!important;border-bottom-color:var(--primary);font-weight:500}.phasebar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;border-bottom:1px solid var(--line);margin-bottom:12px}.phase{border-radius:0!important;min-height:78px;display:flex;flex-direction:column;gap:3px;align-items:flex-start;justify-content:center;padding:10px 14px;border-bottom:3px solid transparent}.phase.on{background:#fff!important;border-bottom-color:var(--primary)}.phase-label{font-size:15px;color:var(--muted);white-space:nowrap}.phase.on .phase-label,.phase.on .phase-count{color:var(--primary)}.phase-count{font-size:24px;line-height:1.1;font-weight:500}.toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:3px 0}.now{padding:22px 0 20px;border-bottom:1px solid var(--line);max-width:760px}.now .now-kicker{font-size:14px;color:var(--muted);font-weight:400}.now h2{font-size:22px;line-height:1.45;font-weight:500;margin:5px 0 10px}.now .main{margin-top:16px}.now .detail-line{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:15px;color:var(--muted)}.now .detail-line strong{font-weight:500;color:var(--ink)}.section-list{display:flex;flex-direction:column;gap:0}.taskgroup{margin-top:19px}.grouptitle{font-size:16px;font-weight:500;display:flex;gap:9px;align-items:center;margin-bottom:4px}.count{color:var(--muted);font-size:14px;font-weight:400}.task{padding:14px 2px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;justify-content:space-between;min-width:0}.task:first-of-type{border-top:1px solid var(--line)}.task-main{min-width:0;flex:1}.task-main strong{font-weight:500;display:block}.task-main p{font-size:14px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}.task .main,.task .secondary{flex-shrink:0}.task.noaction{color:var(--muted)}.done-icon{color:var(--muted);font-size:19px}.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,.9fr);gap:26px;align-items:start}.split:not(.has-detail){grid-template-columns:minmax(0,1fr)}.split aside.detail{border-left:1px solid var(--line);padding-left:24px;min-width:0}.detail h2{font-size:18px}.detail-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px}.detail .primary-section{padding:14px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;align-items:flex-start}.detail .primary-section p{max-width:100%}.detail .primary-section .main{align-self:flex-start}.detail .sec{padding:12px 0;border-bottom:1px solid var(--line)}.detail .sec h3{margin-bottom:8px}.detail summary,.settings summary{cursor:pointer;padding:12px 0;min-height:44px;display:list-item;overflow-wrap:anywhere}.detail details,.settings details{border-bottom:1px solid var(--line)}.detail details > div,.settings details > div{padding:3px 0 14px}.metrics{display:flex;gap:22px;flex-wrap:wrap}.metric{display:flex;flex-direction:column;gap:3px;min-width:100px}.metric .big{font-size:20px;font-weight:500}.statement-items{border-top:1px solid var(--line);padding-top:0;margin:5px 0 8px;align-self:stretch}.statement-items>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.oldrow{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}.compact{max-width:760px}.settings .form-section{padding:18px 0;border-bottom:1px solid var(--line)}.settings .form-section h3{margin-bottom:10px}.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.formfield{display:flex;flex-direction:column;gap:6px;min-width:0}.formfield label{font-size:14px;color:var(--muted)}.formfield input,.formfield select,.formfield textarea,input.search{border:1px solid #80868b;border-radius:999px;background:white;padding:10px 15px;min-height:44px;max-width:100%;width:100%}.formfield textarea{border-radius:14px;min-height:80px;resize:vertical}.switchline{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.switchline>div{flex:1}.switchline input{width:21px;height:21px;accent-color:var(--primary)}.roster{max-height:420px;overflow:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.person-row{display:flex;width:100%;justify-content:space-between;border-radius:0;border-bottom:1px solid var(--line);padding:14px 10px;min-height:56px;gap:12px}.person-row:last-child{border-bottom:0}.person-row .sub{text-align:right}.employee-overview>section{min-width:0}.employee-overview{display:grid;grid-template-columns:minmax(235px,320px) minmax(0,1fr);gap:28px;align-items:start}.info-table{display:grid;grid-template-columns:minmax(105px,180px) minmax(0,1fr);border-top:1px solid var(--line)}.info-table dt,.info-table dd{margin:0;padding:11px 4px;border-bottom:1px solid var(--line)}.info-table dt{color:var(--muted)}.tablewrap{overflow:auto}.compare{width:100%;border-collapse:collapse;table-layout:auto}.compare th,.compare td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}.compare th{font-weight:500;color:var(--muted);font-size:14px;background:var(--sub)}.compare td.amountcell{text-align:right;font-variant-numeric:tabular-nums}.compare .selectbox{accent-color:var(--primary);width:20px;height:20px}.calendar{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid var(--line);border-left:1px solid var(--line)}.calcell{min-height:52px;padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0!important;background:white;font-size:14px}.calcell .sub{font-size:11px}.calcell.head{min-height:28px;color:var(--muted);background:var(--sub)}.calcell.on{border:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#303134;color:white;padding:13px 20px;border-radius:9px;box-shadow:0 5px 18px #0002;z-index:25;max-width:calc(100% - 32px)}.hidden{display:none!important}dialog{border:1px solid var(--line);border-radius:20px;width:min(460px,calc(100% - 32px));padding:24px;background:white;color:var(--ink);box-shadow:0 10px 36px #0002}dialog::backdrop{background:#20212444}dialog .row{justify-content:flex-end;margin-top:18px}
+@media(min-width:1100px){.work-list,.pay-list{max-width:1050px}.split .work-list,.split .pay-list{max-width:none}}
+@media(max-width:1150px){.split{grid-template-columns:minmax(0,1fr)}.split aside.detail{border:0;padding:0}.split.has-detail>.listpane{display:none}.employee-overview{grid-template-columns:minmax(0,1fr)}.employee-overview.has-detail>.rosterpane{display:none}}
+@media(max-width:760px){.top{height:56px;padding:0 11px;gap:8px}.top-left{gap:7px}.brand{font-size:18px}.brand-text{display:none}.top .demo{display:none}.layout{display:block;min-height:calc(100vh - 56px)}.menu{display:inline-flex}.sidebar{display:none;position:fixed;top:56px;left:0;width:256px;height:calc(100vh - 56px);box-shadow:3px 0 10px #0001}.sidebar.open{display:block}.scrim.open{display:block;position:fixed;inset:56px 0 0;background:#20212433;z-index:9}.maincontent{padding:15px 13px 36px}.top-right{gap:6px}.nav-foot{margin-top:20px}.pagehead{margin-bottom:10px}.pagehead .head-actions{width:100%;justify-content:flex-start}.month-input{min-width:150px}.periodbar{gap:8px;margin-bottom:8px;padding-bottom:10px}.periodbar h2{font-size:17px}.periodbar .statsline{gap:11px}.phasebar{gap:0;grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:8px}.phase{align-items:center;min-height:68px;padding:8px 3px}.phase-label{font-size:13px}.phase-count{font-size:21px}.tabs button{padding:10px 14px}.task{gap:8px;align-items:flex-start;padding:12px 0}.task .link,.task .main,.task .secondary{align-self:center;white-space:normal;max-width:47%;font-size:14px;padding-inline:12px}.task-main p{font-size:13px}.taskgroup{margin-top:15px}.section{margin-top:18px}.formgrid{grid-template-columns:1fr}.detail .primary-section .main{align-self:stretch;text-align:center}.detail .primary-section .secondary{align-self:stretch;text-align:center}.detail .detail-top .link{font-size:14px}.compare th,.compare td{padding:10px 8px}.info-table{grid-template-columns:minmax(105px,1fr) minmax(0,1.5fr)}.employee-overview{gap:14px}.calcell{min-height:50px;font-size:13px;padding:4px 1px}.calcell .sub{font-size:10px}.metrics{gap:14px}.metric{min-width:90px}.amount{font-size:24px}.compact{max-width:none}.toolbar>.grow{min-width:0}.demo-inline{display:block}.hide-mobile{display:none}.settings-purpose{align-items:flex-start;flex-direction:column;gap:5px}.settings-purpose>.grow{width:100%}.settings-purpose>.row{gap:4px}.now{padding:16px 0}.now h2{font-size:20px}.now .main{width:100%;justify-content:center}.section-head{margin-bottom:6px}}
+@media(min-width:761px){.demo-inline{display:none}}
+@media(max-width:345px){.phasebar{grid-template-columns:repeat(3,minmax(0,1fr))}.phase{min-height:59px}.metric{min-width:80px}.task{flex-wrap:wrap}.task .main,.task .secondary,.task .link{max-width:100%}.task-main{flex-basis:100%}.head-actions{gap:4px}.month-input{min-width:134px}.top-right .avatar{display:none}}
+
+.v3-body{max-width:960px}.progress-summary{padding:14px 0 22px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.progress-summary h2{font-size:17px;margin-bottom:10px}.progress-value{font-size:36px;font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;letter-spacing:-.025em}.progress-value span{font-size:16px;color:var(--muted);font-weight:400;margin-left:8px}.progress-track{height:7px;background:#e8ebef;border-radius:999px;overflow:hidden;margin-top:13px}.progress-track>div{height:100%;background:var(--primary);border-radius:999px}.navlist{border-top:1px solid var(--line);margin-top:8px}.navrow{border:0;border-bottom:1px solid var(--line);width:100%;border-radius:0;min-height:72px;display:flex;align-items:center;justify-content:space-between;text-align:left;padding:13px 8px 13px 4px;gap:12px;background:white}.navrow .name{display:block;font-weight:500;font-size:16px}.navrow .desc{display:block;color:var(--muted);font-size:14px;margin-top:4px}.navrow .side{display:flex;align-items:center;gap:12px;flex-shrink:0;color:var(--muted)}.navrow .num{color:var(--ink);font-size:21px;font-weight:500;font-variant-numeric:tabular-nums}.navrow .chev{font-size:23px;font-weight:400;color:var(--muted)}.navrow[aria-expanded=true] .chev{transform:rotate(90deg)}.navrow[aria-current=true]{background:var(--selected)}.nested-list{padding:0 0 10px 16px;border-bottom:1px solid var(--line)}.nested-list .navrow{min-height:62px;border-bottom:0;padding:12px;border-radius:12px;background:var(--sub);margin:8px 0;}.nested-list .navrow .name{font-size:15px}.nested-list .navrow .desc{font-size:13px}.list-kicker{color:var(--muted);font-size:14px;margin:24px 0 7px}.summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0 10px}.summary-top h2{font-size:19px}.summary-top .quantity{font-size:24px;font-weight:500;font-variant-numeric:tabular-nums}.task-hint{color:var(--muted);font-size:14px}.selected-person{display:flex;gap:12px;align-items:center}.person-avatar{width:42px;height:42px;border-radius:50%;background:var(--sub);display:grid;place-items:center;color:var(--muted);font-weight:500;flex-shrink:0}.detail-alert{padding:16px 0 20px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:16px 0 20px}.detail-alert h3{margin-bottom:10px}.detail-alert .main{margin-top:9px}.group-title{font-size:14px;color:var(--muted);font-weight:400;margin:20px 0 5px}.disclosure{padding:14px 0;border-bottom:1px solid var(--line)}.disclosure summary{cursor:pointer;display:flex;justify-content:space-between;gap:12px;list-style:none}.disclosure summary::-webkit-details-marker{display:none}.disclosure summary::after{content:"⌄";margin-left:8px;font-size:18px;color:var(--muted)}.disclosure[open] summary::after{content:"⌃"}.detail-title{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:4px 0 10px}.small-back{margin:0 0 8px}.backicon{font-weight:400}.roleselect{border:1px solid var(--line);border-radius:999px;max-width:140px;min-height:40px;padding:5px 10px;background:white;font-size:13px}.v3detail{min-width:0}.v3detail .primary-section{padding:15px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start;gap:10px}.v3detail .sec{padding:14px 0;border-bottom:1px solid var(--line)}.v3detail .section{margin-top:16px}.navrow:disabled{background:white;color:var(--muted)}.v3-detail-solo{max-width:820px}.v3-body .flat{padding:14px 0}.list-pane-title{margin:18px 0 8px}.task .link{white-space:normal}.employee-overview:not(.has-detail){grid-template-columns:minmax(0,720px)}.single-heading{font-weight:500;margin-bottom:8px}.work-summary{margin:14px 0 20px}.work-summary p{margin-top:4px}
+@media(min-width:1100px){.maincontent{padding:24px 36px 60px}.v3-body{max-width:1000px}.navrow{min-height:74px;padding-left:8px;padding-right:12px}}
+@media(max-width:760px){.navrow{min-height:68px;padding:11px 2px;gap:8px}.navrow .side{gap:6px}.navrow .desc{font-size:13px}.navrow .num{font-size:19px}.progress-value{font-size:32px}.progress-summary{margin-bottom:18px;padding:11px 0 18px}.nested-list{padding-left:6px}.nested-list .navrow{padding:10px;min-height:60px}.roleselect{max-width:116px;font-size:12px}.v3detail .main{min-height:48px}.detail .primary-section .main,.v3detail .primary-section .main,.detail-alert .main{width:100%;justify-content:center}.maincontent.detail-mobile>.periodbar,.maincontent.detail-mobile>.tabs{display:none}.detail-top{margin-bottom:12px}.top .brandmark{display:none}.top .brand-text{display:inline;font-size:17px}.org{display:none}.top-right .avatar{display:none}.navrow .desc,.task-main p{overflow-wrap:anywhere}.v3-body .navrow .name{font-size:16px}}
+.unit-radio{border:0;padding:0;margin:0;min-width:0;display:flex;gap:9px 16px;flex-wrap:wrap}.unit-radio legend{font-size:14px;color:var(--muted);margin-bottom:8px}.unit-radio label{display:flex;gap:8px;align-items:center;min-height:40px;font-size:15px}.unit-radio input{accent-color:var(--primary);width:19px;height:19px}.split:not(.has-detail)>.v3-body{max-width:960px;width:100%}.disclosure summary>span:first-child{flex:1}.navrow .name{font-weight:400}.navrow[aria-current=true] .name{font-weight:500}.maincontent.detail-mobile .pagehead .month-control{display:none}.maincontent.detail-mobile .pagehead .head-actions>.icon{display:none}@media(min-width:761px){.maincontent.detail-mobile .pagehead .month-control{display:flex}.maincontent.detail-mobile .pagehead .head-actions>.icon{display:inline-flex}}@media(max-width:760px){.maincontent.detail-mobile .pagehead .head-actions:empty{display:none}}</style>
+</head>
+<body>
+<header class="top">
+ <div class="top-left"><button class="icon menu" aria-label="メニュー" data-a="menu"><svg class="sym" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="brand"><svg class="sym brandmark" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h6M3 7h4M3 17h4"/></svg><span class="brand-text">CareRecord</span></div><div class="org">合成事業所</div></div>
+ <div class="top-right"><span class="demo">第3版｜合成データ</span><select class="roleselect" id="demoRole" aria-label="合成データの表示権限"><option value="owner">管理者</option><option value="attendance">勤怠担当</option><option value="payroll">給与担当</option><option value="viewer">給与閲覧</option><option value="staff">名簿担当</option></select></div>
+</header>
+<div class="layout"><aside id="sidebar" class="sidebar" aria-label="主ナビゲーション"></aside><div id="scrim" class="scrim" data-a="menu"></div><main class="maincontent" id="main" aria-label="業務画面"></main></div>
+<div id="toast" role="status" class="toast hidden"></div>
+<dialog id="confirm"><h2 id="dialogTitle"></h2><p id="dialogBody" style="margin-top:12px"></p><div class="row"><button class="link" data-a="cancelDialog">キャンセル</button><button id="dialogOK" class="main" data-a="acceptDialog">実行する</button></div></dialog>
+<script>
+"use strict";
+// All data and writes in this prototype are fictional; no network or persistence.
+const employees=[
+ {id:"sato",name:"佐藤 花",kind:"非常勤",role:"訪問スタッフ",group:"訪問",salary:"prep",terms:false,closed:false,gross:null,worked:"72時間",account:true},
+ {id:"suzuki",name:"鈴木 健",kind:"常勤",role:"介護スタッフ",group:"訪問",salary:"prep",terms:true,closed:false,gross:null,worked:"未確定",account:true,approval:false,dayChecked:false},
+ {id:"tanaka",name:"田中 翼",kind:"非常勤",role:"訪問スタッフ",group:"訪問",salary:"review",terms:true,closed:true,gross:96900,worked:"80時間",overtime:"3時間",expense:1200,account:true},
+ {id:"ito",name:"伊藤 遥",kind:"常勤",role:"介護スタッフ",group:"内勤",salary:"finalize",terms:true,closed:true,gross:112400,worked:"92時間",overtime:"4時間",expense:0,account:true},
+ {id:"watanabe",name:"渡辺 陸",kind:"常勤",role:"介護スタッフ",group:"内勤",salary:"done",terms:true,closed:true,gross:89200,worked:"74時間",overtime:"2時間",expense:800,account:true,published:false,revision:1,issued:false}
+];
+const screenKeys=["attendance","payroll","settings","people"];
+const first=new URLSearchParams(location.search).get("screen") || window.name;
+let v={screen:screenKeys.includes(first)?first:"attendance",month:"2026-12",workTab:"daily",workList:false,phase:"all",person:null,detail:null,settingsTab:"overview",settingsPerson:null,peopleTab:"staff",staffPane:"overview",compare:false,search:"",checked:[],workPerson:null,day:22};
+let backStack=[],draft=null,menuOpen=false,confirmation=null,toastTimer;let demoRole="owner";const demoSettings={office:{use:true,manual:true,employer:true},rules:{date:"2026-12-01",week:"月曜日",max:"40",prem:"1",holiday:"日曜日"}};const canPay=()=>["owner","payroll","viewer"].includes(demoRole),canManagePay=()=>["owner","payroll"].includes(demoRole),canWork=()=>["owner","attendance"].includes(demoRole),canPeople=()=>["owner","staff"].includes(demoRole),canSettings=()=>["owner","attendance","payroll"].includes(demoRole);
+const main=document.getElementById("main"), sidebar=document.getElementById("sidebar"), scrim=document.getElementById("scrim");
+const e=id=>employees.find(p=>p.id===id);
+const money=n=>n==null?"未計算":n.toLocaleString("ja-JP")+"円";
+const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const icon=k=>'<svg class="sym" viewBox="0 0 24 24" aria-hidden="true"><path d="'+({attendance:"M5 5h14v15H5zM8 3v4m8-4v4M5 10h14M8 14l2 2 5-5",payroll:"M4 6h16v12H4zM8 9h8m-8 3h4m-4 3h6",settings:"M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2 2m8.8 8.8 2 2M18.4 5.6l-2 2m-8.8 8.8-2 2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",people:"M16 20v-3a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v3M10 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8-7a4 4 0 0 1 0 6m3 12v-3a4 4 0 0 0-3-3",arrow:"M5 12h14m-6-6 6 6-6 6",check:"M5 12l4 4 10-10",search:"M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14m5 12 5 5",refresh:"M20 12a8 8 0 1 1-2-5m2-3v5h-5"}[k]||"M5 12h14")+'"/></svg>';
+const btn=(text,a,val="",type="link",extra="")=>'<button type="button" class="'+type+'" data-a="'+a+'" data-v="'+esc(val)+'" '+extra+'>'+text+'</button>';
+const h=(t,actions="")=>'<div class="pagehead"><h1 tabindex="-1" id="title">'+t+'</h1><div class="head-actions">'+actions+'</div></div>';
+const titleMonth=()=>v.month==="2026-12"?"2026年12月":v.month==="2027-01"?"2027年1月":v.month==="2026-11"?"2026年11月":v.month;
+const periodLabel=()=>v.month==="2026-12"?"12月1日〜12月31日":v.month==="2027-01"?"1月1日〜1月31日":v.month==="2026-11"?"11月1日〜11月30日":"対象期間";
+function cycle(p){
+ if(!p.terms)return {label:"期間未設定",due:""};
+ const [y,m]=v.month.split("-").map(Number), cut=p.cut??0, last=new Date(Date.UTC(y,m,0)).getUTCDate(), prevLast=new Date(Date.UTC(y,m-1,0)).getUTCDate();
+ const start=cut?new Date(Date.UTC(y,m-2,Math.min(cut,prevLast)+1)):new Date(Date.UTC(y,m-1,1));
+ const end=new Date(Date.UTC(y,m-1,cut?Math.min(cut,last):last)), due=new Date(end.getTime()+86400000);
+ const fmt=d=>d.getUTCFullYear()+"年"+(d.getUTCMonth()+1)+"月"+d.getUTCDate()+"日";
+ return {label:cut?fmt(start)+"〜"+fmt(end):periodLabel(),due:(due.getUTCMonth()+1)+"月"+due.getUTCDate()+"日"};
+}
+const monthControls=()=>'<div class="month-control"><button class="icon" aria-label="前の月" data-a="month" data-v="-1">‹</button><div class="month-input">'+titleMonth()+(v.screen==="payroll"?"締め":"")+'</div><button class="icon" aria-label="次の月" data-a="month" data-v="1">›</button></div>'+btn(icon("refresh"),"refresh","","icon",'aria-label="更新"');
+const backBtn=()=>{let old=backStack.at(-1);return old?btn(({attendance:old.workTab==="closing"?"期間の締めへ戻る":"勤怠管理へ戻る",payroll:"給与管理へ戻る",people:"職員管理へ戻る",settings:"設定へ戻る"})[old.screen],"back","","link"):""};
+const tabs=(list,active,action,aria)=>'<div class="tabs" role="group" aria-label="'+esc(aria)+'">'+list.map(([k,label])=>btn(esc(label),action,k,k===active?"on":"plain",'aria-pressed="'+(k===active)+'"')).join("")+'</div>';
+const rowTask=(name,sub,action,actionId,type="link",value="",more="")=>'<div class="task"><div class="task-main"><strong>'+esc(name)+'</strong><p>'+esc(sub)+'</p>'+more+'</div>'+(action?btn(action,actionId,value,type):'<span class="done-icon" aria-label="追加作業なし">✓</span>')+'</div>';
+const block=(label,count,body)=>'<section class="taskgroup"><h3 class="grouptitle">'+label+'<span class="count">'+count+'</span></h3><div class="section-list">'+body+'</div></section>';
+const blank=text=>'<div class="blank">'+esc(text)+'</div>';
+function push(){backStack.push({...v,checked:[...v.checked]})}
+function go(screen,opts={},remember=false){if(remember)push();else backStack=[];v={...v,screen,detail:null,person:null,...opts,checked:[]};menuOpen=false;draft=null;render(true)}
+function restore(){if(backStack.length){v=backStack.pop();draft=null;render(true)}}
+function notify(msg){clearTimeout(toastTimer);const t=document.getElementById("toast");t.textContent=msg;t.classList.remove("hidden");toastTimer=setTimeout(()=>t.classList.add("hidden"),3300)}
+function confirmMock(title,body,cb,text="実行する"){confirmation=cb;document.getElementById("dialogTitle").textContent=title;document.getElementById("dialogBody").textContent=body;document.getElementById("dialogOK").textContent=text;document.getElementById("confirm").showModal()}
+function sidebarRender(){
+ const rows=[["attendance","勤怠管理",canWork()],["payroll","給与管理",canPay()],["people","職員・アカウント管理",canPeople()],["settings","勤怠・給与設定",canSettings()]];
+ sidebar.innerHTML='<div class="nav-group">管理・業務</div>'+rows.filter(r=>r[2]).map(([k,t])=>btn(icon(k)+esc(t),"route",k,"nav"+(v.screen===k?" on":""),'aria-current="'+(v.screen===k?"page":"false")+'"')).join("")+'<div class="nav-foot">第3版・操作モック<br>合成データのみ</div>';
+ sidebar.classList.toggle("open",menuOpen);scrim.classList.toggle("open",menuOpen);
+}
+function phaseOf(p){if(v.month==="2027-01")return p.terms?"wait":"prep";return p.salary}
+function salaryDesc(p){
+ if(!p.terms)return "給与条件が未登録";
+ if(v.month==="2027-01")return "締め日前・"+cycle(p).due+"以降";
+ if(p.salary==="prep")return p.needsMaterials?"算定根拠が不足":p.closed?"計算状況の確認が必要":"勤怠の締めが必要";
+ if(p.salary==="wait")return "自動計算の反映待ち";
+ if(p.salary==="review")return "計算内容の確認待ち";
+ if(p.salary==="finalize")return "確認済み・給与確定待ち";
+ return p.published?"本人公開済み":"確定・非公開";
+}
+const phases=[["prep","準備"],["review","確認"],["finalize","確定"],["done","確定済み"],["wait","待機"]];
+function periodHeader(kind){
+ let sub=kind==="payroll"?(v.month==="2026-12"?"月末締め・給与期間 "+periodLabel()+"　（条件未設定の職員は期間未設定）":"月末締め・給与期間 "+periodLabel()):(periodLabel()+"の勤務");
+ return '<div class="periodbar"><div><h2>'+titleMonth()+(kind==="payroll"?"の給与処理":"の勤務")+'</h2><p class="sub">'+sub+'</p></div><div class="statsline">確認日 2027年1月2日</div></div>';
+}
+
+const chevron='<span class="chev" aria-hidden="true">›</span>';
+function navRow(name,sub,a,id,side="",extra="",selected=false){
+ return '<button class="navrow" data-a="'+a+'" data-v="'+esc(id)+'" '+extra+(selected?' aria-current="true"':'')+'><span class="grow"><span class="name">'+esc(name)+'</span>'+(sub?'<span class="desc">'+esc(sub)+'</span>':'')+'</span><span class="side">'+side+chevron+'</span></button>';
+}
+function progress(title,done,total,label){
+ return '<section class="progress-summary"><h2>'+esc(title)+'</h2><div class="progress-value">'+done+'<span>/ '+total+esc(label)+'</span></div><div class="progress-track" role="progressbar" aria-label="'+esc(title)+'" aria-valuemin="0" aria-valuemax="'+Math.max(1,total)+'" aria-valuenow="'+done+'"><div style="width:'+(total?Math.round(100*done/total):0)+'%"></div></div></section>';
+}
+function jobReason(p){return (!p.terms?"給与条件未登録":salaryDesc(p))}
+function salaryTask(p){
+ const phase=phaseOf(p), label=salaryDesc(p), per=cycle(p).label;
+ const desc=phase==="prep"?label:phase==="review"||phase==="finalize"?per+"　"+money(p.gross):label;
+ return navRow(p.name,desc,"salaryDetail",p.id,"",'',v.detail===p.id);
+}
+function renderCompare(){
+ const people=(v.month==="2026-11"?[]:employees).filter(p=>p.name.includes(v.search||"")&&(v.phase==="all"||phaseOf(p)===v.phase));
+ let eligible=canManagePay()?people.filter(p=>v.checked.includes(p.id)):[],buttons="";
+ let final=eligible.filter(p=>phaseOf(p)==="finalize"), release=eligible.filter(p=>phaseOf(p)==="done"&&!p.published);
+ if(final.length)buttons+=btn("選択"+final.length+"件を確定","batch","finalize","main");
+ if(release.length)buttons+=btn("選択"+release.length+"件を公開","batch","release","main");
+ return '<div class="stack"><div class="row"><input class="search grow" type="search" value="'+esc(v.search)+'" placeholder="職員名で検索" aria-label="職員名で検索" data-input="search"><span class="sub">'+people.length+'件</span>'+buttons+'</div><div class="tablewrap"><table class="compare"><thead><tr><th>職員</th><th>給与期間</th><th>状態</th><th>控除前額</th><th>選択／操作</th></tr></thead><tbody>'+people.map(p=>{
+ let phase=phaseOf(p),eligible=canManagePay()&&(phase==="finalize"||(phase==="done"&&!p.published)), amount=phase==="wait"||phase==="prep"?"未計算":money(p.gross);
+ return '<tr><td>'+esc(p.name)+'</td><td>'+esc(cycle(p).label)+'</td><td>'+esc(salaryDesc(p))+'</td><td class="amountcell">'+esc(amount)+'</td><td><div class="row">'+(eligible?'<label><input class="selectbox" type="checkbox" data-check="'+p.id+'" '+(v.checked.includes(p.id)?"checked":"")+' aria-label="'+p.name+'を'+(phase==="finalize"?"一括確定":"一括公開")+'に選択">選択</label>':"")+btn("内容を見る","salaryDetail",p.id,"link")+'</div></td></tr>'
+ }).join("")+'</tbody></table></div>'+(people.length?"":blank("条件に一致する職員はいません"))+'</div>';
+}
+function salaryPanel(p){
+ let phase=phaseOf(p),intro='<div class="detail-top"><div><h2 tabindex="-1" id="detailheading">'+esc(p.name)+'の給与</h2><p class="sub">'+(p.terms?titleMonth()+"締め｜"+cycle(p).label:"給与期間未設定")+'</p></div>'+btn("一覧へ","closeDetail","","link")+'</div>';
+ if(!canManagePay())return intro+'<div class="primary-section"><h3>'+esc(salaryDesc(p))+'</h3><div><p class="sub">控除前総額</p><p class="amount">'+money(phase==='wait'||phase==='prep'?null:p.gross)+'</p></div><p class="sub">給与閲覧の表示例。確定や公開は給与担当者が行います。</p></div>';
+ if(!p.terms)return intro+'<div class="primary-section"><h3>給与条件が未登録です</h3><p class="sub">締日と給与契約が登録されるまで算定できません。</p>'+btn("給与条件を設定","termsFromSalary",p.id,"main")+'</div><div class="sec">控除前総額　未計算</div>';
+ if(v.month==="2027-01"||phase==="wait")return intro+'<div class="primary-section"><h3>'+(v.month==="2027-01"?"締め日前":"自動計算待ち")+'</h3><p>'+(v.month==="2027-01"?cycle(p).due+"以降に給与確定の操作ができます。":"現在の条件と締めに基づいて自動計算されます。")+'</p><p class="sub">今は追加の操作は必要ありません。</p></div><div class="sec">控除前総額　未計算</div>';
+ if(phase==="prep"&&p.needsMaterials)return intro+'<div class="primary-section"><h3>算定根拠が不足しています</h3><p class="sub">この給与期間に必要な事実だけを入力します。</p><form class="settings stack" data-form="materials" data-id="'+p.id+'" style="width:100%">'+(p.policy?.source==="external"?'<div class="formfield"><label for="externalGross">外部の控除前総額（円）</label><input id="externalGross" type="number" min="0" required></div><div class="formfield"><label for="externalSeconds">外部実働（秒）</label><input id="externalSeconds" type="number" min="0" required></div>':'<div class="formfield"><label for="quantity">確認した実費・回数等（該当する入力）</label><input id="quantity" type="number" min="0" required></div>')+'<div class="formfield"><label for="evidence">確認した根拠の参照番号</label><input id="evidence" required></div><button type="submit" class="main">根拠を保存して計算</button></form></div><div class="sec">控除前総額　未計算</div>';
+ if(phase==="prep"&&p.closed)return intro+'<div class="primary-section"><h3>計算状況の確認が必要です</h3><p>最新の候補がまだ確認できません。控除前総額は未計算です。</p>'+btn("更新","refresh","","secondary")+'</div>';
+ if(phase==="prep")return intro+'<div class="primary-section"><h3>勤怠の締めが必要</h3><p class="sub">この給与期間の勤務を確認し、未処理を解消します。</p>'+(canWork()?btn("勤怠・締めを確認","closingFromSalary",p.id,"main"):'<p class="sub">勤怠担当者に確認してください。</p>')+'</div><div class="sec">控除前総額　未計算</div>';
+ let stage=phase==="review"?"計算結果を確認":phase==="finalize"?"給与を確定":!p.published?"確定・非公開":"本人公開済み";
+ let gross=p.gross??0, part=Math.max(0,gross-900);
+ return intro+'<div class="primary-section"><h3>'+stage+'</h3><div><p class="sub">控除前の総支給額</p><p class="amount number">'+money(p.gross)+'</p><p class="sub">手取り・支払い額ではありません</p></div><div class="metrics"><div class="metric"><span class="sub">実働</span><span class="big">'+esc(p.worked)+'</span></div><div class="metric"><span class="sub">時間外</span><span class="big">'+esc(p.overtime||"0時間")+'</span></div><div class="metric"><span class="sub">別精算経費</span><span class="big">'+money(p.expense||0)+'</span></div></div><div class="statement-items"><div><span>基本給・手当</span><span>'+money(part)+'</span></div><div><span>時間外</span><span>900円</span></div></div>'+
+ (phase==="review"?btn("計算結果を確認","reviewSalary",p.id,"main"):phase==="finalize"?'<p class="sub">確定すると非公開の給与明細が作成されます。</p>'+btn("給与を確定","finalizeSalary",p.id,"main"):'<p>'+((p.published?"本人公開済み":"確定済み・非公開")+"　第"+(p.revision||1)+"版")+'</p>')+'</div>'+
+ (phase==="done"?'<div class="sec"><h3>必要な場合だけ行うこと</h3><div class="row">'+(!p.published?btn("本人に公開","publishSalary",p.id,"secondary"):"")+btn(p.issued?"発行済みCSVを再取得":"確定CSVを取得","csv",p.id,"secondary")+'</div><p class="sub" style="margin-top:8px">本人公開とCSVは別の操作です。振込は行いません。</p></div>':"")+
+ '<section class="sec"><h3>関連情報</h3><div class="navlist">'+(canWork()?navRow("勤怠の根拠","","closingFromSalary",p.id):'')+(canManagePay()?navRow("給与条件・契約","","termsFromSalary",p.id):'')+'</div></section>'+
+ '<details><summary>確定・公開・発行履歴</summary><div>'+((p.history||[]).map(h=>'<div class="oldrow"><span>第'+h.version+'版　'+money(h.gross)+'</span><span class="sub">旧確定版・保全</span></div>').join("")+(phase==="done"?'<div class="oldrow"><span>第'+(p.revision||1)+'版　'+money(p.gross)+'</span><span class="sub">'+(p.published?"本人公開済み":"非公開")+(p.issued?"・CSV発行済み":"")+'</span></div>'+btn("デモ専用：原本訂正後の状態を再現","demoCorrection",p.id,"link"):'<p class="sub">'+((p.history||[]).length?"旧確定版を保持したまま新候補を確認":"まだ確定された版はありません。")+'</p>'))+'</div></details>';
+}
+function renderPay(){
+ let items=v.month==="2026-11"?[]:employees;
+ let counts=Object.fromEntries(phases.map(([key])=>[key,items.filter(p=>phaseOf(p)===key).length]));
+ const active=e(v.detail),has=!!active;
+ let body="";
+ const jobs=[["prep","給与計算の準備"],["review","計算結果の確認"],["finalize","給与の確定"]];
+ if(v.compare){
+  body='<div class="small-back">'+btn("‹ 給与管理へ戻る","payHome","","link")+'</div><div class="section-head"><h2>'+(v.phase==="done"?"確定済み給与・明細":"給与一覧・職員検索")+'</h2>'+btn(v.phase==="done"?"すべての給与に切替":"確定済みを表示","compareFilter",v.phase==="done"?"all":"done","link")+'</div>'+renderCompare();
+ }else {
+  body=progress(titleMonth()+"締めの給与確定状況",counts.done,items.length,"件　給与確定済み");
+  if(!items.length)body+=blank("この締め月には給与対象がありません");
+  else{
+   body+='<h2>残りの作業</h2><div class="navlist">';
+   const missing=items.filter(p=>phaseOf(p)==="prep"&&!p.terms).length, closing=items.filter(p=>phaseOf(p)==="prep"&&p.terms&&!p.closed).length, other=Math.max(0,counts.prep-missing-closing);
+   const explanation=[missing?missing+"件の給与条件不足":"",closing?closing+"件の勤怠未締め":"",other?other+"件の算定確認":""].filter(Boolean).join("・");
+   for(const [key,label] of jobs){const n=counts[key],open=v.phase===key;body+=navRow(label,key==="prep"&&n?explanation:"","phase",key,'<span class="num">'+n+'</span>','aria-expanded="'+open+'"'+(!n?' disabled':''));if(open&&n)body+='<div class="nested-list">'+items.filter(p=>phaseOf(p)===key).map(salaryTask).join("")+'</div>'}
+   body+='</div>';
+   if(counts.wait){body+='<details class="disclosure"><summary><span>待機中</span><span class="sub">'+counts.wait+'件</span></summary>'+items.filter(p=>phaseOf(p)==="wait").map(salaryTask).join("")+'</details>'}
+   if(!counts.prep&&!counts.review&&!counts.finalize)body+='<p class="sub" style="margin-top:14px">今行う必要のある給与処理はありません。</p>';
+  }
+  body+='<div class="section navlist">'+navRow("給与一覧・職員検索","","openCompare","all")+
+    navRow("確定済み給与・明細","","openCompare","done",'<span class="sub">'+counts.done+'件</span>')+'</div>';
+ }
+ return h("給与管理",monthControls()+backBtn())+'<div class="split '+(has?"has-detail":"")+'"><section class="listpane pay-list v3-body">'+body+'</section>'+(has?'<aside class="detail" aria-label="給与詳細">'+salaryPanel(active)+'</aside>':"")+'</div>';
+}
+function workTasks(){
+ let p=e("suzuki"),rows=[];
+ if(!p.approval)rows.push({day:22,type:"approval",label:"内勤の承認待ち",description:"12月22日　内勤記録 13:00〜15:00"});
+ if(!p.dayChecked)rows.push({day:26,type:"unknown",label:"勤務の確認",description:"12月26日　勤務記録が見つかりません"});
+ return v.month==="2026-12"?rows:[];
+}
+function renderWorkTask(t){return rowTask("鈴木 健",t.description,"内容を確認","workDay",t.type==="approval"?"link":"link",t.day)}
+function currentClosingPeriod(p){return p.manualPeriod||(canPay()?cycle(p).label:periodLabel()+'（指定期間）')}
+function hasClosingPeriod(p){return p.closed||!!p.manualPeriod||(canPay()&&p.terms)}
+function workDetail(p){
+ let heading='<div class="detail-top"><div><h2 tabindex="-1" id="detailheading">'+esc(p.name)+'</h2><p class="sub">'+(v.workTab==="closing"?currentClosingPeriod(p):periodLabel())+' ｜ '+(v.workTab==="closing"?"期間の締め":v.workTab==="daily"?"日々の確認":"勤務実績")+'</p></div>'+btn("閉じる","closeDetail")+'</div>';
+ if(v.workTab==="daily"){
+   const t=workTasks().find(t=>t.day===v.day);
+   if(!t)return heading+'<div class="primary-section"><h3>確認済みです</h3><p class="sub">追加の対応はありません。</p></div>';
+   return heading+'<div class="primary-section"><h3>'+esc(t.label)+'</h3><p>'+esc(t.description)+'</p>'+
+   (t.type==="approval"?'<div class="info-table"><dt>内勤内容</dt><dd>事務作業（合成例）</dd><dt>申請</dt><dd>承認待ち</dd></div>'+btn("内勤を承認","approveInternal","","main"):'<p class="sub">この日は勤務がなかった場合のみ非勤務を確定します。</p>'+btn("勤務なしを確定","confirmAbsent","","main"))+
+   '</div><details><summary>申請・記録の詳細</summary><div class="sub">この画面では合成された原本情報のみを表示しています。</div></details>';
+ }
+ if(v.workTab==="closing"){
+   if(v.month!=="2026-12")return heading+'<div class="primary-section"><h3>期間終了前</h3><p>予定期間が終わってから締められます。</p><p class="sub">追加作業は不要です。</p></div>';
+   const tasks=p.id==="suzuki"?workTasks():[];
+   if(!hasClosingPeriod(p))return heading+'<div class="primary-section"><h3>締める期間を指定</h3><p class="sub">対象の勤務期間を指定して確認します。</p><form data-form="manualPeriod" data-id="'+p.id+'" class="settings compact"><div class="formgrid"><div class="formfield"><label for="mfrom">開始日</label><input id="mfrom" type="date" value="2026-12-01" required></div><div class="formfield"><label for="mto">終了日</label><input id="mto" type="date" value="2026-12-31" required></div></div><button class="main" type="submit" style="margin-top:14px">期間の勤務を確認</button></form></div>';
+   return heading+'<div class="primary-section"><h3>'+(p.closed?"締め済み":tasks.length?"締めの前に確認が必要":"勤務を締められます")+'</h3><p class="sub">対象期間 '+currentClosingPeriod(p)+'</p>'+
+   (p.closed?'<p>第1版・勤務締め済み</p>':tasks.length?'<div class="section-list" style="width:100%">'+tasks.map(t=>rowTask(t.label,t.description,"確認","workDay","link",t.day)).join("")+'</div>':btn("勤務を締める","seal",p.id,"main"))+'</div><div class="sec"><p>実働　'+esc(p.worked)+'</p></div><div class="sec">'+btn("勤務実績を見る","workActual",p.id,"link")+'</div>';
+ }
+ if(v.month!=="2026-12")return heading+blank("この合成例には対象月の勤務実績がまだありません。未確認を0時間と扱いません。");
+ let days=Array.from({length:31},(_,i)=>i+1);
+ return heading+'<div class="primary-section"><h3>月間の勤務実績</h3><div class="metrics"><div class="metric"><span class="sub">実働</span><span class="big">'+esc(p.worked)+'</span></div><div class="metric"><span class="sub">期間の締め</span><span class="big">'+(p.closed?"締め済み":"未締め")+'</span></div></div></div>'+
+ '<div class="calendar" aria-label="12月勤務カレンダー">'+["月","火","水","木","金","土","日"].map(x=>'<div class="calcell head">'+x+'</div>').join("")+'<div class="calcell" aria-hidden="true"></div>'+days.map(d=>'<button class="calcell '+(v.day===d?"on":"")+'" data-a="calendarDay" data-v="'+d+'" aria-pressed="'+(d===v.day)+'"><span>'+d+'</span>'+((p.id==="suzuki"&&(d===22||d===26))?'<span class="sub">'+(d===22&&!p.approval?"承認":d===26&&!p.dayChecked?"未確認":"済")+'</span>':d%3===0?'<span class="sub">勤務</span>':"")+'</button>').join("")+'</div>'+
+ '<div class="sec"><h3>12月'+v.day+'日</h3><p class="sub">'+(p.id==="suzuki"&&v.day===22&&!p.approval?"内勤の承認待ち":p.id==="suzuki"&&v.day===26&&!p.dayChecked?"勤務が未確認":"選択日の記録を確認できます。")+'</p>'+((p.id==="suzuki"&&(v.day===22&&!p.approval||v.day===26&&!p.dayChecked))?btn("該当日の内容を確認","workDay",v.day,"link"):"")+'</div>';
+}
+function renderWork(){
+ let tasks=workTasks(),items=v.month==="2026-12"?employees:[],unsealed=items.filter(p=>!p.closed),done=items.filter(p=>p.closed),active=e(v.detail),has=!!active;
+ const tab=tabs([["daily","日々の確認"],["closing","期間締め"],["actual","勤務実績"]],v.workTab,"workTab","勤怠の仕事");
+ let body="";
+ if(v.month==="2026-11")body=blank("この期間に表示できる合成勤務はありません");
+ else if(v.workTab==="daily"){
+  body='<div class="summary-top"><h2>対応が必要な勤務</h2><span class="quantity">'+tasks.length+'<span class="sub"> 件</span></span></div>';
+  if(tasks.length)body+='<div class="navlist">'+tasks.map(t=>navRow(t.type==="approval"?"内勤の承認待ち":"勤務の確認が必要","鈴木 健　"+t.description,"workDay",t.day,'','',v.detail==="suzuki"&&v.day===t.day)).join("")+'</div>';
+  else body='<div class="work-summary"><h2>日々の確認は完了しました</h2><p class="sub">追加の対応はありません。</p></div>';
+ }else if(v.workTab==="closing"){
+  if(v.month==="2027-01")body=blank("期間が終了するまで締めは待機です。");
+  else{
+   body=progress(titleMonth()+"の期間締め",done.length,items.length,"人　締め済み");
+   body+='<h2>確認・締めが必要な職員</h2>';
+   if(unsealed.length)body+='<div class="navlist">'+unsealed.map(p=>navRow(p.name,!hasClosingPeriod(p)?"締める期間を指定する必要があります":currentClosingPeriod(p),"workClosing",p.id,'<span class="sub">'+(!hasClosingPeriod(p)?"期間を確認":p.id==="suzuki"&&tasks.length?"未確認あり":"未締め")+'</span>','',v.detail===p.id)).join("")+'</div>';
+   else body+='<p class="sub" style="padding:12px 0">確認が必要な職員はありません。</p>';
+   body+='<details class="disclosure"><summary><span>締め済みの職員</span><span class="sub">'+done.length+'人</span></summary><div class="navlist">'+done.map(p=>navRow(p.name,currentClosingPeriod(p),"workClosing",p.id,'<span class="sub">締め済み</span>')).join("")+'</div></details>';
+  }
+ }else{
+  body='<div class="section-head"><h2>職員の勤務実績</h2></div><input class="search" type="search" placeholder="職員名を検索" aria-label="勤務実績の職員を検索" value="'+esc(v.search)+'" data-input="search"><div class="navlist">'+employees.filter(p=>p.name.includes(v.search||"")).map(p=>navRow(p.name,v.month==="2026-12"?"実働 "+p.worked+"　"+(p.closed?"締め済み":"確認中"):"期間終了前","workActual",p.id,'','',v.detail===p.id)).join("")+'</div>';
+ }
+ return h("勤怠管理",monthControls()+backBtn())+tab+'<div class="split '+(has?"has-detail":"")+'" style="margin-top:20px"><section class="listpane work-list v3-body">'+body+'</section>'+(has?'<aside class="detail" aria-label="勤務詳細">'+workDetail(active)+'</aside>':"")+'</div>';
+}
+function newDraft(p){
+ return {from:"2026-12-01",until:"",source:p.terms?"internal":"",cut:p.terms?String(p.cut??0):"",short:"hold",unit:p.terms?"hour":"",base:p.terms?"1200":"",visit:"",internal:"",supplement:"",premium:"",premium60:"",holiday:"",night:"",basis:"",leave:"hold",leaveYen:"",partial:"hold",rounding:"none",allowance:"",allowanceKind:"allowance",allowanceUnit:"fixed",allowanceRate:"",...(p.policy||{}),reason:"",open:[]};
+}
+function options(arr,selected){return arr.map(([k,text])=>'<option value="'+esc(k)+'" '+(k===selected?"selected":"")+'>'+esc(text)+'</option>').join("")}
+function unitRadios(){return '<fieldset class="unit-radio"><legend>給与区分</legend>'+[["hour","時給"],["day","日給"],["month","月給"],["split","区分別時給"]].map(([unit,label])=>'<label><input type="radio" name="unit" data-field="unit" value="'+unit+'" '+(draft.unit===unit?'checked':'')+' required>'+label+'</label>').join("")+'</fieldset>'}
+function field(label,key,type="text",opts=null,required=false){
+ if(!draft)return"";
+ return '<div class="formfield"><label for="f-'+key+'">'+esc(label)+'</label>'+(opts?'<select id="f-'+key+'" data-field="'+key+'" '+(required?"required":"")+'>'+options(opts,draft[key])+'</select>':'<input id="f-'+key+'" data-field="'+key+'" type="'+type+'" value="'+esc(draft[key])+'" '+(required?"required":"")+(type==="number"?' min="0" step="any"':"")+'>')+'</div>'
+}
+function fold(title,summary,content,open=false){return '<details data-fold="'+esc(title)+'" '+(open||draft?.open?.includes(title)?"open":"")+'><summary>'+esc(title)+' <span class="sub">　'+esc(summary)+'</span></summary><div>'+content+'</div></details>'}
+function termsForm(p,embedded=false){
+ if(!draft||draft.id!==p.id)draft={...newDraft(p),id:p.id};
+ let unit=draft.unit,has=!!p.terms;
+ let base=unit==="split"?field("訪問時給（円）","visit","number")+field("内勤時給（円）","internal","number")+field("補完時給（円）","supplement","number"):unit?field((unit==="hour"?"時給":unit==="day"?"日給":"月給")+"（円）","base","number",null,true):"";
+ return '<form data-form="terms" class="settings compact"><div class="detail-top"><div><h2>'+esc(p.name)+'の給与条件</h2><p class="sub">'+(has?"条件の登録あり　適用 2026/12/1〜":"給与条件未登録")+'</p></div>'+(!embedded?btn("職員を変更","changeSettingsPerson","","link"):"")+'</div>'+
+ (!has?'<p class="warn notice">この職員は給与の算定条件が不足しています。</p>':'<p class="sub">現在の条件を訂正／新しい適用期間を登録。過去の確定明細は自動で書き換わりません。</p>')+
+ '<div class="form-section"><h3>基本条件</h3><div class="formgrid">'+field("適用開始日","from","date",null,true)+field("最終適用日（任意）","until","date")+field("給与の計算方法","source","select",[["","選択してください"],["internal","CareRecordで算定"],["external","外部確定結果と照合"]],true)+field("締日","cut","select",[["","選択してください"],["0","月末"],...Array.from({length:30},(_,i)=>[String(i+1),(i+1)+"日"])],true)+unitRadios()+base+'</div>'+
+ ((draft.cut==="29"||draft.cut==="30")?'<div style="margin-top:10px">'+field("締日が存在しない月","short","select",[["hold","該当期間を保留"],["last","月末に繰り上げる"]])+'</div>':"")+'</div>'+
+ '<div class="form-section"><h3>必要な給与条件</h3><p class="sub">該当する実績・規程に合わせて設定します。</p>'+
+ fold("割増","未設定の率は実績がある期のみ要確認",'<div class="formgrid">'+field("時間外（%）","premium","number")+field("月60時間超（%）","premium60","number")+field("法定休日（%）","holiday","number")+field("深夜（%）","night","number")+field("割増基礎時給（円）","basis","number")+'</div>')+
+ fold("有給休暇","必要な賃金の扱い",'<div class="formgrid">'+field("有給休暇の給与反映","leave","select",[["hold","実績がある期を保留"],["hour","時間単価で加算"],...(unit==="month"?[["included-monthly","月給に含める"]]:[])])+(draft.leave==="hour"?field("有給の時間単価（円）","leaveYen","number",null,true):"")+'</div>')+
+ fold("手当・経費",draft.allowance?"項目を入力中":"必要な場合のみ",'<div class="formgrid">'+field("項目名","allowance")+field("種類","allowanceKind","select",[["allowance","手当"],["expense","経費（別精算）"]])+field("計算単位","allowanceUnit","select",[["fixed","期間ごと"],["hour","実働時間"],["day","勤務日数"],["visit","訪問件数"],["shift","回数"],["km","距離"],...(draft.allowanceKind==="expense"?[["actual","実費"]]:[])])+field("単価（円）","allowanceRate","number")+'</div>')+
+ fold("途中入退職","未確認時は保留",'<div class="formgrid">'+field("途中入退職","partial","select",[["hold","該当期間を保留"],...(unit==="month"?[]:[["actual","在籍中の実績で計算"]]),["full","固定額は満額・他は実績"]])+'</div>')+fold("端数処理","未確認の円未満は保留",'<div class="formgrid">'+field("給与総額の端数処理","rounding","select",[["none","丸めない（端数は保留）"],["ceiling","規程に従い最終額を切り上げ"]])+'</div>')+
+ (draft.source==="external"?fold("外部結果との照合","給与管理で対象期の根拠を入力","<p>外部の確定額・実働時間との一致を確認します。給与条件に金額を直接保存するのではなく、その期の算定根拠に入力します。</p>",true):"")+'</div>'+
+ (has?'<div class="formfield" style="margin:14px 0">'+field("変更理由","reason","text",null,true)+'</div>':"")+
+ '<div class="row" style="margin-top:16px"><button type="submit" class="main">給与条件を保存</button></div>'+
+ '<div class="section"><details><summary>設定の変更履歴</summary><div class="sub">'+(has?"2026年12月1日適用・月末締め（架空の履歴）":"登録履歴なし")+'</div></details></div></form>';
+}
+function purposeForm(which){
+ if(which==="office")return '<div class="settings compact"><h2>事業所の運用</h2><div class="switchline"><div>勤怠・給与を利用する<p class="sub">記録・原本は既存の運用を継続します。</p></div><input type="checkbox" id="officeUse" aria-label="勤怠・給与を利用する" '+(demoSettings.office.use?"checked":"")+'></div><div class="switchline"><div>手入力の勤務に承認を求める</div><input type="checkbox" id="officeManual" aria-label="手入力の勤務に承認を求める" '+(demoSettings.office.manual?"checked":"")+'></div><div class="switchline"><div>この事業所を単独の雇用主として給与を計算する</div><input type="checkbox" id="officeEmployer" aria-label="単独の雇用主" '+(demoSettings.office.employer?"checked":"")+'></div><div class="row" style="margin-top:16px">'+btn("運用設定を保存","saveSettings","","main")+'</div></div>';
+ if(which==="rules")return '<form class="settings compact" data-form="rules"><h2>勤務規則</h2><p class="sub">給与の金額ではなく、勤務時間の区分を定めます。</p><div class="form-section"><div class="formgrid"><div class="formfield"><label for="ruleDate">適用開始日</label><input id="ruleDate" type="date" value="'+esc(demoSettings.rules.date)+'"></div><div class="formfield"><label for="weekStart">週の起算日</label><select id="weekStart">'+options([["月曜日","月曜日"],["日曜日","日曜日"]],demoSettings.rules.week)+'</select></div><div class="formfield"><label for="maxHours">週の上限</label><input id="maxHours" value="'+esc(demoSettings.rules.max)+'" type="number"></div><div class="formfield"><label for="premMonth">割増月の起算日</label><input id="premMonth" value="'+esc(demoSettings.rules.prem)+'" type="number" min="1" max="28"></div><div class="formfield"><label for="holiday">法定休日</label><select id="holiday">'+options([["日曜日","日曜日"],["土曜日","土曜日"],["職員別に確認","職員別に確認"]],demoSettings.rules.holiday)+'</select></div></div></div><button class="main" type="submit">勤務規則を保存</button></form>';
+ return '<div class="settings compact"><h2>休日・休暇・上限</h2><p class="sub">勤務実績とは別に、付与・休日と勤務上限を設定します。</p><div class="form-section"><h3>対象職員</h3><div class="roster">'+employees.map(p=>btn(esc(p.name)+"<span class='sub'>"+esc(p.group)+"</span>","staffFromSettings",p.id,"person-row")).join("")+'</div></div></div>';
+}
+function renderSettings(){
+ const selected=e(v.settingsPerson);let body="";
+ if(v.settingsTab==="overview"){
+  let missing=canManagePay()?employees.filter(p=>!p.terms):[];
+  if(missing.length)body+='<h2>確認が必要な設定</h2><div class="navlist">'+missing.map(p=>navRow("給与条件の未登録",p.name+"　締日・給与区分・単価","settingsPersonPay",p.id)).join("")+'</div>';
+  if(demoRole==="owner"||demoRole==="attendance")body+='<h3 class="group-title">事業所全体</h3><div class="navlist">'+(demoRole==="owner"?navRow("運用","勤怠・給与の利用、承認方式、雇用主","settingsTab","office"):"")+navRow("勤務規則","労働時間・休日・適用規則","settingsTab","rules")+'</div>';
+  body+='<h3 class="group-title">職員ごと</h3><div class="navlist">'+(canManagePay()?navRow("雇用契約・給与条件","締日・賃金・手当","settingsTab","payroll"):"")+(canWork()?navRow("所属・在籍・勤務条件・休暇","個人ごとの勤務条件","settingsTab","individual"):"")+'</div>';
+  if(demoRole==="owner")body+='<h3 class="group-title">アカウントごと</h3><div class="navlist">'+navRow("本人との紐付け・ロール","アカウントの利用状態と職員との関係","settingsTab","accounts")+navRow("勤怠・給与の担当権限","担当範囲を確認・変更","settingsTab","scopes")+'</div>';
+ }else if(v.settingsTab==="payroll"){
+  body=selected?termsForm(selected):'<h2>給与条件を設定する職員</h2><div class="navlist">'+employees.map(p=>navRow(p.name,p.terms?"給与条件登録済み":"給与条件未登録","settingsPerson",p.id)).join("")+'</div>';
+ }else if(v.settingsTab==="individual"&&selected){
+  body='<form class="settings compact" data-form="individual"><div class="row between"><h2>'+esc(selected.name)+'の勤務条件・休暇</h2>'+btn("職員を変更","changeSettingsPerson","","link")+'</div><div class="form-section"><h3>所属・在籍</h3>'+info([["所属",selected.group],["在籍状況","在籍中"],["勤怠・給与対象","対象"]])+'</div><div class="form-section"><h3>休日・休暇・上限</h3><div class="formgrid"><div class="formfield"><label for="day-off">指定日</label><input id="day-off" type="date" value="2026-12-26"></div><div class="formfield"><label for="type-off">休日区分</label><select id="type-off"><option>法定休日以外</option><option>法定休日</option></select></div><div class="formfield"><label for="leave-days">休暇の付与日数</label><input id="leave-days" type="number" min="0" value="10"></div><div class="formfield"><label for="work-limit">個別勤務上限（時間）</label><input id="work-limit" type="number" min="0" placeholder="必要な場合のみ"></div></div></div><button type="submit" class="main" style="margin-top:16px">勤務条件を保存</button></form>';
+ }else if(v.settingsTab==="individual"){
+  body='<h2>勤務条件を設定する職員</h2><div class="navlist">'+employees.map(p=>navRow(p.name,p.group+"・"+p.kind,"settingsPerson",p.id)).join("")+'</div>';
+ }else if(v.settingsTab==="accounts"||v.settingsTab==="scopes"){
+  body=selected?'<div class="settings compact"><h2>'+esc(selected.name)+(v.settingsTab==="accounts"?"のアカウント":"の担当権限")+'</h2>'+info([["本人との紐付け","連携済み"],["在籍状況","在籍中"]])+'<div class="form-section">'+(v.settingsTab==="accounts"?'<div class="formfield"><label for="accountRole">通常ロール</label><select id="accountRole"><option>職員</option><option>既存管理ロール</option></select></div>':'<div class="switchline"><div>勤務確認の担当</div><input type="checkbox" aria-label="勤務確認の担当"></div><div class="switchline"><div>給与閲覧の担当</div><input type="checkbox" aria-label="給与閲覧の担当"></div><div class="switchline"><div>給与管理の担当</div><input type="checkbox" aria-label="給与管理の担当"></div>')+'</div>'+btn("設定を保存","saveSettings","","main")+'</div>':'<h2>対象アカウントを選択</h2><div class="navlist">'+employees.map(p=>navRow(p.name,p.account?"連携済み":"未連携","settingsPerson",p.id)).join("")+'</div>';
+ }else body=purposeForm(v.settingsTab);
+ return h("勤怠・給与設定",backBtn())+'<div class="v3-body">'+(v.settingsTab!=="overview"?'<div class="small-back">'+btn("‹ 設定へ戻る","settingsTab","overview","link")+'</div>':"")+body+'</div>';
+}
+function info(entries){return '<dl class="info-table">'+entries.map(([a,b])=>'<dt>'+esc(a)+'</dt><dd>'+esc(b)+'</dd>').join("")+'</dl>'}
+function staffPanel(p){
+ let mainPane="";
+ if(v.staffPane==="overview")mainPane="";
+ else if(v.staffPane==="basic")mainPane='<h3>基本情報</h3>'+info([["氏名",p.name],["雇用形態",p.kind],["役職",p.role],["所属",p.group]])+'<div class="section row">'+btn("基本情報を編集","editBasic",p.id,"secondary")+'</div>';
+ else if(v.staffPane==="editBasic")mainPane='<form data-form="basicStaff" data-id="'+p.id+'" class="settings compact"><h3>基本情報を編集</h3><div class="form-section formgrid"><div class="formfield"><label for="staffName">氏名</label><input id="staffName" value="'+esc(p.name)+'" required></div><div class="formfield"><label for="staffKind">雇用形態</label><select id="staffKind"><option '+(p.kind==="常勤"?"selected":"")+'>常勤</option><option '+(p.kind==="非常勤"?"selected":"")+'>非常勤</option></select></div></div><button class="main" type="submit">保存</button></form>';
+ else if(v.staffPane==="employment")mainPane='<h3>所属・在籍</h3>'+info([["所属",p.group],["入職日","2026年12月1日"],["在籍状況","在籍中"],["勤怠対象","対象"],["給与計算対象","対象"],["ログイン連携","連携済"]])+'<div class="section">'+(canSettings()?btn("所属・在籍を確認","settingsFromStaff","individual","link"):'')+'</div>';
+ else if(v.staffPane==="work")mainPane='<h3>勤務条件・休暇</h3>'+info([["勤務規則","事業所の設定を使用"],["休暇","適用条件を確認"],["勤務上限","個別の指定なし"]])+'<div class="section">'+(canSettings()?btn("勤務規則を確認","settingsFromStaff","rules","link")+btn("休日・休暇・上限を確認","settingsFromStaff","individual","link"):'')+'</div>';
+ else if(v.staffPane==="payroll")mainPane=termsForm(p,true);
+ else mainPane='<h3>アカウント・権限</h3>'+info([["アカウント","連携済み"],["事業所での利用","有効"],["本人の明細","公開された本人の明細のみ"]])+'<div class="section"><p class="sub">他職員の勤務・給与の権限は別の担当範囲で設定します。</p></div>';
+
+ const fields=[["basic","基本情報","氏名・雇用形態"],["employment","所属・在籍","所属・勤怠給与の対象"],["work","勤務条件・休暇","休日・付与日数・勤務上限"],...(canPay()?[["payroll","雇用契約・給与条件","締日・賃金・手当"]]:[]),["account","アカウント・権限","本人との紐付け・担当権限"]];
+ const header='<div class="detail-top"><div class="selected-person"><span class="person-avatar">'+p.name[0]+'</span><div><h2 tabindex="-1" id="detailheading">'+esc(p.name)+'</h2><p class="sub">'+p.kind+'・在籍中</p></div></div>'+btn("‹ 職員一覧へ","closeStaff","","link")+'</div>';
+ if(v.staffPane==="overview"){
+  return header+(canManagePay()&&!p.terms?'<div class="detail-alert"><h3>給与条件が未登録です</h3>'+btn("給与条件を設定","staffPane","payroll","main")+'</div>':"")+'<div class="navlist">'+fields.map(([id,label,sub])=>navRow(label,sub,"staffPane",id)).join("")+'</div><div class="section row">'+(canWork()?btn("勤務実績を確認","workFromStaff",p.id,"link"):"")+(canPay()?btn("給与管理を見る","salaryFromStaff",p.id,"link"):"")+'</div>';
+ }
+ if(v.staffPane==="payroll"&&!canManagePay())mainPane='<h3>雇用契約・給与条件</h3><p class="sub">現在の表示権限では編集できません。</p>';
+ return header+'<div class="small-back">'+btn("‹ "+esc(p.name)+"の詳細へ","staffPane","overview","link")+'</div><div class="v3detail">'+mainPane+'</div>';
+
+}
+function renderPeople(){
+ let p=e(v.person);
+ let top=h("職員・アカウント管理",backBtn())+(!p?tabs([["staff","職員"],["accounts","アカウント"],["roles","ロール・権限"]],v.peopleTab,"peopleTab","管理の視点"):"");
+ if(v.peopleTab==="accounts"&&!p)return top+'<div class="section compact"><h2>アカウントと職員の連携</h2><div class="navlist">'+employees.map(p=>navRow(p.name,"アカウント 有効・連携済","staffAccount",p.id)).join("")+'</div></div>';
+ if(v.peopleTab==="roles"&&!p)return top+'<div class="section compact"><h2>担当範囲</h2>'+info([["オーナー","事業所管理・全対象"],["勤怠担当","勤務の確認・締め"],["給与閲覧","対象給与の閲覧"],["給与管理","対象の確認・確定・公開・CSV"]])+'</div>';
+ let list='<section class="rosterpane"><div class="row between"><h2>職員</h2><span class="sub">'+employees.length+'人</span>'+btn("職員を追加","newStaff","","secondary")+'</div><input class="search" type="search" aria-label="職員を検索" placeholder="職員名を検索" value="'+esc(v.search)+'" data-input="search" style="margin:12px 0"><div class="navlist">'+employees.filter(q=>q.name.includes(v.search||"")).map(q=>navRow(q.name,q.kind,"staffSelect",q.id,canManagePay()&&!q.terms?'<span class="sub">給与条件未登録</span>':'',"",v.person===q.id)).join("")+(employees.some(q=>q.name.includes(v.search||""))?"":blank("該当する職員がいません"))+'</div></section>';
+ return top+'<div class="employee-overview '+(p?"has-detail":"")+'" style="margin-top:18px">'+list+(p?'<section aria-label="職員詳細" class="v3detail">'+staffPanel(p)+'</section>':"")+'</div>';
+}
+function render(focus=false){
+ sidebarRender();main.classList.toggle("detail-mobile",!!v.detail&&["attendance","payroll"].includes(v.screen));main.innerHTML=(v.screen==="payroll"?renderPay():v.screen==="attendance"?renderWork():v.screen==="settings"?renderSettings():renderPeople())+'<p class="sub demo-inline" style="margin-top:30px">第3版・操作見本（合成データ）</p>';
+ if(focus)requestAnimationFrame(()=>{const target=document.getElementById("detailheading")||document.getElementById("title");target?.focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"})});
+}
+function setMonth(delta){
+ let [y,m]=v.month.split("-").map(Number),d=new Date(Date.UTC(y,m-1+delta,1));v.month=d.toISOString().slice(0,7);
+ if(!["2026-11","2026-12","2027-01"].includes(v.month)){v.month=delta<0?"2026-11":"2027-01";return}v.detail=null;v.workList=false;v.phase="all";v.checked=[];render(true)
+}
+function openTerms(id,remember=true){draft=null;go("settings",{settingsTab:"payroll",settingsPerson:id},remember)}
+function closeStaff(){v.person=null;draft=null;render(true)}
+function action(a,id){
+ let p=e(id);
+ switch(a){
+ case"menu":menuOpen=!menuOpen;sidebarRender();break;
+ case"route":if((id==="payroll"&&!canPay())||(id==="attendance"&&!canWork())||(id==="people"&&!canPeople())||(id==="settings"&&!canSettings()))return;go(id,{month:"2026-12",phase:"all",workTab:"daily",workList:false,settingsTab:"overview",settingsPerson:null,peopleTab:"staff",staffPane:"overview",search:"",compare:false});break;
+ case"back":restore();break;
+ case"month":setMonth(+id);break;
+ case"refresh":if(v.screen==="payroll"&&v.month==="2026-12"){employees.filter(q=>q.salary==="wait"&&q.terms&&q.closed).forEach(q=>{q.salary="review";q.gross=q.id==="suzuki"?104800:86400})}notify("最新の合成状態を表示しました");render();break;
+ case"payHome":v.compare=false;v.phase="all";v.detail=null;v.search="";render(true);break;
+ case"openCompare":v.compare=true;v.phase=id;v.search="";v.detail=null;v.checked=[];render(true);break;
+ case"compareFilter":v.phase=id;v.checked=[];v.detail=null;render();break;
+ case"phase":v.phase=v.phase===id?"all":id;v.detail=null;v.checked=[];render();break;
+ case"compare":v.compare=!v.compare;v.search="";v.checked=[];v.detail=null;render();break;
+ case"salaryDetail":v.detail=id;render(true);break;
+ case"closeDetail":v.detail=null;render(true);break;
+ case"termsFromSalary":if(canManagePay())openTerms(id);break;
+ case"closingFromSalary":if(!canWork()){notify("勤怠担当者に勤務の締めを確認してください。");break}go("attendance",{workTab:"closing",detail:id},true);break;
+ case"workTab":v.workTab=id;v.workList=false;v.detail=null;render();break;
+ case"workList":v.workList=true;v.detail=null;render(true);break;
+ case"workClosing":v.workTab="closing";v.detail=id;render(true);break;
+ case"workActual":v.workTab="actual";v.detail=id;v.day=22;render(true);break;
+ case"workDay":if(v.workTab!=="daily")push();v.workTab="daily";v.workList=true;v.detail="suzuki";v.day=+id;render(true);break;
+ case"calendarDay":v.day=+id;render();break;
+ case"approveInternal":e("suzuki").approval=true;notify("内勤を承認しました（合成操作）");render();break;
+ case"confirmAbsent":confirmMock("勤務なしを確定","鈴木 健の12月26日について、勤務がなかった合成例として確定します。",()=>{e("suzuki").dayChecked=true;notify("非勤務を確認しました（合成操作）");render()});break;
+ case"seal":if(!p.closed&&hasClosingPeriod(p)&&(p.id!=="suzuki"||(p.approval&&p.dayChecked))){confirmMock("勤務を締める",p.name+"の"+currentClosingPeriod(p)+"の勤務を締めます（操作見本）。",()=>{p.closed=true;if(p.id==="suzuki")p.worked="76時間";p.salary=p.terms?"wait":"prep";notify("勤務を締めました。給与は自動計算待ちです（合成操作）");render()})}break;
+ case"reviewSalary":if(canManagePay()&&p.salary==="review"){p.salary="finalize";notify("計算内容を確認しました（合成操作）");render()}break;
+ case"finalizeSalary":if(canManagePay()&&p.salary==="finalize"){confirmMock("給与を確定",p.name+"　"+cycle(p).label+"　控除前総額 "+money(p.gross),()=>{p.salary="done";p.revision=(p.revision||0)+1;p.published=false;notify("非公開の給与明細を確定しました（合成操作）");render()},"給与を確定")}break;
+ case"publishSalary":if(canManagePay()&&p.salary==="done"&&!p.published){confirmMock("本人に公開",p.name+"の確定済み給与明細を本人に公開します。",()=>{p.published=true;notify("本人に公開しました（合成操作）");render()},"公開する")}break;
+ case"demoCorrection":if(canManagePay()&&p.salary==="done"){p.history=[...(p.history||[]),{version:p.revision||1,gross:p.gross}];p.salary="review";p.gross+=1500;notify("原本訂正後の合成候補を表示。旧確定版を保持しました。");render(true)}break;
+ case"csv":if(!canManagePay())return;p.issued=true;notify("CSVの発行・取得を確認しました（見本、送信・支給なし）");render();break;
+ case"batch":{if(!canManagePay())return;const selected=employees.filter(q=>v.checked.includes(q.id)&&(id==="finalize"?q.salary==="finalize":q.salary==="done"&&!q.published));const label=id==="finalize"?"確定":"本人公開";if(selected.length)confirmMock("選択"+selected.length+"件を"+label,selected.map(q=>q.name+" "+money(q.gross)).join("、"),()=>{selected.forEach(q=>{if(id==="finalize"){q.salary="done";q.revision=1;q.published=false}else q.published=true});v.checked=[];notify("対象ごとの"+label+"結果を確認しました（合成操作）");render()},label+"する");break}
+ case"settingsTab":v.settingsTab=id;v.settingsPerson=null;draft=null;render();break;
+ case"settingsPerson":v.settingsPerson=id;draft=null;render(true);break;
+ case"settingsPersonPay":v.settingsTab="payroll";v.settingsPerson=id;draft=null;render(true);break;
+ case"changeSettingsPerson":v.settingsPerson=null;draft=null;render();break;
+ case"saveSettings":if(v.settingsTab==="office"){demoSettings.office={use:document.getElementById("officeUse").checked,manual:document.getElementById("officeManual").checked,employer:document.getElementById("officeEmployer").checked}}else if(v.settingsPerson){const q=e(v.settingsPerson);q.mockAccountRole=document.getElementById("accountRole")?.value||q.mockAccountRole;q.mockScopes=[...main.querySelectorAll(".switchline input:checked")].map(x=>x.getAttribute("aria-label"))}notify("設定を保存しました（合成操作）");break;
+ case"staffFromSettings":v.settingsPerson=id;render(true);break;
+ case"peopleTab":v.peopleTab=id;v.person=null;draft=null;render();break;
+ case"staffSelect":v.person=id;v.staffPane="overview";draft=null;render(true);break;
+ case"newStaff":{const q={id:"new"+employees.length,name:"新規サンプル職員",kind:"非常勤",role:"介護スタッフ",group:"訪問",salary:"prep",terms:false,closed:false,gross:null,worked:"未集計",account:false};employees.push(q);v.person=q.id;v.staffPane="overview";notify("合成職員を追加しました");render(true);break}
+ case"editBasic":v.staffPane="editBasic";render(true);break;
+ case"staffPane":v.staffPane=id;draft=null;render();break;
+ case"staffAccount":v.peopleTab="staff";v.person=id;v.staffPane="account";render(true);break;
+ case"closeStaff":closeStaff();break;
+ case"workFromStaff":if(!canWork())return;go("attendance",{workTab:"actual",detail:id},true);break;
+ case"salaryFromStaff":if(!canPay())return;go("payroll",{phase:"all",detail:id,compare:false},true);break;
+ case"settingsFromStaff":if(!canSettings())return;go("settings",{settingsTab:id,settingsPerson:id==="individual"?v.person:null},true);break;
+ case"cancelDialog":confirmation=null;document.getElementById("confirm").close();break;
+ case"acceptDialog":{let cb=confirmation;confirmation=null;document.getElementById("confirm").close();cb?.();break}
+ }
+}
+document.addEventListener("click",event=>{const b=event.target.closest("[data-a]");if(b){event.preventDefault();action(b.dataset.a,b.dataset.v||"")}});
+document.addEventListener("change",event=>{
+ const el=event.target;
+ if(el.id==="demoRole"){demoRole=el.value;v={...v,detail:null,person:null,phase:"all",compare:false,settingsTab:"overview",settingsPerson:null,staffPane:"overview",workTab:"daily",checked:[],search:""};go(canWork()?"attendance":canPay()?"payroll":"people",{},false);return}
+
+ if(el.matches("[data-check]")){let id=el.dataset.check;v.checked=el.checked?[...new Set([...v.checked,id])]:v.checked.filter(x=>x!==id);render()}
+ if(el.matches("[data-field]")&&draft&&(el.type!=="radio"||el.checked)){draft[el.dataset.field]=el.value;if(["unit","source","cut","leave","allowanceKind","allowanceUnit"].includes(el.dataset.field)){draft.open=[...main.querySelectorAll("details[data-fold][open]")].map(x=>x.dataset.fold);if(draft.unit!=="month"&&draft.leave==="included-monthly")draft.leave="hold";if(draft.unit==="month"&&draft.partial==="actual")draft.partial="hold";render()}}
+});
+document.addEventListener("input",event=>{
+ const el=event.target;
+ if(el.matches("[data-field]")&&draft&&(el.type!=="radio"||el.checked))draft[el.dataset.field]=el.value;
+ if(el.matches('[data-input="search"]')){let start=el.selectionStart;v.search=el.value;v.checked=[];render();const next=main.querySelector('[data-input="search"]');next?.focus();try{next?.setSelectionRange(start,start)}catch{}}
+});
+document.addEventListener("submit",event=>{
+ const form=event.target;if(!form.matches("[data-form]"))return;event.preventDefault();
+ if(form.dataset.form==="basicStaff"){const q=e(form.dataset.id);q.name=document.getElementById("staffName").value.trim()||q.name;q.kind=document.getElementById("staffKind").value;v.staffPane="basic";notify("基本情報を保存しました（合成操作）");render(true);return}
+ if(form.dataset.form==="manualPeriod"){const p=e(form.dataset.id),a=document.getElementById("mfrom").value,b=document.getElementById("mto").value;if(!a||!b||a>b){notify("開始日と終了日を確認してください。");return}p.manualPeriod=a.replaceAll("-","/")+"〜"+b.replaceAll("-","/");render(true);return}
+ if(form.dataset.form==="rules"){demoSettings.rules={date:document.getElementById("ruleDate").value,week:document.getElementById("weekStart").value,max:document.getElementById("maxHours").value,prem:document.getElementById("premMonth").value,holiday:document.getElementById("holiday").value};notify("勤務規則を保存しました（合成操作）");return}
+ if(form.dataset.form==="individual"){notify("休日指定を保存しました（合成操作）");return}
+ if(form.dataset.form==="materials"){let p=e(form.dataset.id);p.needsMaterials=false;p.salary="wait";notify("算定根拠を保存しました（合成操作）");render(true);return}
+ if(form.dataset.form==="terms"){
+  if(!draft||!form.reportValidity())return;
+  if(draft.unit==="split"&&![draft.visit,draft.internal,draft.supplement].some(x=>x!=="")){notify("区分別時給の該当単価を入力してください");return}
+  const p=e(draft.id),old=p.terms;p.terms=true;p.cut=Number(draft.cut);p.policy={...draft};
+  if(!old&&p.closed&&draft.cut==="0"&&v.month==="2026-12"){p.needsMaterials=draft.source==="external"||Boolean(draft.allowance&&["actual","km","shift"].includes(draft.allowanceUnit));p.salary=p.needsMaterials?"prep":"wait"}else if(!old){p.salary="prep";p.closed=false;}
+  notify("給与条件を保存しました（合成操作）。既存の確定明細は変更しません。");draft=null;if(backStack.length&&backStack.at(-1).screen==="payroll"){restore()}else render(true);
+ }
+});
+document.addEventListener("invalid",event=>{const group=event.target.closest("details");if(group){group.open=true;requestAnimationFrame(()=>event.target.focus())}},true);
+document.getElementById("confirm").addEventListener("cancel",()=>{confirmation=null});
+render();
+</script>
+</body></html>
