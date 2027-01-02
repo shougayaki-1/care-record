@@ -11,6 +11,7 @@ import { checkRecordQuality } from '../_shared/record-quality.ts';
 import { reviewBillingRecords } from '../_shared/billing-record-review.ts';
 import { summarizeKpiSource } from '../_shared/statistics-kpi-source.ts';
 import { attendanceSelector, readAttendanceReview } from '../_shared/attendance-review.ts';
+import { importReviewInputSchema, validateImportReviewResult } from '../_shared/mcp-import-review.ts';
 import { importReceiptResourceUri, importReceiptHtml } from '../_shared/mcp-import-receipt-app.ts';
 import { approvalQueueResourceUri, approvalQueueHtml } from '../_shared/mcp-approval-queue-app.ts';
 import { myOverviewSelector, myOverviewUri, readMyOverview } from '../_shared/mcp-my-overview.ts';
@@ -835,6 +836,24 @@ Deno.serve(withOAuthProtectedResource(withSupabase({ auth: 'user' }, async (requ
       const nextOffset = data.has_more && args.offset + 100 <= 10000 ? args.offset + 100 : null;
       const output = { candidates, has_more: data.has_more, next_offset: nextOffset,
         message: importShiftReadGuidance(candidates.length, data.has_more, nextOffset) };
+      return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
+    }));
+
+    server.registerTool('review_import_candidates', {
+      title: 'AI取込候補を再確認',
+      description: '許可済み事業所の確認待ち候補一覧、または確認済み候補IDの詳細・正式作成結果を確認します。担当制や未確認事業所では利用できません。候補は正式記録ではありません。管理者本人が正規Web画面で原本と照合して承認します。',
+      inputSchema: importReviewInputSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+    }, async (args) => observeMcpTool('review_import_candidates', async () => {
+      if (args.candidate_id && args.offset !== 0) throw new Error('候補IDの指定時は先頭から確認してください');
+      const { data, error } = await supabase.rpc('review_mcp_import_candidates', {
+        p_organization_id: args.organization_id, p_candidate_id: args.candidate_id ?? null,
+        p_limit: args.limit, p_offset: args.offset,
+      });
+      if (error || !data) throw new Error(connectionError);
+      let output;
+      try { output = validateImportReviewResult(data, args, appOrigin); }
+      catch { throw new Error(connectionError); }
       return { structuredContent: output, content: [{ type: 'text', text: JSON.stringify(output) }] };
     }));
 

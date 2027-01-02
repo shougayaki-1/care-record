@@ -4238,6 +4238,15 @@ export type Database = {
         Args: { p_decision_id: string; p_org_id: string }
         Returns: Json
       }
+      review_mcp_import_candidates: {
+        Args: {
+          p_candidate_id?: string
+          p_limit?: number
+          p_offset?: number
+          p_organization_id: string
+        }
+        Returns: Json
+      }
       run_mcp_business_alerts: { Args: never; Returns: number }
       save_generated_shift_atomic: {
         Args: { p_org_id: string; p_payload: Json; p_shift_id: string }

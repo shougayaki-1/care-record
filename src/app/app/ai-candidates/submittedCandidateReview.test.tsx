@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Page from './page';
 
 const org = { id: 'org', effectivePermissions: { management: { reports: true } } };
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({ currentOrg: org }) }));
 vi.mock('@/components/ui/ConfirmProvider', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('@/hooks/useAsyncRecordAction', () => ({

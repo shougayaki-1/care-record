@@ -6,7 +6,8 @@ import { ActionResultError, needsActionRecovery, readActionResult } from '@/util
 
 import { RecoveryLogoutButton } from '@/components/auth/RecoveryLogoutButton';
 import { commitRecordChange } from '@/utils/recordFeedUpdates';
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, CircularProgress, Stack, Typography } from '@/components/ui/mui';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useAsyncRecordAction } from '@/hooks/useAsyncRecordAction';
@@ -39,14 +40,24 @@ const APPROVAL_FAILED = '承認に失敗しました。入力内容は保持し�
 const APPROVAL_UNKNOWN = '承認結果を確認できませんでした。入力内容は保持しています。再承認の前に、提供記録一覧で承認済みか確認してください。';
 
 export default function AiCandidatesPage() {
-  const { currentOrg } = useWorkspace();
-  const canReview = Boolean(currentOrg && checkManagementPermission(currentOrg.effectivePermissions, 'reports'));
-  return <CandidateList key={JSON.stringify([currentOrg?.id, canReview])} currentOrg={currentOrg} canReview={canReview} />;
+  return <Suspense fallback={<Typography role="status">AI取込候補を読み込み中です。</Typography>}><ScopedCandidatesPage /></Suspense>;
 }
 
-function CandidateList({ currentOrg, canReview }: {
+function ScopedCandidatesPage() {
+  const params = useSearchParams();
+  const ids = params.getAll('candidate_id');
+  const target = ids.length === 1 && z.uuid().safeParse(ids[0]).success ? ids[0] : null;
+  const invalidTarget = ids.length > 0 && !target;
+  const { currentOrg } = useWorkspace();
+  const canReview = Boolean(currentOrg && checkManagementPermission(currentOrg.effectivePermissions, 'reports'));
+  if (invalidTarget) return <Alert severity="warning">候補IDを確認できません。候補一覧から選択してください。</Alert>;
+  return <CandidateList key={JSON.stringify([currentOrg?.id, canReview, target])} currentOrg={currentOrg} canReview={canReview} target={target} />;
+}
+
+function CandidateList({ currentOrg, canReview, target }: {
   currentOrg: ReturnType<typeof useWorkspace>['currentOrg'];
   canReview: boolean;
+  target: string | null;
 }) {
   const { pending: saving, error: actionError, errorCause: actionErrorCause, run, isRunning } = useAsyncRecordAction(currentOrg?.id);
   const confirm = useConfirm();
@@ -94,13 +105,16 @@ function CandidateList({ currentOrg, canReview }: {
         phase: 'loading',
         message: previous?.orgId === currentOrg.id ? previous.message : null,
       }));
+      // The requested ID is a filter, never permission or approval. The existing
+      // browser session and organization RLS still guard the same query.
+      const candidates = supabase.from('ai_import_candidates')
+        .select('id, source_file_name, payload')
+        .eq('organization_id', currentOrg.id);
+      const scopedCandidates = target ? candidates.eq('id', target) : candidates;
       const [candidateResult, clientResult, helperResult] = await Promise.all([
-        supabase.from('ai_import_candidates')
-          .select('id, source_file_name, payload')
-          .eq('organization_id', currentOrg.id)
-          .order('created_at', { ascending: false })
+        scopedCandidates.order('created_at', { ascending: false })
           .order('id', { ascending: true })
-          .limit(CANDIDATE_LIST_LIMIT),
+          .limit(target ? 1 : CANDIDATE_LIST_LIMIT),
         supabase.from('clients').select('id, name', { count: 'exact' }).eq('organization_id', currentOrg.id).is('archived_at', null).order('name'),
         supabase.from('staffs').select('id, name', { count: 'exact' }).eq('organization_id', currentOrg.id).is('deleted_at', null).order('name'),
       ]);
@@ -171,7 +185,7 @@ function CandidateList({ currentOrg, canReview }: {
     };
     void load().catch(() => publishFailure('AI取込候補を読み込めませんでした。ログイン状態と事業所を確認してください。'));
     return () => { active = false; };
-  }, [currentOrg, loadAttempt, canReview]);
+  }, [currentOrg, loadAttempt, canReview, target]);
 
   const handleRowChange = useCallback((id: string, changes: Partial<ReviewRow>) => {
     if (isRunning()) return;
@@ -265,6 +279,9 @@ function CandidateList({ currentOrg, canReview }: {
         )}
         {canReview && namesOmitted && !loading && !loadError && (
           <Alert severity="warning">氏名だけで区別できない利用者・スタッフは選択できません。別の人を選ばず、管理者に確認してください。</Alert>
+        )}
+        {target && !loading && !loadError && rows.length === 0 && (
+          <Alert severity="info">指定した候補はこの事業所で確認できません。処理結果はMCPまたは提供記録一覧で確認してください。</Alert>
         )}
         {currentOrg && loadError && (
           <Alert
