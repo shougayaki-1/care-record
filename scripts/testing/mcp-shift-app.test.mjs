@@ -31,6 +31,7 @@ async function mount(browser,width,kind='list',wrong=false){
    if(m.method==='tools/call'){
     window.calls.push(m.params);let data;
     const name=m.params.name;
+    if(name==='list_shifts')data=listResult;
     if(name==='get_shift')data={shift:row};
     if(name==='get_shift_update_template')data={template:{shift:row,draft_segments:[{start_at:start,end_at:end,staffs:[{staff_id:staff,staff_role_id:proposal}]}],references:{staffs:[{id:staff,name:'合成担当'}],staff_roles:[{id:proposal,name:'合成役割'}]},notice:['全区間を指定']}};
     if(name==='list_staff_availability')data={candidates:[{staff_id:staff,name:'合成担当',overlap:false,assigned_to_client:true,status:'needs_confirmation'}],has_more:false,limit:50,offset:0,unverified:['勤務予定・休暇']};
@@ -49,7 +50,10 @@ test('S1 actual static resource: exact reads and candidate comparison at desktop
  for(const width of [1280,390])await t.test(String(width),async()=>{
   const {page,frame,errors}=await mount(browser,width);
   try{
-   await frame.getByText('1件表示中・表示内未割当 1件。総件数は未取得。').waitFor();
+   await frame.getByText('1件表示中。総件数は未取得。').waitFor();
+   await frame.getByRole('button',{name:'未割当のみ検索'}).click();
+   await frame.getByText('1件表示中（未割当検索）。総件数は未取得。').waitFor();
+   assert.equal((await page.evaluate(()=>window.calls))[0].arguments.unassigned,true);
    await frame.getByRole('button',{name:'詳細・候補を確認'}).click();
    await frame.getByRole('heading',{name:'合成利用者'}).waitFor();
    const detailUrl=frame.getByRole('textbox',{name:'対象シフトの管理のURL'});
@@ -61,7 +65,7 @@ test('S1 actual static resource: exact reads and candidate comparison at desktop
    await frame.getByRole('button',{name:'現在のシフトとの比較'}).click();
    await frame.getByRole('heading',{name:'候補の比較'}).waitFor();
    await frame.getByText('要確認：資格・サービス要件').waitFor();
-   assert.deepEqual((await page.evaluate(()=>window.calls)).map(x=>x.name),['get_shift','get_shift_update_template','list_staff_availability','propose_shift_change']);
+   assert.deepEqual((await page.evaluate(()=>window.calls)).map(x=>x.name),['list_shifts','get_shift','get_shift_update_template','list_staff_availability','propose_shift_change']);
    assert.equal(await frame.locator('body').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
    assert.deepEqual(errors,[]);
   }finally{await page.close()}

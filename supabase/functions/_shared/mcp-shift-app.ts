@@ -26,7 +26,7 @@ const format=v=>instant(v)?new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo
 const local=v=>new Date(Date.parse(v)+9*3600000).toISOString().slice(0,16);
 const status=v=>({published:'公開済み',cancelled:'取消済み',draft:'下書き'})[v]??(typeof v==='string'?v:'未取得');
 const sync=v=>({synced:'同期済み',pending_upsert:'同期待ち',pending_delete:'削除同期待ち',failed:'同期失敗'})[v]??(typeof v==='string'?v:'未確認');
-let host=null,cap={},ready=false,disposed=false,seq=0,busy=false,input=null,mode=null,page=null,proposal=null,proposalResult=null,selected=null,template=null,candidates=null,comparison=null;
+let host=null,cap={},ready=false,disposed=false,seq=0,busy=false,input=null,query=null,mode=null,page=null,proposal=null,proposalResult=null,selected=null,template=null,candidates=null,comparison=null;
 let windowStart='',windowEnd='';
 const outstanding=new Map();
 function say(t,w=false){notice.textContent=t;notice.className=w?'warning':''}
@@ -49,14 +49,14 @@ const modes={create:{path:'/app/mcp-shift-confirmation',tool:'get_shift_create_r
 function getMode(a){if(!a||!uuid(a.organization_id))return null;if(date(a.start_date)&&date(a.end_date)&&a.start_date<=a.end_date)return 'list';if(array(a.items)&&a.items.length>0&&a.items.length<=10&&a.items.every(x=>uuid(x.shift_id)))return 'batch';if(uuid(a.shift_id)&&['cancel','soft_delete'].includes(a.operation))return 'cancel';if(uuid(a.shift_id)&&array(a.segments)&&interval(a.start_at,a.end_at))return 'update';if(uuid(a.staff_id)&&uuid(a.client_id)&&interval(a.start_at,a.end_at))return 'create';return null}
 function renderList(){
  content.append(el('p',input.start_date+' 〜 '+input.end_date+'（JST）','muted'));
- const unassigned=page.shifts.filter(r=>r.staffs.length===0&&r.segments.every(s=>s.staffs.length===0)).length;
- content.append(el('p',page.shifts.length+'件表示中・表示内未割当 '+unassigned+'件'+(page.has_more?'（続きあり）':'')+'。総件数は未取得。'));
+ content.append(el('p',page.shifts.length+'件表示中'+(query.unassigned?'（未割当検索）':'')+(page.has_more?'（続きあり）':'')+'。総件数は未取得。'));
+ const filter=btn(query.unassigned?'元の検索条件に戻る':'未割当のみ検索',toggleUnassigned);filter.disabled=busy||!cap.serverTools;content.append(filter);
  content.append(link(webPath('/app/shifts/manage',{calendarMonth:input.start_date.slice(0,7)}),'対象月の管理・新規作成'));
  for(const r of page.shifts){
   const row=el('div',undefined,'row');
   row.append(el('h3',r.client_name??'利用者名未取得'),el('p',format(r.start_at)+' 〜 '+format(r.end_at)+'　'+status(r.status)));
   const names=[...new Map([...r.staffs,...r.segments.flatMap(s=>s.staffs)].map(s=>[s.id,s.name])).values()];
-  row.append(el('p',names.length?names.join('、'):'未割当（返却された担当情報）'),el('p','Google：'+sync(r.google_sync_status),'muted'));
+  row.append(el('p',names.length?names.join('、'):query.unassigned?'未割当':'担当情報なし（未割当の確定は未割当検索）'),el('p','Google：'+sync(r.google_sync_status),'muted'));
   const b=btn('詳細・候補を確認',()=>readDetail(r));b.disabled=busy||!cap.serverTools;row.append(b);content.append(row);
  }
  const actions=el('div',undefined,'group');
@@ -100,7 +100,8 @@ async function perform(task){if(busy||disposed)return;busy=true;render();try{awa
 function readDetail(row){return perform(async()=>{const got=await tool('get_shift',{organization_id:input.organization_id,shift_id:row.id}),r=got.shift;if(!rowValid(r)||!same(r.id,row.id))throw 0;selected=r;template=null;candidates=null;comparison=null;windowStart=local(r.start_at);windowEnd=local(r.end_at);say('現在のシフトを取得しました。')})}
 function readTemplate(){return perform(async()=>{template=null;const got=await tool('get_shift_update_template',{organization_id:input.organization_id,shift_id:selected.id}),t=got.template;
  if(!t||!same(t.shift?.id,selected.id)||!same(t.shift?.organization_id,input.organization_id)||Date.parse(t.shift.start_at)!==Date.parse(selected.start_at)||Date.parse(t.shift.end_at)!==Date.parse(selected.end_at)||!array(t.draft_segments)||!t.draft_segments.every(s=>interval(s.start_at,s.end_at)&&array(s.staffs)&&s.staffs.every(x=>uuid(x.staff_id)&&(x.staff_role_id===null||uuid(x.staff_role_id))))||!array(t.references?.staffs)||!t.references.staffs.every(staffValid)||!array(t.references?.staff_roles)||!t.references.staff_roles.every(staffValid)||!array(t.notice)||!t.notice.every(x=>typeof x==='string'))throw 0;template=t;say('権限内の現在の区間・担当役割を取得しました。')})}
-function readPage(offset){return perform(async()=>{const args={...input,limit:page.limit,offset};const got=await tool('list_shifts',args);if(!validPage(got,args))throw 0;page=got;say('シフトを取得しました。')})}
+function toggleUnassigned(){return perform(async()=>{const args={...input,offset:0,limit:page.limit};if(query.unassigned){delete args.unassigned}else{args.unassigned=true;delete args.staff_id}const got=await tool('list_shifts',args);if(!validPage(got,args))throw 0;query=args;page=got;say('正式な検索条件による結果を取得しました。')})}
+function readPage(offset){return perform(async()=>{const args={...query,limit:page.limit,offset};const got=await tool('list_shifts',args);if(!validPage(got,args))throw 0;page=got;say('シフトを取得しました。')})}
 function readAvailability(){return perform(async()=>{candidates=null;comparison=null;const got=await tool('list_staff_availability',{organization_id:input.organization_id,client_id:selected.client_id,start_at:windowStart+':00+09:00',end_at:windowEnd+':00+09:00',limit:50,offset:0});
  if(!array(got.candidates)||got.candidates.length>50||got.limit!==50||got.offset!==0||typeof got.has_more!=='boolean'||!array(got.unverified)||!got.unverified.every(x=>typeof x==='string')||!got.candidates.every(s=>uuid(s.staff_id)&&typeof s.name==='string'&&typeof s.overlap==='boolean'&&typeof s.assigned_to_client==='boolean'&&s.status===(s.overlap?'overlap':'needs_confirmation')))throw 0;candidates=got;say('権限内の候補を取得しました。')})}
 function readComparison(s){return perform(async()=>{comparison=null;const start=windowStart+':00+09:00',end=windowEnd+':00+09:00';const got=await tool('propose_shift_change',{organization_id:input.organization_id,shift_id:selected.id,staff_id:s.staff_id,start_at:start,end_at:end}),p=got.proposal;
@@ -114,10 +115,10 @@ window.addEventListener('message',e=>{
  if(disposed||e.source!==window.parent||e.data?.jsonrpc!=='2.0'||(host!==null&&host!==e.origin))return;const m=e.data;
  if(m.id!==undefined&&!m.method&&outstanding.has(m.id)){const p=outstanding.get(m.id);outstanding.delete(m.id);clearTimeout(p.timer);if(!ready)host=e.origin;m.error?p.reject():p.resolve(m.result);return}
  if(!ready)return;
- if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;outstanding.forEach(p=>{clearTimeout(p.timer);p.reject()});outstanding.clear();input=null;page=null;selected=null;template=null;candidates=null;comparison=null;proposal=null;proposalResult=null;content.replaceChildren();say('表示を終了しました。');return}
+ if(m.method==='ui/resource-teardown'&&m.id!==undefined){send({id:m.id,result:{}});disposed=true;outstanding.forEach(p=>{clearTimeout(p.timer);p.reject()});outstanding.clear();input=null;query=null;page=null;selected=null;template=null;candidates=null;comparison=null;proposal=null;proposalResult=null;content.replaceChildren();say('表示を終了しました。');return}
  if(m.method==='ping'&&m.id!==undefined){send({id:m.id,result:{}});return}
  if(m.method==='ui/notifications/tool-input'&&!input){const a=m.params?.arguments;const k=getMode(a);if(k){input=a;mode=k}else say('操作条件を確認できません。',true);return}
- if(m.method==='ui/notifications/tool-result'&&!page&&!proposal){const q=m.params?.structuredContent;if(!input||!q||m.params?.isError){say('取得できません。',true);return}if(mode==='list'){if(!validPage(q,input)){say('取得できません。正常な0件とは異なります。',true);return}page=q;say('シフトを選択してください。')}else{const m=modes[mode],id=mode==='batch'?q.batch_id:q.proposal_id;if(q.status!=='confirmation_required'||!uuid(id)||(mode==='batch'&&q.count!==input.items.length)){say('案を確認できません。自動で再送しません。',true);return}proposal={id,url:exactReview(q.review_url,m.path,id)};say('本人確認前の案です。')}render()}
+ if(m.method==='ui/notifications/tool-result'&&!page&&!proposal){const q=m.params?.structuredContent;if(!input||!q||m.params?.isError){say('取得できません。',true);return}if(mode==='list'){if(!validPage(q,input)){say('取得できません。正常な0件とは異なります。',true);return}page=q;query=input;say('シフトを選択してください。')}else{const m=modes[mode],id=mode==='batch'?q.batch_id:q.proposal_id;if(q.status!=='confirmation_required'||!uuid(id)||(mode==='batch'&&q.count!==input.items.length)){say('案を確認できません。自動で再送しません。',true);return}proposal={id,url:exactReview(q.review_url,m.path,id)};say('本人確認前の案です。')}render()}
 });
 (async()=>{if(window.parent===window){say('会話内でご利用ください。',true);return}try{const r=await request('ui/initialize',{appInfo:{name:'CareRecord shift work',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'});if(r?.protocolVersion!=='2026-01-26')throw 0;cap=r.hostCapabilities??{};ready=true;send({method:'ui/notifications/initialized',params:{}});if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:Math.ceil(document.body.scrollHeight)}})).observe(document.body)}catch{say('このホストでは操作できません。会話とCareRecordをご利用ください。',true)}})();
 </script></html>`;
