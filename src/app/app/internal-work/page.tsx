@@ -126,6 +126,7 @@ function InternalWorkLocation() {
   if (hash === null || loading || !currentOrg) return <FormPageSkeleton />;
   const from = params.get('fromWork');
   const source = params.has('fromWork') || hash.startsWith('#internal-');
+  const mcpPrefill = !source && params.getAll('mcpPrefill').length===1 && params.get('mcpPrefill')==='1';
   const month = params.get('month');
   const returnHref = sourceReturnHref(params);
   const recordId = hash.startsWith('#internal-') ? hash.slice('#internal-'.length) : '';
@@ -137,20 +138,20 @@ function InternalWorkLocation() {
       {returnHref && <AppButton LinkComponent={Link} href={returnHref} variant="text">元の画面に戻る</AppButton>}
     </PageBody>;
   }
-  return <InternalWorkHistory key={JSON.stringify([userId, currentOrg.id, month, recordId, sourceStaff, from])}
+  return <InternalWorkHistory key={JSON.stringify([userId, currentOrg.id, month, recordId, sourceStaff, from,mcpPrefill])}
     initialMonth={month && validMonth(month) ? month : currentJstMonth()}
-    recordId={recordId} sourceStaff={sourceStaff ?? null} from={from} returnHref={returnHref} />;
+    mcpPrefill={mcpPrefill} recordId={recordId} sourceStaff={sourceStaff ?? null} from={from} returnHref={returnHref} />;
 }
 
-function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, returnHref }: {
-  initialMonth: string; recordId: string; sourceStaff: string | null; from: string | null; returnHref: string | null;
+function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, returnHref, mcpPrefill }: {
+  initialMonth: string; recordId: string; sourceStaff: string | null; from: string | null; returnHref: string | null; mcpPrefill:boolean;
 }) {
   const { currentOrg, loading: wsLoading } = useWorkspace();
   const { showToast } = useToast();
   const [targetMonth, setTargetMonth] = useState(initialMonth);
   const selectMonth = (month: string) => { if (validMonth(month)) setTargetMonth(month); };
   const [selectedStaffId, setSelectedStaffId] = useState('all');
-  const [openDialog, setOpenDialog] = useState(false);
+  const [openDialog, setOpenDialog] = useState(mcpPrefill);
   const internalWorkPermissions = normalizePermissions(currentOrg?.effectivePermissions).internalWork;
   const requestAll = internalWorkPermissions.view === 'all';
   const canCreateInternalWork = internalWorkPermissions.create !== 'none';
@@ -253,7 +254,7 @@ function InternalWorkHistory({ initialMonth, recordId, sourceStaff, from, return
         </Stack>
       </PageBody>
       {!recordId && canCreateInternalWork &&
-        <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} onClose={() => setOpenDialog(false)} />}
+        <InternalWorkDialog open={openDialog} organizationId={currentOrg.id} staffOptions={staffOptions} mcpPrefill={mcpPrefill} onClose={() => setOpenDialog(false)} />}
     </PageLayout>
   );
 }

@@ -18,7 +18,7 @@ vi.mock('@/context/WorkspaceContext', () => ({ useWorkspace: () => ({
 vi.mock('@/utils/recordFeedUpdates', () => ({ subscribeRecordFeed: () => () => {} }));
 vi.mock('@/components/auth/RecoveryLogoutButton', () => ({ RecoveryLogoutButton: () => null }));
 vi.mock('@/components/internal-work/InternalWorkDialog', () => ({
-  default: () => null, internalWorkTypes: [{ value: 'meeting', label: '会議' }],
+  default: ({open,mcpPrefill}:{open:boolean;mcpPrefill?:boolean}) => open&&mcpPrefill?<div data-testid="prefill-dialog">候補入力</div>:null, internalWorkTypes: [{ value: 'meeting', label: '会議' }],
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
@@ -234,4 +234,25 @@ it('opens the selected internal history details without immediately mounting eac
   fireEvent(details, new Event('toggle'));
   expect(await screen.findByText('合成のメモ')).toBeTruthy();
   expect(load).toHaveBeenCalledOnce();
+});
+
+describe('MCP internal-work handoff',()=>{
+  it('opens existing authorized dialog from the bounded prefill coordinate',async()=>{
+    const previous=location.href;
+    try{
+      history.replaceState(null,'','/app/internal-work?month=2027-01&mcpPrefill=1');
+      renderRecord();
+      expect(await screen.findByTestId('prefill-dialog')).toBeTruthy();
+    }finally{history.replaceState(null,'',previous);}
+  });
+  it('never opens a prefill form without current create permission',async()=>{
+    const previous=location.href;
+    try{
+      access.create='none';
+      history.replaceState(null,'','/app/internal-work?month=2027-01&mcpPrefill=1');
+      renderRecord();
+      await screen.findByText('合成の内勤実績');
+      expect(screen.queryByTestId('prefill-dialog')).toBeNull();
+    }finally{history.replaceState(null,'',previous);}
+  });
 });
